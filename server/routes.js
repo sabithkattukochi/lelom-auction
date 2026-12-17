@@ -4,6 +4,7 @@ import {
   execute,
   getTournamentByCode,
   getTournamentSnapshot,
+  hasBlobStorage,
   insertRow,
   isPostgres,
   listTournaments,
@@ -92,7 +93,10 @@ export function createApiRouter({ broadcastTournament }) {
   }
 
   router.get('/health', (_req, res) => {
-    res.json({ ok: true, storage: isPostgres ? 'postgres' : 'sqlite' });
+    res.json({
+      ok: true,
+      storage: isPostgres ? 'postgres' : hasBlobStorage ? 'vercel-blob-sqlite' : 'sqlite',
+    });
   });
 
   // Server-Sent Events fallback stream for realtime auction updates
@@ -111,7 +115,21 @@ export function createApiRouter({ broadcastTournament }) {
     }
 
     const cleanup = registerSseClient(t.code, res);
-    req.on('close', cleanup);
+    // Close cleanly before Vercel 300s serverless timeout; EventSource reconnects automatically
+    const maxLifeTimer = setTimeout(() => {
+      cleanup();
+      try {
+        res.end();
+      } catch {
+        // ignore
+      }
+    }, 240_000);
+    if (maxLifeTimer.unref) maxLifeTimer.unref();
+
+    req.on('close', () => {
+      clearTimeout(maxLifeTimer);
+      cleanup();
+    });
   });
 
   // ---------------- OTP AUTH ----------------

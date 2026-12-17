@@ -85,8 +85,15 @@ export function HomePortal() {
   useEffect(() => {
     loadData();
     const onAuthChanged = () => setUser(getStoredUser());
+    const onPageShow = (e) => {
+      if (e.persisted) loadData();
+    };
     window.addEventListener('lelom-auth-changed', onAuthChanged);
-    return () => window.removeEventListener('lelom-auth-changed', onAuthChanged);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      window.removeEventListener('lelom-auth-changed', onAuthChanged);
+      window.removeEventListener('pageshow', onPageShow);
+    };
   }, []);
 
   function handleCreateClick() {

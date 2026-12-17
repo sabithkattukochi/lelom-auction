@@ -1642,26 +1642,55 @@ export function AuctioneerConsole() {
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <input value={playerForm.place} onChange={(e) => setPlayerForm({ ...playerForm, place: e.target.value })} placeholder="Place" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white uppercase" />
-              <select value={playerForm.category || categories[0]} onChange={(e) => setPlayerForm({ ...playerForm, category: e.target.value })} className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
-                {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Place</label>
+                <input value={playerForm.place} onChange={(e) => setPlayerForm({ ...playerForm, place: e.target.value })} placeholder="Town / City" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white uppercase" />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Playing Category *</label>
+                <select value={playerForm.category || categories[0]} onChange={(e) => setPlayerForm({ ...playerForm, category: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
+                  {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2">
-              <select value={playerForm.jersey_size} onChange={(e) => setPlayerForm({ ...playerForm, jersey_size: e.target.value })} className="rounded-xl border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-white">
-                {JERSEY_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-              <input value={playerForm.jersey_name} onChange={(e) => setPlayerForm({ ...playerForm, jersey_name: e.target.value })} placeholder="Jersey Name" className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white uppercase" />
-              <input type="number" value={playerForm.base_price} onChange={(e) => setPlayerForm({ ...playerForm, base_price: e.target.value })} placeholder={String(tournament.base_bid)} className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white" />
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Jersey Size *</label>
+                <select value={playerForm.jersey_size} onChange={(e) => setPlayerForm({ ...playerForm, jersey_size: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-white">
+                  {JERSEY_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Jersey Name</label>
+                <input value={playerForm.jersey_name} onChange={(e) => setPlayerForm({ ...playerForm, jersey_name: e.target.value })} placeholder="Name on back" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white uppercase" />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[10px] font-bold uppercase text-slate-400">Jersey No.</label>
+                  <button type="button" onClick={() => setPlayerForm({ ...playerForm, jersey_number: 'NIL' })} className="text-[10px] font-bold text-amber-400 hover:underline cursor-pointer">
+                    NIL
+                  </button>
+                </div>
+                <input value={playerForm.jersey_number} onChange={(e) => setPlayerForm({ ...playerForm, jersey_number: e.target.value })} placeholder="07 or NIL" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white" />
+              </div>
             </div>
 
-            {auctionSets.length > 0 && (
-              <select value={playerForm.auction_set} onChange={(e) => setPlayerForm({ ...playerForm, auction_set: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white">
-                <option value="">No Auction Set</option>
-                {auctionSets.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-            )}
+            <div className={`grid gap-2 ${auctionSets.length > 0 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Custom Base Bid (Optional)</label>
+                <input type="number" value={playerForm.base_price} onChange={(e) => setPlayerForm({ ...playerForm, base_price: e.target.value })} placeholder="Uses tournament default" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white" />
+              </div>
+              {auctionSets.length > 0 && (
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Auction Set</label>
+                  <select value={playerForm.auction_set} onChange={(e) => setPlayerForm({ ...playerForm, auction_set: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white">
+                    <option value="">No Auction Set</option>
+                    {auctionSets.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </div>
+              )}
+            </div>
 
             <button type="submit" disabled={busy} className="w-full rounded-xl bg-amber-400 py-2.5 text-xs font-black uppercase text-slate-950 cursor-pointer">
               {playerForm.id ? 'Save Changes' : 'Add Player'}

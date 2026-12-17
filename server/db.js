@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
+import { get, put } from '@vercel/blob';
 import { attachDatabasePool } from '@vercel/functions';
 import { computeTeamFinancials, getBidIncrementForAmount } from './auctionEngine.js';
 
@@ -20,8 +21,15 @@ const PG_DIRECT_URL =
   PG_URL;
 
 export const isPostgres = Boolean(PG_URL);
+export const hasBlobStorage = !isPostgres && Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 
+const BLOB_DB_KEY = 'lelom/auction.db';
 let sqliteDb = null;
+let DatabaseSyncCtor = null;
+let sqliteDbPath = '';
+let lastBlobEtag = null;
+let lastBlobSyncAt = 0;
+let blobMutex = Promise.resolve();
 let pgPool = null;
 let initPromise = null;
 let listenerStarted = false;
@@ -296,6 +304,89 @@ const SQLITE_SCHEMA_SQL = `
   );
 `;
 
+function openSqliteAt(dbPath) {
+  const db = new DatabaseSyncCtor(dbPath);
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec(hasBlobStorage ? 'PRAGMA journal_mode = DELETE;' : 'PRAGMA journal_mode = WAL;');
+  db.exec(SQLITE_SCHEMA_SQL);
+
+  const ensureColumn = (tableName, colName, colDef) => {
+    const cols = db.prepare(`PRAGMA table_info(${tableName})`).all();
+    if (!cols.some((c) => c.name === colName)) {
+      db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${colName} ${colDef}`);
+    }
+  };
+  ensureColumn('teams', 'icon_name', "TEXT DEFAULT ''");
+  ensureColumn('teams', 'icon_image_url', "TEXT DEFAULT ''");
+  ensureColumn('teams', 'icon_role', "TEXT DEFAULT ''");
+  ensureColumn('tournaments', 'organiser_whatsapp', "TEXT DEFAULT ''");
+  sqliteDb = db;
+  return db;
+}
+
+function withBlobLock(fn) {
+  const next = blobMutex.then(fn, fn);
+  blobMutex = next.catch(() => {});
+  return next;
+}
+
+async function syncDbFromBlob(force = false) {
+  if (!hasBlobStorage || isPostgres || !sqliteDbPath) return;
+  if (!force && Date.now() - lastBlobSyncAt < 350) return;
+
+  return withBlobLock(async () => {
+    if (!force && Date.now() - lastBlobSyncAt < 350) return;
+    try {
+      const result = await get(BLOB_DB_KEY, {
+        access: 'private',
+        useCache: false,
+        ifNoneMatch: lastBlobEtag || undefined,
+      });
+      if (result?.statusCode === 200 && result.stream) {
+        const arrBuf = await new Response(result.stream).arrayBuffer();
+        const buf = Buffer.from(arrBuf);
+        if (buf.length > 0) {
+          try {
+            sqliteDb?.close();
+          } catch {
+            // ignore
+          }
+          sqliteDb = null;
+          for (const suffix of ['-wal', '-shm']) {
+            try {
+              fs.unlinkSync(`${sqliteDbPath}${suffix}`);
+            } catch {
+              // ignore
+            }
+          }
+          fs.writeFileSync(sqliteDbPath, buf);
+          openSqliteAt(sqliteDbPath);
+        }
+        lastBlobEtag = result.blob?.etag || lastBlobEtag;
+      } else if (result?.statusCode === 304 && result.blob?.etag) {
+        lastBlobEtag = result.blob.etag;
+      }
+      lastBlobSyncAt = Date.now();
+    } catch (err) {
+      console.warn('[LELOM Blob Sync Warning]', err?.message || err);
+    }
+  });
+}
+
+async function persistDbToBlob() {
+  if (!hasBlobStorage || isPostgres || !sqliteDbPath) return;
+  return withBlobLock(async () => {
+    const buf = fs.readFileSync(sqliteDbPath);
+    const uploaded = await put(BLOB_DB_KEY, buf, {
+      access: 'private',
+      addRandomSuffix: false,
+      allowOverwrite: true,
+    });
+    lastBlobEtag = uploaded?.etag || lastBlobEtag;
+    lastBlobSyncAt = Date.now();
+  });
+}
+
 async function ensureDbReady() {
   if (!initPromise) {
     initPromise = (async () => {
@@ -310,32 +401,31 @@ async function ensureDbReady() {
         await pgPool.query(PG_SCHEMA_SQL);
       } else {
         const { DatabaseSync } = await import('node:sqlite');
+        DatabaseSyncCtor = DatabaseSync;
         const dataDir = process.env.VERCEL
           ? '/tmp/lelom-data'
           : path.resolve(process.cwd(), 'data');
         if (!fs.existsSync(dataDir)) {
           fs.mkdirSync(dataDir, { recursive: true });
         }
-        const dbPath = path.join(dataDir, 'auction.db');
-        sqliteDb = new DatabaseSync(dbPath);
-        sqliteDb.exec('PRAGMA foreign_keys = ON;');
-        sqliteDb.exec('PRAGMA journal_mode = WAL;');
-        sqliteDb.exec(SQLITE_SCHEMA_SQL);
-
-        const ensureColumn = (tableName, colName, colDef) => {
-          const cols = sqliteDb.prepare(`PRAGMA table_info(${tableName})`).all();
-          if (!cols.some((c) => c.name === colName)) {
-            sqliteDb.exec(`ALTER TABLE ${tableName} ADD COLUMN ${colName} ${colDef}`);
-          }
-        };
-        ensureColumn('teams', 'icon_name', "TEXT DEFAULT ''");
-        ensureColumn('teams', 'icon_image_url', "TEXT DEFAULT ''");
-        ensureColumn('teams', 'icon_role', "TEXT DEFAULT ''");
-        ensureColumn('tournaments', 'organiser_whatsapp', "TEXT DEFAULT ''");
+        sqliteDbPath = path.join(dataDir, 'auction.db');
+        if (hasBlobStorage) {
+          await syncDbFromBlob(true);
+        }
+        if (!sqliteDb) {
+          openSqliteAt(sqliteDbPath);
+        }
       }
     })();
   }
   return initPromise;
+}
+
+export async function syncDbOnRequest() {
+  await ensureDbReady();
+  if (hasBlobStorage) {
+    await syncDbFromBlob(false);
+  }
 }
 
 export async function queryAll(sql, params = []) {
@@ -362,7 +452,9 @@ export async function execute(sql, params = []) {
     const res = await pgPool.query(toPgSql(sql), params);
     return { changes: res.rowCount || 0 };
   }
+  if (hasBlobStorage) await syncDbFromBlob(false);
   const info = sqliteDb.prepare(sql).run(...params);
+  if (hasBlobStorage) await persistDbToBlob();
   return { changes: Number(info.changes || 0) };
 }
 
@@ -372,7 +464,9 @@ export async function insertRow(sql, params = []) {
     const res = await pgPool.query(`${toPgSql(sql)} RETURNING id`, params);
     return { lastInsertRowid: Number(res.rows[0]?.id || 0) };
   }
+  if (hasBlobStorage) await syncDbFromBlob(false);
   const info = sqliteDb.prepare(sql).run(...params);
+  if (hasBlobStorage) await persistDbToBlob();
   return { lastInsertRowid: Number(info.lastInsertRowid) };
 }
 
