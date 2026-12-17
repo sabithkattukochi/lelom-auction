@@ -464,7 +464,7 @@ export function createApiRouter({ broadcastTournament }) {
     const baseBid = Math.max(50, Number(b.base_bid) || 1000);
     const bidInc = Math.max(50, Number(b.bid_increment) || 1000);
     const maxSquad = Math.max(1, Number(b.max_squad_size) || 11);
-    const minSquad = Math.min(maxSquad, Math.max(1, Number(b.min_squad_size) || Math.min(7, maxSquad)));
+    const minSquad = Math.min(maxSquad, Math.max(1, Number(b.min_squad_size) || maxSquad));
     const paymentRequired = b.payment_required === false || b.payment_required === 0 ? 0 : 1;
     const regFee = Math.max(0, Number(b.registration_fee) || 0);
     const sponsorsJson = JSON.stringify(Array.isArray(b.sponsors) ? b.sponsors : []);
@@ -557,7 +557,7 @@ export function createApiRouter({ broadcastTournament }) {
     const minSquad =
       b.min_squad_size !== undefined
         ? Math.min(maxSquad, Math.max(1, Number(b.min_squad_size)))
-        : Math.min(maxSquad, t.min_squad_size);
+        : maxSquad;
 
     const sponsorsJson = Array.isArray(b.sponsors) ? JSON.stringify(b.sponsors) : t.sponsors_json;
     const setsJson = Array.isArray(b.auction_sets) ? JSON.stringify(b.auction_sets) : t.auction_sets_json;

@@ -50,7 +50,7 @@ export function HomePortal() {
     budget_per_team: 100000,
     base_bid: 1000,
     bid_increment: 1000,
-    min_squad_size: 7,
+    min_squad_size: 11,
     max_squad_size: 11,
     logo_url: '',
     banner_url: '',

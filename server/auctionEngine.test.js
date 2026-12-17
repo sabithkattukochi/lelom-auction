@@ -18,16 +18,24 @@ const baseTournament = {
   leading_team_id: null,
 };
 
-test('computeTeamFinancials reserves base bid for mandatory remaining slots', () => {
+test('computeTeamFinancials reserves base bid for remaining needed players', () => {
   const team = { id: 10, name: 'Kochi Royals', budget: 20000 };
   const bought = [{ sold_price: 5000 }, { sold_price: 3000 }];
   const fin = computeTeamFinancials(baseTournament, team, bought);
   assert.equal(fin.spent, 8000);
   assert.equal(fin.remainingPurse, 12000);
   assert.equal(fin.playersCount, 2);
-  assert.equal(fin.reservedForRemainingSlots, 2000);
-  assert.equal(fin.maxAllowedBid, 10000);
+  assert.equal(fin.playersNeeded, 5);
+  assert.equal(fin.reservedForRemainingSlots, 4000);
+  assert.equal(fin.maxAllowedBid, 8000);
   assert.equal(fin.isSquadFull, false);
+
+  // User example: 100,000 purse, 11 players, 1,000 base bid => max bid 90,000
+  const standardTournament = { ...baseTournament, base_bid: 1000, max_squad_size: 11 };
+  const freshTeam = { id: 11, name: 'Strikers', budget: 100000 };
+  const freshFin = computeTeamFinancials(standardTournament, freshTeam, []);
+  assert.equal(freshFin.reservedForRemainingSlots, 10000);
+  assert.equal(freshFin.maxAllowedBid, 90000);
 });
 
 test('computeNextBidAmount uses player base price on opening bid and increment afterwards', () => {
@@ -62,17 +70,17 @@ test('validateBidAttempt enforces maxAllowedBid, leading team, and squad cap', (
     activePlayer: player,
     team,
     teamFinancials: fin,
-    proposedAmount: 7000,
+    proposedAmount: 5000,
   });
   assert.equal(tooHigh.ok, false);
-  assert.match(tooHigh.error, /max allowed bid is 6000/i);
+  assert.match(tooHigh.error, /max allowed bid is 4000/i);
 
   const valid = validateBidAttempt({
     tournament: baseTournament,
     activePlayer: player,
     team,
     teamFinancials: fin,
-    proposedAmount: 6000,
+    proposedAmount: 4000,
   });
   assert.equal(valid.ok, true);
 });

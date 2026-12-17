@@ -11,8 +11,9 @@ export function computeTeamFinancials(tournament, team, soldPlayersForTeam) {
   const baseBid = Number(tournament.base_bid) || 0;
 
   const isSquadFull = playersCount >= maxSquad;
-  const mandatoryRemainingAfterThis = Math.max(0, minSquad - playersCount - 1);
-  const reservedForRemainingSlots = isSquadFull ? 0 : mandatoryRemainingAfterThis * baseBid;
+  const playersNeeded = Math.max(0, maxSquad - playersCount);
+  const remainingSlotsAfterThis = Math.max(0, playersNeeded - 1);
+  const reservedForRemainingSlots = isSquadFull ? 0 : remainingSlotsAfterThis * baseBid;
   const maxAllowedBid = isSquadFull ? 0 : Math.max(0, remainingPurse - reservedForRemainingSlots);
 
   return {
@@ -22,6 +23,7 @@ export function computeTeamFinancials(tournament, team, soldPlayersForTeam) {
     playersCount,
     maxSquad,
     minSquad,
+    playersNeeded,
     isSquadFull,
     reservedForRemainingSlots,
     maxAllowedBid,
