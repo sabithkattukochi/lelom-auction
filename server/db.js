@@ -89,6 +89,7 @@ const PG_SCHEMA_SQL = `
     auctioneer_name TEXT DEFAULT '',
     auctioneer_image_url TEXT DEFAULT '',
     sponsors_json TEXT DEFAULT '[]',
+    sponsor_config_json TEXT DEFAULT '{"mode":"STATIC","placements":["INFO"]}',
     prize_pool TEXT DEFAULT '',
     match_format TEXT DEFAULT '',
     helpline TEXT DEFAULT '',
@@ -196,6 +197,7 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS paddle_mode INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS paddle_requests_json TEXT DEFAULT '[]';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS set_base_prices_json TEXT DEFAULT '{}';
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS sponsor_config_json TEXT DEFAULT '{"mode":"STATIC","placements":["INFO"]}';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS is_retained INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT DEFAULT '';
 `;
@@ -250,6 +252,7 @@ const SQLITE_SCHEMA_SQL = `
     auctioneer_name TEXT DEFAULT '',
     auctioneer_image_url TEXT DEFAULT '',
     sponsors_json TEXT DEFAULT '[]',
+    sponsor_config_json TEXT DEFAULT '{"mode":"STATIC","placements":["INFO"]}',
     prize_pool TEXT DEFAULT '',
     match_format TEXT DEFAULT '',
     helpline TEXT DEFAULT '',
@@ -375,6 +378,7 @@ function openSqliteAt(dbPath) {
   ensureColumn('tournaments', 'paddle_mode', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('tournaments', 'paddle_requests_json', "TEXT DEFAULT '[]'");
   ensureColumn('tournaments', 'set_base_prices_json', "TEXT DEFAULT '{}'");
+  ensureColumn('tournaments', 'sponsor_config_json', "TEXT DEFAULT '{\"mode\":\"STATIC\",\"placements\":[\"INFO\"]}'");
   ensureColumn('players', 'is_retained', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('users', 'password_hash', "TEXT DEFAULT ''");
   sqliteDb = db;
@@ -612,6 +616,15 @@ function parseJsonSafe(raw, fallback) {
   }
 }
 
+function normalizeSponsorConfig(raw) {
+  const obj = typeof raw === 'string' ? parseJsonSafe(raw, null) : raw;
+  const mode = String(obj?.mode || 'STATIC').toUpperCase() === 'DYNAMIC' ? 'DYNAMIC' : 'STATIC';
+  const placements = Array.isArray(obj?.placements)
+    ? obj.placements.map((p) => String(p).toUpperCase()).filter(Boolean)
+    : ['INFO'];
+  return { mode, placements };
+}
+
 export async function listTournaments(viewerUser = null) {
   const rows = await queryAll('SELECT * FROM tournaments ORDER BY created_at DESC, id DESC');
   const viewerId = viewerUser ? Number(viewerUser.id) : null;
@@ -646,6 +659,7 @@ export async function listTournaments(viewerUser = null) {
         ...safe,
         canManage,
         sponsors: parseJsonSafe(t.sponsors_json, []),
+        sponsor_config: normalizeSponsorConfig(t.sponsor_config_json),
         auction_sets: parseJsonSafe(t.auction_sets_json, []),
         increment_rules: parseJsonSafe(t.increment_rules_json, []),
         teamsCount: Number(teamsRow?.c || 0),
@@ -889,6 +903,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
       organiser_whatsapp: organiserWhatsapp,
       ...(includeOrganizerPrivate ? { panel_invite_token } : {}),
       sponsors: parseJsonSafe(tournament.sponsors_json, []),
+      sponsor_config: normalizeSponsorConfig(tournament.sponsor_config_json),
       auction_sets: parseJsonSafe(tournament.auction_sets_json, []),
       set_base_prices: parseJsonSafe(tournament.set_base_prices_json, {}),
       increment_rules: parseJsonSafe(tournament.increment_rules_json, []),

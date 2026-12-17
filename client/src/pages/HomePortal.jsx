@@ -24,6 +24,7 @@ import { formatMoney, SPORTS_LIST } from '../lib/format.js';
 import { AuthModal } from '../components/AuthModal.jsx';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
+import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
 
 export function HomePortal() {
   const navigate = useNavigate();
@@ -395,6 +396,8 @@ export function HomePortal() {
                           </div>
                         </div>
                       </div>
+
+                      <SponsorDisplay tournament={t} placement="HOME" variant="mini" className="mt-3" />
                     </div>
                   </div>
 

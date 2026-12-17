@@ -70,6 +70,25 @@
   border-top: 2px dashed rgba(148, 163, 184, 0.25);
 }
 
+@keyframes lelomSponsorMarquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-sponsor-marquee {
+  display: flex;
+  width: max-content;
+  animation: lelomSponsorMarquee 22s linear infinite;
+}
+
+.animate-sponsor-marquee:hover {
+  animation-play-state: paused;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

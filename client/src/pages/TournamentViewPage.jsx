@@ -46,6 +46,7 @@ import { PlayerCard } from '../components/PlayerCard.jsx';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
+import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
 
 export function TournamentViewPage() {
   const { code } = useParams();
@@ -189,6 +190,7 @@ export function TournamentViewPage() {
         {/* MODULE 1: LIVE AUCTION */}
         {tab === 'LIVE' && (
           <div className="space-y-4">
+            <SponsorDisplay tournament={tournament} placement="LIVE_TOP" variant="strip" />
             {activePlayer ? (
               <>
                 <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-[#131722] shadow-2xl">
@@ -453,12 +455,14 @@ export function TournamentViewPage() {
                 </div>
               </div>
             )}
+            <SponsorDisplay tournament={tournament} placement="LIVE_BOTTOM" variant="grid" />
           </div>
         )}
 
         {/* MODULE 2: PLAYERS (Viewer sees Players List, Sold List, Unsold List, Upcoming List) */}
         {tab === 'PLAYERS' && (
           <div className="space-y-4">
+            <SponsorDisplay tournament={tournament} placement="PLAYERS" variant="strip" />
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-2xl font-black uppercase text-white">Players</h2>
               <Link
@@ -616,6 +620,7 @@ export function TournamentViewPage() {
         {/* MODULE 3: TEAMS */}
         {tab === 'TEAMS' && (
           <div className="space-y-3">
+            <SponsorDisplay tournament={tournament} placement="TEAMS" variant="strip" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-2xl font-black uppercase text-white">Teams ({teams.length})</h2>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -803,22 +808,7 @@ export function TournamentViewPage() {
             )}
 
             {/* Sponsors */}
-            {sponsors.length > 0 && (
-              <div>
-                <h3 className="mb-3 text-xs font-extrabold uppercase tracking-wider text-slate-300">
-                  Tournament Sponsors
-                </h3>
-                <div className="grid grid-cols-2 gap-3">
-                  {sponsors.map((sp, i) => (
-                    <div key={i} className="rounded-2xl border border-slate-800 bg-[#131722] p-4 text-center">
-                      <div className="text-[10px] font-bold uppercase text-amber-400 mb-2">{sp.tier || 'SPONSOR'}</div>
-                      {sp.logo_url && <img src={sp.logo_url} alt={sp.name} className="mx-auto h-14 object-contain mb-2" />}
-                      <div className="text-sm font-extrabold text-white">{sp.name}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            <SponsorDisplay tournament={tournament} placement="INFO" variant="grid" />
           </div>
         )}
       </main>

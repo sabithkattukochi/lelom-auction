@@ -20,6 +20,7 @@ import { formatMoney, getCategoriesForSport, JERSEY_SIZES } from '../lib/format.
 import { downloadPlayerCardImage } from '../lib/exportSquad.js';
 import { generateUpiQrSvg } from '../lib/image.js';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
+import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
 
 export function PlayerRegistrationPage() {
   const { code } = useParams();
@@ -250,6 +251,7 @@ export function PlayerRegistrationPage() {
       </header>
 
       <main className="mx-auto max-w-xl px-4 pt-5">
+        <SponsorDisplay tournament={tournament} placement="REGISTRATION" variant="strip" className="mb-4" />
         {tournament.banner_url && (
           <div className="relative mb-5 aspect-[16/9] overflow-hidden rounded-2xl border border-slate-800 bg-[#090b10]">
             <img src={tournament.banner_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover blur-md scale-110 opacity-30" />

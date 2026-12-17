@@ -499,6 +499,14 @@ export function createApiRouter({ broadcastTournament }) {
     const paymentRequired = b.payment_required === false || b.payment_required === 0 ? 0 : 1;
     const regFee = Math.max(0, Number(b.registration_fee) || 0);
     const sponsorsJson = JSON.stringify(Array.isArray(b.sponsors) ? b.sponsors : []);
+    const sponsorConfigJson = JSON.stringify(
+      b.sponsor_config && typeof b.sponsor_config === 'object'
+        ? {
+            mode: String(b.sponsor_config.mode || 'STATIC').toUpperCase() === 'DYNAMIC' ? 'DYNAMIC' : 'STATIC',
+            placements: Array.isArray(b.sponsor_config.placements) ? b.sponsor_config.placements : ['INFO'],
+          }
+        : { mode: 'STATIC', placements: ['INFO'] }
+    );
     const setsJson = JSON.stringify(Array.isArray(b.auction_sets) ? b.auction_sets : []);
     const setBasePricesJson = JSON.stringify(b.set_base_prices && typeof b.set_base_prices === 'object' ? b.set_base_prices : {});
     const incRulesJson = JSON.stringify(Array.isArray(b.increment_rules) ? b.increment_rules : []);
@@ -517,10 +525,10 @@ export function createApiRouter({ broadcastTournament }) {
         increment_rules_json, auction_sets_json, set_base_prices_json, min_squad_size, max_squad_size,
         logo_url, banner_url, payment_required, registration_fee,
         upi_id, upi_payee_name, upi_phone, upi_qr_url,
-        auctioneer_name, auctioneer_image_url, sponsors_json, prize_pool, match_format, helpline, avail_mode,
+        auctioneer_name, auctioneer_image_url, sponsors_json, sponsor_config_json, prize_pool, match_format, helpline, avail_mode,
         shot_clock_seconds, paddle_mode,
         owner_user_id, panel_invite_token
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       [
         code,
@@ -551,6 +559,7 @@ export function createApiRouter({ broadcastTournament }) {
         String(b.auctioneer_name || ''),
         String(b.auctioneer_image_url || ''),
         sponsorsJson,
+        sponsorConfigJson,
         String(b.prize_pool || ''),
         String(b.match_format || ''),
         String(b.helpline || ''),
@@ -599,6 +608,15 @@ export function createApiRouter({ broadcastTournament }) {
         : maxSquad;
 
     const sponsorsJson = Array.isArray(b.sponsors) ? JSON.stringify(b.sponsors) : t.sponsors_json;
+    const sponsorConfigJson =
+      b.sponsor_config && typeof b.sponsor_config === 'object'
+        ? JSON.stringify({
+            mode: String(b.sponsor_config.mode || 'STATIC').toUpperCase() === 'DYNAMIC' ? 'DYNAMIC' : 'STATIC',
+            placements: Array.isArray(b.sponsor_config.placements)
+              ? b.sponsor_config.placements.map((p) => String(p).toUpperCase()).filter(Boolean)
+              : ['INFO'],
+          })
+        : t.sponsor_config_json || JSON.stringify({ mode: 'STATIC', placements: ['INFO'] });
     const setsJson = Array.isArray(b.auction_sets) ? JSON.stringify(b.auction_sets) : t.auction_sets_json;
     const setBasePricesJson =
       b.set_base_prices && typeof b.set_base_prices === 'object'
@@ -624,7 +642,7 @@ export function createApiRouter({ broadcastTournament }) {
         increment_rules_json = ?, auction_sets_json = ?, set_base_prices_json = ?, min_squad_size = ?, max_squad_size = ?,
         logo_url = ?, banner_url = ?, payment_required = ?, registration_fee = ?,
         upi_id = ?, upi_payee_name = ?, upi_phone = ?, upi_qr_url = ?,
-        auctioneer_name = ?, auctioneer_image_url = ?, sponsors_json = ?,
+        auctioneer_name = ?, auctioneer_image_url = ?, sponsors_json = ?, sponsor_config_json = ?,
         prize_pool = ?, match_format = ?, helpline = ?, avail_mode = ?,
         shot_clock_seconds = ?, paddle_mode = ?
       WHERE id = ?
@@ -657,6 +675,7 @@ export function createApiRouter({ broadcastTournament }) {
         b.auctioneer_name !== undefined ? String(b.auctioneer_name) : t.auctioneer_name,
         b.auctioneer_image_url !== undefined ? String(b.auctioneer_image_url) : t.auctioneer_image_url,
         sponsorsJson,
+        sponsorConfigJson,
         b.prize_pool !== undefined ? String(b.prize_pool) : t.prize_pool,
         b.match_format !== undefined ? String(b.match_format) : t.match_format,
         b.helpline !== undefined ? String(b.helpline) : t.helpline,

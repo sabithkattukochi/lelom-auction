@@ -6,6 +6,7 @@ import { formatMoney } from '../lib/format.js';
 import { playBidBeep, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
+import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
 
 export function ProjectorView() {
   const { code } = useParams();
@@ -269,7 +270,8 @@ export function ProjectorView() {
         )}
       </main>
 
-      <footer className="border-t border-slate-800/80 pt-3">
+      <footer className="border-t border-slate-800/80 pt-3 space-y-2.5">
+        <SponsorDisplay tournament={tournament} placement="PROJECTOR" variant="strip" />
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           {teams.map((tm) => {
             const isLeading = tournament.leading_team_id === tm.id;
