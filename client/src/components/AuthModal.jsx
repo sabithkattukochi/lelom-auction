@@ -1,38 +1,28 @@
-import { useEffect, useState } from 'react';
-import { X, Phone, Mail, User, KeyRound, ArrowLeft } from 'lucide-react';
+import { useState } from 'react';
+import { X, Phone, Mail, User, Lock, Eye, EyeOff } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { saveAuthSession } from '../lib/auth.js';
 
 export function AuthModal({ open, onClose, onSuccess, initialMode = 'login' }) {
   const [mode, setMode] = useState(initialMode); // login | signup
-  const [step, setStep] = useState(1); // 1 = details, 2 = OTP
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
-  const [otp, setOtp] = useState('');
-  const [devOtpHint, setDevOtpHint] = useState('');
-  const [cooldown, setCooldown] = useState(0);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const id = setTimeout(() => setCooldown((c) => c - 1), 1000);
-    return () => clearTimeout(id);
-  }, [cooldown]);
 
   if (!open) return null;
 
   function switchMode(nextMode) {
     setMode(nextMode);
-    setStep(1);
-    setOtp('');
-    setDevOtpHint('');
+    setPassword('');
     setError('');
   }
 
-  async function requestOtp(e) {
-    if (e) e.preventDefault();
+  async function handleSubmit(e) {
+    e.preventDefault();
     setError('');
     if (!phone.trim() || phone.trim().length < 7) {
       setError('Valid phone number is required.');
@@ -42,39 +32,21 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'login' }) {
       setError('Full name is required to sign up.');
       return;
     }
-    setBusy(true);
-    try {
-      const res = await apiRequest('/auth/request-otp', {
-        method: 'POST',
-        body: JSON.stringify({ phone, mode, name }),
-      });
-      setDevOtpHint(res.devOtp || '');
-      setStep(2);
-      setCooldown(30);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function verifyOtp(e) {
-    e.preventDefault();
-    setError('');
-    if (otp.trim().length !== 6) {
-      setError('Please enter the 6-digit OTP.');
+    if (password.length < 4) {
+      setError('Password / PIN must be at least 4 characters.');
       return;
     }
+
     setBusy(true);
     try {
-      const res = await apiRequest('/auth/verify-otp', {
+      const endpoint = mode === 'signup' ? '/auth/signup' : '/auth/login';
+      const payload =
+        mode === 'signup'
+          ? { name: name.trim(), phone: phone.trim(), email: email.trim(), password }
+          : { phone: phone.trim(), password };
+      const res = await apiRequest(endpoint, {
         method: 'POST',
-        body: JSON.stringify({
-          phone,
-          otp: otp.trim(),
-          name: mode === 'signup' ? name.trim() : undefined,
-          email: mode === 'signup' ? email.trim() : undefined,
-        }),
+        body: JSON.stringify(payload),
       });
       saveAuthSession(res.token, res.user);
       onSuccess?.(res.user);
@@ -91,7 +63,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'login' }) {
       <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-[#131722] p-6 shadow-2xl">
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-display text-2xl font-black uppercase text-white">
-            {step === 2 ? 'Enter OTP' : mode === 'signup' ? 'Organiser Sign Up' : 'Login with OTP'}
+            {mode === 'signup' ? 'Organiser Sign Up' : 'Organiser Login'}
           </h3>
           <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 cursor-pointer">
             <X className="h-5 w-5" />
@@ -104,7 +76,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'login' }) {
             onClick={() => switchMode('login')}
             className={`rounded-lg py-2 cursor-pointer ${mode === 'login' ? 'bg-amber-400 text-slate-950' : 'text-slate-400'}`}
           >
-            Login with OTP
+            Login
           </button>
           <button
             type="button"
@@ -121,133 +93,90 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'login' }) {
           </div>
         )}
 
-        {step === 1 ? (
-          <form onSubmit={requestOtp} className="space-y-3 text-sm">
-            {mode === 'signup' && (
-              <div>
-                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Full Name *</label>
-                <div className="relative">
-                  <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
-                  <input
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Enter your name"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-white focus:border-amber-400 focus:outline-none"
-                  />
-                </div>
-              </div>
-            )}
-
+        <form onSubmit={handleSubmit} className="space-y-3 text-sm">
+          {mode === 'signup' && (
             <div>
-              <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Phone Number *</label>
+              <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Full Name *</label>
               <div className="relative">
-                <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
                 <input
                   required
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+919876543210"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Enter your name"
                   className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-white focus:border-amber-400 focus:outline-none"
                 />
               </div>
             </div>
+          )}
 
-            {mode === 'signup' && (
-              <div>
-                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
-                  Email ID <span className="text-slate-500 font-normal">(Optional)</span>
-                </label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@example.com"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-white focus:border-amber-400 focus:outline-none"
-                  />
-                </div>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={busy}
-              className="w-full rounded-xl bg-amber-400 py-3 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
-            >
-              {busy ? 'Sending OTP...' : 'Send 6-Digit OTP →'}
-            </button>
-          </form>
-        ) : (
-          <form onSubmit={verifyOtp} className="space-y-3 text-sm">
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-3.5 text-xs text-slate-300">
-              Enter the 6-digit OTP sent to <strong className="text-white">{phone}</strong>.
+          <div>
+            <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Phone Number *</label>
+            <div className="relative">
+              <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+              <input
+                required
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+919876543210"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-white focus:border-amber-400 focus:outline-none"
+              />
             </div>
+          </div>
 
-            {devOtpHint && (
-              <div className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-xs text-amber-200 flex items-center justify-between gap-2">
-                <span>
-                  Local OTP: <strong className="font-mono text-sm text-amber-300">{devOtpHint}</strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setOtp(devOtpHint)}
-                  className="rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-black text-slate-950 cursor-pointer"
-                >
-                  Fill OTP
-                </button>
-              </div>
-            )}
-
+          {mode === 'signup' && (
             <div>
-              <label className="block text-xs font-bold uppercase text-slate-400 mb-1">6-Digit OTP *</label>
+              <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
+                Email ID <span className="text-slate-500 font-normal">(Optional)</span>
+              </label>
               <div className="relative">
-                <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
                 <input
-                  required
-                  autoFocus
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="••••••"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-3 text-center text-xl font-mono tracking-[0.4em] text-white focus:border-amber-400 focus:outline-none"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-white focus:border-amber-400 focus:outline-none"
                 />
               </div>
             </div>
+          )}
 
-            <div className="flex items-center justify-between text-xs pt-1">
+          <div>
+            <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
+              {mode === 'signup' ? 'Create Password / PIN *' : 'Password / PIN *'}
+            </label>
+            <div className="relative">
+              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+              <input
+                required
+                type={showPassword ? 'text' : 'password'}
+                minLength={4}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Min 4 characters"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-10 py-2.5 text-white focus:border-amber-400 focus:outline-none"
+              />
               <button
                 type="button"
-                onClick={() => {
-                  setStep(1);
-                  setError('');
-                }}
-                className="inline-flex items-center gap-1 text-slate-400 hover:text-white cursor-pointer"
+                onClick={() => setShowPassword((s) => !s)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
-                <ArrowLeft className="h-3.5 w-3.5" /> Change phone
-              </button>
-              <button
-                type="button"
-                disabled={cooldown > 0 || busy}
-                onClick={requestOtp}
-                className="font-bold text-amber-400 hover:underline disabled:opacity-40 cursor-pointer"
-              >
-                {cooldown > 0 ? `Resend OTP (${cooldown}s)` : 'Resend OTP'}
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
+          </div>
 
-            <button
-              type="submit"
-              disabled={busy || otp.length !== 6}
-              className="w-full rounded-xl bg-emerald-500 py-3 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-emerald-400 disabled:opacity-50 cursor-pointer"
-            >
-              {busy ? 'Verifying...' : mode === 'signup' ? 'Verify OTP & Sign Up' : 'Verify OTP & Login'}
-            </button>
-          </form>
-        )}
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full rounded-xl bg-amber-400 py-3 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+          >
+            {busy ? 'Please wait...' : mode === 'signup' ? 'Create Account & Continue →' : 'Login →'}
+          </button>
+        </form>
       </div>
     </div>
   );

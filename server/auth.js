@@ -89,3 +89,19 @@ export function verifyOtpHash(phone, otp, storedHex) {
 export function generateInviteToken() {
   return crypto.randomBytes(12).toString('hex');
 }
+
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyPassword(password, storedHash) {
+  if (!password || !storedHash || !String(storedHash).includes(':')) return false;
+  const [salt, expectedHex] = String(storedHash).split(':');
+  if (!salt || !expectedHex) return false;
+  const candidate = crypto.scryptSync(String(password), salt, 64);
+  const expected = Buffer.from(expectedHex, 'hex');
+  if (candidate.length !== expected.length) return false;
+  return crypto.timingSafeEqual(candidate, expected);
+}

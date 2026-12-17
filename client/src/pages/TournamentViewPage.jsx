@@ -127,7 +127,7 @@ export function TournamentViewPage() {
               <ArrowLeft className="h-4 w-4" />
             </Link>
             {tournament.logo_url ? (
-              <img src={tournament.logo_url} alt="Logo" className="h-8 w-8 rounded-lg object-cover border border-slate-700 shrink-0" />
+              <img src={tournament.logo_url} alt="Logo" className="h-9 w-9 rounded-lg object-contain bg-slate-950 p-0.5 border border-slate-700 shrink-0" />
             ) : (
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-400 text-xs font-black text-slate-950 uppercase">
                 {tournament.sport.slice(0, 2)}
@@ -313,27 +313,35 @@ export function TournamentViewPage() {
                 )}
               </>
             ) : (
-              <div className="rounded-3xl border border-slate-800 bg-[#131722] p-10 text-center space-y-3">
-                <Zap className="mx-auto h-10 w-10 text-amber-400" />
-                <h2 className="text-xl font-black uppercase text-white">No Player Currently On Stage</h2>
-                <p className="text-xs text-slate-400">
-                  The organising panel will bring the next player onto the block shortly.
-                </p>
-                <div className="pt-2 flex justify-center gap-2">
-                  <Link
-                    to={`/t/${tournament.code}/register`}
-                    className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950"
-                  >
-                    + Register Player
-                  </Link>
-                  {isOrganizer && (
+              <div className="overflow-hidden rounded-3xl border border-slate-800 bg-[#131722] text-center">
+                {tournament.banner_url && (
+                  <div className="relative aspect-[16/9] overflow-hidden border-b border-slate-800 bg-[#090b10]">
+                    <img src={tournament.banner_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover blur-md scale-110 opacity-30" />
+                    <img src={tournament.banner_url} alt={tournament.name} className="relative h-full w-full object-contain" />
+                  </div>
+                )}
+                <div className="p-8 space-y-3">
+                  <Zap className="mx-auto h-10 w-10 text-amber-400" />
+                  <h2 className="text-xl font-black uppercase text-white">No Player Currently On Stage</h2>
+                  <p className="text-xs text-slate-400">
+                    The organising panel will bring the next player onto the block shortly.
+                  </p>
+                  <div className="pt-2 flex justify-center gap-2">
                     <Link
-                      to={`/t/${tournament.code}/console`}
-                      className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-white"
+                      to={`/t/${tournament.code}/register`}
+                      className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950"
                     >
-                      Open Console
+                      + Register Player
                     </Link>
-                  )}
+                    {isOrganizer && (
+                      <Link
+                        to={`/t/${tournament.code}/console`}
+                        className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-white"
+                      >
+                        Open Console
+                      </Link>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -603,8 +611,9 @@ export function TournamentViewPage() {
         {tab === 'INFO' && (
           <div className="space-y-6">
             {tournament.banner_url && (
-              <div className="overflow-hidden rounded-3xl border border-slate-800">
-                <img src={tournament.banner_url} alt={tournament.name} className="h-48 w-full object-cover" />
+              <div className="relative aspect-[16/9] overflow-hidden rounded-3xl border border-slate-800 bg-[#090b10]">
+                <img src={tournament.banner_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover blur-md scale-110 opacity-30" />
+                <img src={tournament.banner_url} alt={tournament.name} className="relative h-full w-full object-contain" />
               </div>
             )}
 

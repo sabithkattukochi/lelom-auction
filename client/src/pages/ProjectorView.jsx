@@ -76,7 +76,7 @@ export function ProjectorView() {
             <ArrowLeft className="h-4 w-4" />
           </Link>
           {tournament.logo_url ? (
-            <img src={tournament.logo_url} alt="Logo" className="h-11 w-11 rounded-2xl object-cover border border-slate-700 shrink-0" />
+            <img src={tournament.logo_url} alt="Logo" className="h-11 w-11 rounded-2xl object-contain bg-slate-950 p-0.5 border border-slate-700 shrink-0" />
           ) : (
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-400 font-black text-base text-slate-950 uppercase">
               {tournament.sport.slice(0, 2)}

@@ -138,8 +138,8 @@ export function ImageCropModal({
       canvas.height = outH;
       const ctx = canvas.getContext('2d');
 
-      const keepPng = file.type === 'image/png';
-      if (!keepPng) {
+      const keepAlpha = file.type === 'image/png' || file.type === 'image/webp';
+      if (!keepAlpha) {
         ctx.fillStyle = '#0b0d12';
         ctx.fillRect(0, 0, outW, outH);
       }
@@ -152,8 +152,8 @@ export function ImageCropModal({
       ctx.drawImage(imgObj, -imgObj.naturalWidth / 2, -imgObj.naturalHeight / 2);
       ctx.restore();
 
-      const mime = keepPng ? 'image/png' : 'image/jpeg';
-      const dataUrl = canvas.toDataURL(mime, 0.86);
+      const mime = keepAlpha ? 'image/webp' : 'image/jpeg';
+      const dataUrl = canvas.toDataURL(mime, 0.85);
       onConfirm(dataUrl);
     } finally {
       setProcessing(false);

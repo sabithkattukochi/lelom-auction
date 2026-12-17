@@ -19,10 +19,12 @@ import {
   generateInviteToken,
   generateOtpCode,
   hashOtp,
+  hashPassword,
   normalizeEmail,
   normalizePhone,
   signToken,
   verifyOtpHash,
+  verifyPassword,
 } from './auth.js';
 
 function sanitizeSlug(code) {
@@ -132,7 +134,86 @@ export function createApiRouter({ broadcastTournament }) {
     });
   });
 
-  // ---------------- OTP AUTH ----------------
+  // ---------------- PHONE + PASSWORD/PIN AUTH ----------------
+  router.post('/auth/signup', async (req, res) => {
+    const { name, phone, email, password } = req.body || {};
+    const cleanName = String(name || '').trim();
+    const cleanPhone = normalizePhone(phone);
+    const cleanEmail = normalizeEmail(email);
+    const rawPassword = String(password || '');
+
+    if (!cleanName) return res.status(400).json({ error: 'Full name is required.' });
+    if (!cleanPhone || cleanPhone.length < 7) {
+      return res.status(400).json({ error: 'Please enter a valid phone number.' });
+    }
+    if (rawPassword.length < 4) {
+      return res.status(400).json({ error: 'Password / PIN must be at least 4 characters.' });
+    }
+
+    const existing = await queryOne('SELECT id FROM users WHERE phone = ?', [cleanPhone]);
+    if (existing) {
+      return res.status(409).json({ error: 'This phone number is already registered. Please log in.' });
+    }
+
+    const passwordHash = hashPassword(rawPassword);
+    const inserted = await insertRow(
+      'INSERT INTO users (name, phone, email, password_hash) VALUES (?, ?, ?, ?)',
+      [cleanName, cleanPhone, cleanEmail, passwordHash]
+    );
+    const user = await queryOne('SELECT id, name, phone, email, created_at FROM users WHERE id = ?', [
+      inserted.lastInsertRowid,
+    ]);
+
+    await execute('UPDATE tournament_organizers SET user_id = ? WHERE phone = ? AND user_id IS NULL', [
+      user.id,
+      cleanPhone,
+    ]);
+
+    const token = signToken({ id: user.id, name: user.name, phone: user.phone, email: user.email });
+    res.status(201).json({ token, user });
+  });
+
+  router.post('/auth/login', async (req, res) => {
+    const { phone, password } = req.body || {};
+    const cleanPhone = normalizePhone(phone);
+    const rawPassword = String(password || '');
+
+    if (!cleanPhone || cleanPhone.length < 7) {
+      return res.status(400).json({ error: 'Please enter a valid phone number.' });
+    }
+    if (!rawPassword) {
+      return res.status(400).json({ error: 'Password / PIN is required.' });
+    }
+
+    const userRow = await queryOne('SELECT * FROM users WHERE phone = ?', [cleanPhone]);
+    if (!userRow) {
+      return res.status(404).json({ error: 'Phone number not registered. Please sign up first.' });
+    }
+    if (!userRow.password_hash) {
+      // Legacy OTP-only user without password: allow setting this password on first password login? No, ask to sign up/set or return 401
+      return res.status(401).json({ error: 'No password set on this account. Please sign up with a new account or contact support.' });
+    }
+    if (!verifyPassword(rawPassword, userRow.password_hash)) {
+      return res.status(401).json({ error: 'Incorrect phone number or password / PIN.' });
+    }
+
+    await execute('UPDATE tournament_organizers SET user_id = ? WHERE phone = ? AND user_id IS NULL', [
+      userRow.id,
+      cleanPhone,
+    ]);
+
+    const user = {
+      id: userRow.id,
+      name: userRow.name,
+      phone: userRow.phone,
+      email: userRow.email,
+      created_at: userRow.created_at,
+    };
+    const token = signToken({ id: user.id, name: user.name, phone: user.phone, email: user.email });
+    res.json({ token, user });
+  });
+
+  // Legacy webhook OTP routes (never return devOtp to client)
   router.post('/auth/request-otp', async (req, res) => {
     const { phone, mode = 'login', name } = req.body || {};
     const cleanPhone = normalizePhone(phone);
@@ -177,11 +258,9 @@ export function createApiRouter({ broadcastTournament }) {
       }
     }
 
-    console.log(`[LELOM OTP] ${cleanPhone} -> ${otp}`);
     res.json({
       ok: true,
       expiresInSeconds: 300,
-      ...(deliveredExternally || process.env.OTP_HIDE_DEV === 'true' ? {} : { devOtp: otp }),
     });
   });
 
@@ -234,8 +313,15 @@ export function createApiRouter({ broadcastTournament }) {
       cleanPhone,
     ]);
 
-    const token = signToken({ id: user.id, name: user.name, phone: user.phone, email: user.email });
-    res.json({ token, user });
+    const safeUser = {
+      id: user.id,
+      name: user.name,
+      phone: user.phone,
+      email: user.email,
+      created_at: user.created_at,
+    };
+    const token = signToken({ id: safeUser.id, name: safeUser.name, phone: safeUser.phone, email: safeUser.email });
+    res.json({ token, user: safeUser });
   });
 
   router.get('/auth/me', async (req, res) => {

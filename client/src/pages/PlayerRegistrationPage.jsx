@@ -204,7 +204,7 @@ export function PlayerRegistrationPage() {
             </div>
           </div>
           {tournament.logo_url && (
-            <img src={tournament.logo_url} alt="Logo" className="h-9 w-9 rounded-xl object-cover border border-slate-700 shrink-0" />
+            <img src={tournament.logo_url} alt="Logo" className="h-9 w-9 rounded-xl object-contain bg-slate-950 p-0.5 border border-slate-700 shrink-0" />
           )}
         </div>
 
@@ -233,8 +233,9 @@ export function PlayerRegistrationPage() {
 
       <main className="mx-auto max-w-xl px-4 pt-5">
         {tournament.banner_url && (
-          <div className="mb-5 overflow-hidden rounded-2xl border border-slate-800">
-            <img src={tournament.banner_url} alt={tournament.name} className="h-36 w-full object-cover" />
+          <div className="relative mb-5 aspect-[16/9] overflow-hidden rounded-2xl border border-slate-800 bg-[#090b10]">
+            <img src={tournament.banner_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover blur-md scale-110 opacity-30" />
+            <img src={tournament.banner_url} alt={tournament.name} className="relative h-full w-full object-contain" />
           </div>
         )}
 

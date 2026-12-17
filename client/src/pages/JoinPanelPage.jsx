@@ -73,13 +73,13 @@ export function JoinPanelPage() {
           <>
             <h1 className="font-display text-2xl font-black uppercase text-white">Organising Panel Invite</h1>
             <p className="text-xs text-slate-400">
-              You have been invited to join the organising panel for <strong className="text-amber-400">{code}</strong>. Sign up or log in with OTP to accept.
+              You have been invited to join the organising panel for <strong className="text-amber-400">{code}</strong>. Sign up or log in to accept.
             </p>
             <button
               onClick={() => setShowAuth(true)}
               className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 py-3 text-xs font-black uppercase text-slate-950 cursor-pointer"
             >
-              <LogIn className="h-4 w-4" /> Login / Sign Up with OTP
+              <LogIn className="h-4 w-4" /> Login / Sign Up
             </button>
           </>
         ) : (

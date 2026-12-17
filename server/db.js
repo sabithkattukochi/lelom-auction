@@ -45,6 +45,7 @@ const PG_SCHEMA_SQL = `
     name TEXT NOT NULL,
     phone TEXT NOT NULL UNIQUE,
     email TEXT DEFAULT '',
+    password_hash TEXT DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (NOW()::text)
   );
 
@@ -172,6 +173,7 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE teams ADD COLUMN IF NOT EXISTS icon_role TEXT DEFAULT '';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS organiser_whatsapp TEXT DEFAULT '';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS avail_mode TEXT DEFAULT 'NEXT';
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT DEFAULT '';
 `;
 
 const SQLITE_SCHEMA_SQL = `
@@ -180,6 +182,7 @@ const SQLITE_SCHEMA_SQL = `
     name TEXT NOT NULL,
     phone TEXT NOT NULL UNIQUE,
     email TEXT DEFAULT '',
+    password_hash TEXT DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
@@ -324,6 +327,7 @@ function openSqliteAt(dbPath) {
   ensureColumn('teams', 'icon_role', "TEXT DEFAULT ''");
   ensureColumn('tournaments', 'organiser_whatsapp', "TEXT DEFAULT ''");
   ensureColumn('tournaments', 'avail_mode', "TEXT DEFAULT 'NEXT'");
+  ensureColumn('users', 'password_hash', "TEXT DEFAULT ''");
   sqliteDb = db;
   return db;
 }

@@ -199,7 +199,7 @@ export function HomePortal() {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#131722] px-3.5 py-2 text-xs font-bold text-slate-200 hover:border-amber-400 cursor-pointer"
               >
                 <LogIn className="h-3.5 w-3.5 text-amber-400" />
-                Login / Sign Up (OTP)
+                Login / Sign Up
               </button>
             )}
 
@@ -224,7 +224,7 @@ export function HomePortal() {
               Cricket • Football • Volleyball &amp; More
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm text-slate-400">
-              Organise exclusive player auctions with OTP authentication, co-organiser panel invite links, player registration &amp; QR payments, franchise management, and live draw/confetti auctions.
+              Organise exclusive player auctions with organiser accounts, co-organiser panel invite links, player registration &amp; QR payments, franchise management, and live draw/confetti auctions.
             </p>
           </div>
 
@@ -286,7 +286,7 @@ export function HomePortal() {
             <Trophy className="mx-auto h-10 w-10 text-amber-400/70" />
             <h3 className="mt-3 text-lg font-bold text-white">No tournaments created yet</h3>
             <p className="mt-1 text-sm text-slate-400">
-              Sign up or log in with OTP to create your first sports player auction.
+              Sign up or log in with your phone number to create your first sports player auction.
             </p>
             <button
               onClick={handleCreateClick}
@@ -305,13 +305,16 @@ export function HomePortal() {
                   className="flex flex-col justify-between overflow-hidden rounded-3xl border border-slate-800 bg-[#131722] hover:border-amber-500/40 transition shadow-xl"
                 >
                   <div>
-                    <div className="relative h-40 bg-slate-900 overflow-hidden">
+                    <div className="relative aspect-[16/9] bg-slate-950 overflow-hidden">
                       {t.banner_url ? (
-                        <img src={t.banner_url} alt={t.name} className="h-full w-full object-cover" />
+                        <>
+                          <img src={t.banner_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover blur-md scale-110 opacity-35" />
+                          <img src={t.banner_url} alt={t.name} className="relative h-full w-full object-contain" />
+                        </>
                       ) : (
                         <div className="h-full w-full bg-gradient-to-br from-emerald-950 via-slate-900 to-slate-950" />
                       )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#131722] via-transparent to-black/30" />
+                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#131722] via-transparent to-black/30" />
 
                       <div className="absolute top-3 left-3 flex items-center gap-2">
                         <span className="rounded-full bg-amber-400/20 border border-amber-400/40 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-200 backdrop-blur">
@@ -339,7 +342,7 @@ export function HomePortal() {
                         <img
                           src={t.logo_url}
                           alt="Logo"
-                          className="absolute bottom-3 left-4 h-12 w-12 rounded-2xl border-2 border-[#131722] object-cover shadow-lg bg-slate-900"
+                          className="absolute bottom-3 left-4 h-14 w-14 rounded-2xl border-2 border-amber-400/50 object-contain p-1 shadow-xl bg-slate-950/90"
                         />
                       )}
                     </div>
@@ -539,6 +542,9 @@ export function HomePortal() {
                       <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImagePick('logo_url', e.target.files?.[0], e)} />
                     </label>
                   </div>
+                  {form.logo_url && (
+                    <img src={form.logo_url} alt="Logo preview" className="mt-2 h-14 w-14 rounded-xl border border-slate-700 bg-slate-950 object-contain p-1" />
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Banner</label>
@@ -554,6 +560,9 @@ export function HomePortal() {
                       <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImagePick('banner_url', e.target.files?.[0], e)} />
                     </label>
                   </div>
+                  {form.banner_url && (
+                    <img src={form.banner_url} alt="Banner preview" className="mt-2 aspect-[16/9] max-h-24 w-full rounded-xl border border-slate-700 bg-slate-950 object-contain" />
+                  )}
                 </div>
               </div>
 

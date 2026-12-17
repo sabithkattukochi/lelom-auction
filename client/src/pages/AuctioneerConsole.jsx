@@ -102,6 +102,7 @@ export function AuctioneerConsole() {
   const [soundOn, setSoundOn] = useState(true);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [cropJob, setCropJob] = useState(null);
+  const [infoSaved, setInfoSaved] = useState(false);
 
   // Players tab state
   const [playerApprovalFilter, setPlayerApprovalFilter] = useState('PENDING'); // PENDING | APPROVED | REJECTED | ALL
@@ -311,8 +312,11 @@ export function AuctioneerConsole() {
 
   async function handleSaveInfo(e) {
     e.preventDefault();
+    setInfoSaved(false);
     try {
       await apiCall('', 'PATCH', infoForm);
+      setInfoSaved(true);
+      setTimeout(() => setInfoSaved(false), 3000);
     } catch {
       // handled
     }
@@ -368,14 +372,14 @@ export function AuctioneerConsole() {
           <p className="text-xs text-slate-400">
             {user
               ? `Signed in as ${user.name} (${user.phone}). Ask the creator for an Organising Panel Invite Link to manage ${tournament.name}.`
-              : `Log in with OTP using your registered Organiser or Panel phone number to manage ${tournament.name}.`}
+              : `Log in with your registered Organiser or Panel phone number to manage ${tournament.name}.`}
           </p>
           {!user && (
             <button
               onClick={() => setShowAuth(true)}
               className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 py-3 text-xs font-black uppercase text-slate-950 cursor-pointer"
             >
-              <LogIn className="h-4 w-4" /> Login with OTP
+              <LogIn className="h-4 w-4" /> Login / Sign Up
             </button>
           )}
           <Link to={`/t/${tournament.code}`} className="block text-xs text-amber-400 hover:underline">
@@ -409,7 +413,7 @@ export function AuctioneerConsole() {
               <ArrowLeft className="h-4 w-4" />
             </Link>
             {tournament.logo_url && (
-              <img src={tournament.logo_url} alt="Logo" className="h-9 w-9 rounded-xl object-cover border border-slate-700" />
+              <img src={tournament.logo_url} alt="Logo" className="h-9 w-9 rounded-xl object-contain bg-slate-950 p-0.5 border border-slate-700" />
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -1446,6 +1450,9 @@ export function AuctioneerConsole() {
                       <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, logo_url: u })), { aspect: '1:1', title: 'Adjust Tournament Logo' }, e)} />
                     </label>
                   </div>
+                  {infoForm.logo_url && (
+                    <img src={infoForm.logo_url} alt="Logo preview" className="mt-2 h-14 w-14 rounded-xl border border-slate-700 bg-slate-950 object-contain p-1" />
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Banner</label>
@@ -1456,6 +1463,9 @@ export function AuctioneerConsole() {
                       <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, banner_url: u })), { aspect: '16:9', title: 'Adjust Tournament Banner', maxOutputDim: 1200 }, e)} />
                     </label>
                   </div>
+                  {infoForm.banner_url && (
+                    <img src={infoForm.banner_url} alt="Banner preview" className="mt-2 aspect-[16/9] max-h-24 w-full rounded-xl border border-slate-700 bg-slate-950 object-contain" />
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Auctioneer Name</label>
@@ -1559,6 +1569,12 @@ export function AuctioneerConsole() {
                   <input value={infoForm.upi_payee_name} onChange={(e) => setInfoForm({ ...infoForm, upi_payee_name: e.target.value })} placeholder="Payee Name" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
                 </div>
               </div>
+
+              {infoSaved && (
+                <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-300">
+                  ✓ Tournament Info saved!
+                </div>
+              )}
 
               <button type="submit" disabled={busy} className="rounded-xl bg-amber-400 px-6 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 cursor-pointer">
                 Save Tournament Info
