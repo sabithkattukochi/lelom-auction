@@ -1,0 +1,1676 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Gavel,
+  Monitor,
+  Smartphone,
+  SkipForward,
+  Shuffle,
+  Sparkles,
+  Dices,
+  Undo2,
+  RotateCcw,
+  CheckCircle2,
+  XCircle,
+  Volume2,
+  VolumeX,
+  Plus,
+  Trash2,
+  Upload,
+  Lock,
+  Wifi,
+  Settings,
+  Users,
+  IdCard,
+  RefreshCw,
+  Eye,
+  X,
+  Pencil,
+  Copy,
+  Download,
+  LogIn,
+  Trophy,
+} from 'lucide-react';
+import { apiRequest, useTournamentLive } from '../lib/api.js';
+import { getStoredUser } from '../lib/auth.js';
+import { formatMoney, getCategoriesForSport, JERSEY_SIZES, SPORTS_LIST } from '../lib/format.js';
+import {
+  downloadAllTeamsCsv,
+  downloadAllTeamsExcel,
+  downloadAllTeamsImage,
+  downloadTeamCsv,
+  downloadTeamExcel,
+  downloadTeamImage,
+} from '../lib/exportSquad.js';
+import { compressImageFile } from '../lib/image.js';
+import { playBidBeep, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
+import { PlayerCard } from '../components/PlayerCard.jsx';
+import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
+import { AuthModal } from '../components/AuthModal.jsx';
+
+const emptyTeamForm = {
+  id: null,
+  name: '',
+  short_name: '',
+  color: '#10b981',
+  logo_url: '',
+  owner_name: '',
+  owner_image_url: '',
+  co_owner_name: '',
+  co_owner_image_url: '',
+  sponsor_name: '',
+  sponsor_logo_url: '',
+  icon_name: '',
+  icon_image_url: '',
+  icon_role: '',
+  budget: '',
+};
+
+const emptyPlayerForm = {
+  id: null,
+  lot_number: '',
+  name: '',
+  phone: '',
+  place: '',
+  category: '',
+  jersey_size: 'Medium',
+  jersey_name: '',
+  jersey_number: '',
+  auction_set: '',
+  base_price: '',
+  photo_url: '',
+  stats_text: '',
+};
+
+export function AuctioneerConsole() {
+  const { code } = useParams();
+  const { snapshot, setSnapshot, loading, error, connected, refresh } = useTournamentLive(code);
+
+  const [user, setUser] = useState(() => getStoredUser());
+  const [showAuth, setShowAuth] = useState(false);
+
+  const [tab, setTab] = useState('STAGE'); // STAGE | PLAYERS | TEAMS | INFO
+  const [queueFilter, setQueueFilter] = useState('YET_TO_CALL');
+  const [selectedSet, setSelectedSet] = useState('');
+  const [queueSearch, setQueueSearch] = useState('');
+  const [customBid, setCustomBid] = useState('');
+  const [manualTeamId, setManualTeamId] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+
+  // Players tab state
+  const [playerApprovalFilter, setPlayerApprovalFilter] = useState('PENDING'); // PENDING | APPROVED | REJECTED | ALL
+  const [playerForm, setPlayerForm] = useState(emptyPlayerForm);
+  const [showPlayerModal, setShowPlayerModal] = useState(false);
+  const [previewReceipt, setPreviewReceipt] = useState(null);
+
+  // Teams tab state
+  const [teamForm, setTeamForm] = useState(emptyTeamForm);
+
+  // Tournament Info tab state
+  const [infoForm, setInfoForm] = useState(null);
+  const [newSponsor, setNewSponsor] = useState({ name: '', tier: 'TITLE SPONSOR', logo_url: '' });
+  const [newSet, setNewSet] = useState('');
+  const [newCoOrg, setNewCoOrg] = useState({ name: '', phone: '', email: '' });
+
+  const tournament = snapshot?.tournament;
+  const teams = snapshot?.teams || [];
+  const players = snapshot?.players || [];
+  const organizers = snapshot?.organizers || [];
+  const activePlayer = snapshot?.activePlayer;
+  const leadingTeam = snapshot?.leadingTeam;
+  const activeBids = snapshot?.activeBids || [];
+  const isOrganizer = Boolean(snapshot?.isOrganizer);
+  const isCreator = Boolean(snapshot?.isCreator);
+  const mostExpensive = snapshot?.highlights?.mostExpensivePlayer || null;
+
+  useEffect(() => {
+    const onAuthChanged = () => {
+      setUser(getStoredUser());
+      refresh();
+    };
+    window.addEventListener('lelom-auth-changed', onAuthChanged);
+    return () => window.removeEventListener('lelom-auth-changed', onAuthChanged);
+  }, [refresh]);
+
+  useEffect(() => {
+    if (tournament && !infoForm) {
+      setInfoForm({
+        name: tournament.name,
+        sport: tournament.sport,
+        status: tournament.status,
+        date_time: tournament.date_time || '',
+        venue: tournament.venue || '',
+        currency_symbol: tournament.currency_symbol || '₹',
+        max_teams: tournament.max_teams || 12,
+        max_players: tournament.max_players || 120,
+        budget_per_team: tournament.budget_per_team,
+        base_bid: tournament.base_bid,
+        bid_increment: tournament.bid_increment,
+        min_squad_size: tournament.min_squad_size,
+        max_squad_size: tournament.max_squad_size,
+        logo_url: tournament.logo_url || '',
+        banner_url: tournament.banner_url || '',
+        payment_required: Boolean(tournament.payment_required),
+        registration_fee: tournament.registration_fee || 0,
+        upi_id: tournament.upi_id || '',
+        upi_payee_name: tournament.upi_payee_name || '',
+        upi_phone: tournament.upi_phone || '',
+        upi_qr_url: tournament.upi_qr_url || '',
+        auctioneer_name: tournament.auctioneer_name || '',
+        auctioneer_image_url: tournament.auctioneer_image_url || '',
+        sponsors: Array.isArray(tournament.sponsors) ? tournament.sponsors : [],
+        auction_sets: Array.isArray(tournament.auction_sets) ? tournament.auction_sets : [],
+        prize_pool: tournament.prize_pool || '',
+        match_format: tournament.match_format || '',
+        helpline: tournament.helpline || '',
+      });
+    }
+  }, [tournament, infoForm]);
+
+  const queuePlayers = useMemo(() => {
+    const q = queueSearch.trim().toLowerCase();
+    return players.filter((p) => {
+      if (p.approval_status !== 'APPROVED') return false;
+      if (p.auction_status !== queueFilter) return false;
+      if (selectedSet && p.auction_set !== selectedSet) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.player_code.toLowerCase().includes(q) ||
+        String(p.lot_number).includes(q)
+      );
+    });
+  }, [players, queueFilter, selectedSet, queueSearch]);
+
+  const managedPlayers = useMemo(() => {
+    if (playerApprovalFilter === 'ALL') return players;
+    return players.filter((p) => p.approval_status === playerApprovalFilter);
+  }, [players, playerApprovalFilter]);
+
+  async function apiCall(path, method = 'POST', body = {}) {
+    setActionError('');
+    setBusy(true);
+    try {
+      const data = await apiRequest(`/tournaments/${code}${path}`, {
+        method,
+        body: JSON.stringify(body),
+      });
+      if (data?.tournament) {
+        setSnapshot((prev) => ({ ...data, isOrganizer: prev?.isOrganizer ?? true, isCreator: prev?.isCreator }));
+      }
+      return data;
+    } catch (err) {
+      setActionError(err.message);
+      throw err;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pickImage(file, setter) {
+    if (!file) return;
+    const url = await compressImageFile(file, 900, 0.82);
+    setter(url);
+  }
+
+  async function handleSelectPlayer(payload) {
+    try {
+      await apiCall('/auction/select-player', 'POST', { ...payload, auctionSet: selectedSet });
+      if (soundOn && (payload.mode === 'DRAW' || payload.mode === 'CONFETTI')) {
+        playDrawTick();
+      }
+    } catch {
+      // handled
+    }
+  }
+
+  async function handleBidForTeam(teamId, overrideAmount = null) {
+    try {
+      await apiCall('/auction/bid', 'POST', {
+        teamId,
+        amount: overrideAmount ? Number(overrideAmount) : undefined,
+      });
+      if (soundOn) playBidBeep();
+      setCustomBid('');
+    } catch {
+      // handled
+    }
+  }
+
+  async function handleSold() {
+    try {
+      await apiCall('/auction/sold', 'POST');
+      if (soundOn) playSoldGavel();
+    } catch {
+      // handled
+    }
+  }
+
+  async function handleUnsold() {
+    try {
+      await apiCall('/auction/unsold', 'POST');
+      if (soundOn) playUnsoldTone();
+    } catch {
+      // handled
+    }
+  }
+
+  async function handleSaveTeam(e) {
+    e.preventDefault();
+    try {
+      const payload = {
+        ...teamForm,
+        budget: teamForm.budget !== '' ? Number(teamForm.budget) : tournament.budget_per_team,
+      };
+      if (teamForm.id) {
+        await apiCall(`/teams/${teamForm.id}`, 'PATCH', payload);
+      } else {
+        await apiCall('/teams', 'POST', payload);
+      }
+      setTeamForm(emptyTeamForm);
+    } catch {
+      // handled
+    }
+  }
+
+  async function handleSavePlayer(e) {
+    e.preventDefault();
+    const cats = getCategoriesForSport(tournament.sport);
+    try {
+      const payload = {
+        ...playerForm,
+        lot_number: playerForm.lot_number ? Math.max(1, Number(playerForm.lot_number)) : undefined,
+        category: playerForm.category || cats[0],
+        base_price: playerForm.base_price ? Number(playerForm.base_price) : tournament.base_bid,
+      };
+      if (playerForm.id) {
+        await apiCall(`/players/${playerForm.id}`, 'PATCH', payload);
+      } else {
+        await apiCall('/players', 'POST', payload);
+      }
+      setShowPlayerModal(false);
+      setPlayerForm(emptyPlayerForm);
+    } catch {
+      // handled
+    }
+  }
+
+  async function handleSaveInfo(e) {
+    e.preventDefault();
+    try {
+      await apiCall('', 'PATCH', infoForm);
+    } catch {
+      // handled
+    }
+  }
+
+  function handleExportCsv() {
+    const header = ['Lot', 'Name', 'Phone', 'Place', 'Category', 'Approval', 'AuctionStatus', 'Team', 'SoldPrice', 'JerseyName', 'JerseySize'];
+    const rows = players.map((p) => [
+      p.lot_number,
+      `"${String(p.name || '').replace(/"/g, '""')}"`,
+      p.phone || '',
+      `"${String(p.place || '').replace(/"/g, '""')}"`,
+      p.category,
+      p.approval_status,
+      p.auction_status,
+      `"${String(p.sold_team_name || '').replace(/"/g, '""')}"`,
+      p.sold_price || 0,
+      `"${String(p.jersey_name || '').replace(/"/g, '""')}"`,
+      p.jersey_size || '',
+    ]);
+    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${tournament.code}-auction-data.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  if (loading) {
+    return <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center text-slate-400">Loading console...</div>;
+  }
+
+  if (error || !tournament) {
+    return (
+      <div className="min-h-screen bg-[#0b0d12] flex flex-col items-center justify-center p-6 text-center">
+        <div className="text-rose-400 font-bold">{error || 'Tournament not found'}</div>
+        <Link to="/" className="mt-4 rounded-xl bg-amber-400 px-4 py-2 text-sm font-bold text-slate-950">Back</Link>
+      </div>
+    );
+  }
+
+  if (!isOrganizer) {
+    return (
+      <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center p-4">
+        <AuthModal open={showAuth} onClose={() => setShowAuth(false)} onSuccess={() => { setUser(getStoredUser()); refresh(); }} />
+        <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-[#131722] p-6 text-center shadow-2xl space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-400">
+            <Lock className="h-6 w-6" />
+          </div>
+          <h1 className="font-display text-2xl font-black uppercase text-white">Organising Panel Access</h1>
+          <p className="text-xs text-slate-400">
+            {user
+              ? `Signed in as ${user.name} (${user.phone}). Ask the creator for an Organising Panel Invite Link to manage ${tournament.name}.`
+              : `Log in with OTP using your registered Organiser or Panel phone number to manage ${tournament.name}.`}
+          </p>
+          {!user && (
+            <button
+              onClick={() => setShowAuth(true)}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 py-3 text-xs font-black uppercase text-slate-950 cursor-pointer"
+            >
+              <LogIn className="h-4 w-4" /> Login with OTP
+            </button>
+          )}
+          <Link to={`/t/${tournament.code}`} className="block text-xs text-amber-400 hover:underline">
+            Open Public Tournament View →
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const nextBidAmount =
+    tournament.leading_team_id && tournament.current_bid > 0
+      ? tournament.current_bid + (tournament.nextIncrement || tournament.bid_increment)
+      : activePlayer?.base_price || tournament.base_bid;
+
+  const categories = getCategoriesForSport(tournament.sport);
+  const auctionSets = tournament.auction_sets || [];
+  const inviteUrl = tournament.panel_invite_token
+    ? `${window.location.origin}/t/${tournament.code}/join-panel?token=${tournament.panel_invite_token}`
+    : '';
+
+  return (
+    <div className="min-h-screen bg-[#0b0d12] text-slate-100 pb-12">
+      <StageEffectsOverlay event={snapshot.lastEvent} currencySymbol={tournament.currency_symbol} />
+
+      {/* Top Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#0b0d12]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link to="/" className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:text-white">
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+            {tournament.logo_url && (
+              <img src={tournament.logo_url} alt="Logo" className="h-9 w-9 rounded-xl object-cover border border-slate-700" />
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-display text-lg font-black uppercase text-white truncate">{tournament.name}</span>
+                <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-extrabold uppercase text-amber-300">
+                  {tournament.sport}
+                </span>
+              </div>
+              <div className="flex items-center gap-3 text-[11px] text-slate-400">
+                <span className="inline-flex items-center gap-1">
+                  <Wifi className={`h-3 w-3 ${connected ? 'text-emerald-400' : 'text-amber-400'}`} />
+                  {connected ? 'Live Sync' : 'Reconnecting'}
+                </span>
+                <span>Code: <strong className="text-slate-200 font-mono">{tournament.code}</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setSoundOn((s) => !s)}
+              className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:text-amber-400 cursor-pointer"
+              title="Toggle Sound"
+            >
+              {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            </button>
+            <Link
+              to={`/t/${tournament.code}/projector`}
+              target="_blank"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-700"
+            >
+              <Monitor className="h-3.5 w-3.5 text-amber-400" /> Projector
+            </Link>
+            <Link
+              to={`/t/${tournament.code}`}
+              target="_blank"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-700"
+            >
+              <Smartphone className="h-3.5 w-3.5 text-emerald-400" /> Public View
+            </Link>
+          </div>
+        </div>
+
+        {/* Console Navigation */}
+        <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 pb-2">
+          {[
+            { key: 'STAGE', label: 'Live Auction', icon: Gavel },
+            {
+              key: 'PLAYERS',
+              label: `Players (${snapshot.counts.pendingApproval ? `${snapshot.counts.pendingApproval} pending • ` : ''}${players.length})`,
+              icon: IdCard,
+            },
+            { key: 'TEAMS', label: `Teams (${teams.length}/${tournament.max_teams})`, icon: Users },
+            { key: 'INFO', label: 'Tournament Info & Panel', icon: Settings },
+          ].map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              onClick={() => setTab(key)}
+              className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider cursor-pointer transition ${
+                tab === key ? 'bg-amber-400 text-slate-950' : 'text-slate-400 hover:bg-slate-900 hover:text-white'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {label}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl px-4 pt-5">
+        {actionError && (
+          <div className="mb-4 flex items-center justify-between rounded-2xl border border-rose-500/40 bg-rose-500/15 px-4 py-3 text-xs font-semibold text-rose-200">
+            <span>{actionError}</span>
+            <button onClick={() => setActionError('')} className="underline ml-4 cursor-pointer">Dismiss</button>
+          </div>
+        )}
+
+        {/* TAB 1: LIVE STAGE (WITH CONFETTI, DRAW, RANDOM & MANUAL PLAYER SELECTION) */}
+        {tab === 'STAGE' && (
+          <div className="space-y-4">
+            {mostExpensive && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-amber-400/10 px-4 py-2.5 text-xs">
+                <div className="flex items-center gap-2.5">
+                  <Trophy className="h-4 w-4 text-amber-400 shrink-0" />
+                  <span className="font-black uppercase tracking-wider text-amber-300">Most Expensive Player:</span>
+                  <span className="font-extrabold text-white">#{mostExpensive.lot_number} {mostExpensive.name}</span>
+                  <span className="text-slate-400">({mostExpensive.category}{mostExpensive.sold_team_name ? ` • ${mostExpensive.sold_team_name}` : ''})</span>
+                </div>
+                <span className="font-display text-base font-black text-emerald-400">
+                  {formatMoney(mostExpensive.sold_price, tournament.currency_symbol)}
+                </span>
+              </div>
+            )}
+            <div className="grid gap-5 lg:grid-cols-12">
+            {/* Queue & 4 Avail Modes */}
+            <section className="lg:col-span-3 flex flex-col rounded-3xl border border-slate-800 bg-[#131722] p-4 max-h-[82vh]">
+              <div className="mb-3">
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-white mb-2">Avail Player to Stage</h2>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    disabled={busy}
+                    onClick={() => handleSelectPlayer({ mode: 'CONFETTI' })}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-amber-400 to-rose-500 py-2 text-[11px] font-black text-slate-950 hover:opacity-90 cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" /> Confetti
+                  </button>
+                  <button
+                    disabled={busy}
+                    onClick={() => handleSelectPlayer({ mode: 'DRAW' })}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-sky-500 py-2 text-[11px] font-black text-slate-950 hover:bg-sky-400 cursor-pointer"
+                  >
+                    <Dices className="h-3.5 w-3.5" /> Draw
+                  </button>
+                  <button
+                    disabled={busy}
+                    onClick={() => handleSelectPlayer({ mode: 'RANDOM' })}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-800 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                  >
+                    <Shuffle className="h-3 w-3" /> Random
+                  </button>
+                  <button
+                    disabled={busy}
+                    onClick={() => handleSelectPlayer({ mode: 'NEXT' })}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-800 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                  >
+                    <SkipForward className="h-3 w-3" /> Next Lot
+                  </button>
+                </div>
+              </div>
+
+              {auctionSets.length > 0 && (
+                <select
+                  value={selectedSet}
+                  onChange={(e) => setSelectedSet(e.target.value)}
+                  className="mb-2 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-amber-300 font-bold"
+                >
+                  <option value="">All Auction Sets</option>
+                  {auctionSets.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              )}
+
+              <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-900 p-1 mb-2 text-[10px] font-extrabold">
+                {[
+                  { key: 'YET_TO_CALL', label: `Pending (${snapshot.counts.yetToCall})` },
+                  { key: 'UNSOLD', label: `Unsold (${snapshot.counts.unsold})` },
+                  { key: 'SOLD', label: `Sold (${snapshot.counts.sold})` },
+                ].map((qTab) => (
+                  <button
+                    key={qTab.key}
+                    onClick={() => setQueueFilter(qTab.key)}
+                    className={`rounded-lg py-1.5 cursor-pointer ${
+                      queueFilter === qTab.key ? 'bg-amber-400 text-slate-950' : 'text-slate-400'
+                    }`}
+                  >
+                    {qTab.label}
+                  </button>
+                ))}
+              </div>
+
+              <input
+                value={queueSearch}
+                onChange={(e) => setQueueSearch(e.target.value)}
+                placeholder="Manual pick / filter..."
+                className="mb-2 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-white"
+              />
+
+              {queueFilter === 'UNSOLD' && snapshot.counts.unsold > 0 && (
+                <button
+                  disabled={busy}
+                  onClick={() => apiCall('/auction/requeue-unsold', 'POST')}
+                  className="mb-2 inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 py-1.5 text-xs font-bold text-amber-300 cursor-pointer"
+                >
+                  <RefreshCw className="h-3 w-3" /> Re-queue All Unsold
+                </button>
+              )}
+
+              <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+                {queuePlayers.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-slate-500">No players in this list</div>
+                ) : (
+                  queuePlayers.map((p) => (
+                    <button
+                      key={p.id}
+                      disabled={p.auction_status === 'SOLD' || busy}
+                      onClick={() => handleSelectPlayer({ playerId: p.id, mode: 'MANUAL' })}
+                      className={`w-full flex items-center justify-between rounded-xl border p-2.5 text-left transition ${
+                        activePlayer?.id === p.id
+                          ? 'border-amber-400 bg-amber-400/10'
+                          : p.auction_status === 'SOLD'
+                          ? 'border-slate-800/60 bg-slate-900/40 opacity-75 cursor-default'
+                          : 'border-slate-800 bg-slate-900/70 hover:border-slate-600 cursor-pointer'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-white truncate">#{p.lot_number} {p.name}</div>
+                        <div className="text-[10px] font-bold text-amber-400">
+                          {p.category}{p.auction_set ? ` • ${p.auction_set}` : ''}
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-bold text-slate-300 shrink-0 ml-2">
+                        {formatMoney(p.auction_status === 'SOLD' ? p.sold_price : p.base_price, tournament.currency_symbol)}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </section>
+
+            {/* Center: Active Player & Hammer Controls */}
+            <section className="lg:col-span-4 space-y-4">
+              {activePlayer ? (
+                <>
+                  <PlayerCard player={activePlayer} currencySymbol={tournament.currency_symbol} variant="card" />
+
+                  <div className="rounded-3xl border border-amber-500/30 bg-[#131722] p-4 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          {leadingTeam ? 'Current Bid' : 'Base Bid'}
+                        </div>
+                        <div className="font-display text-4xl font-black text-amber-400">
+                          {formatMoney(leadingTeam ? tournament.current_bid : activePlayer.base_price, tournament.currency_symbol)}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Leading Team</div>
+                        <div className="mt-1 text-sm font-black text-white">
+                          {leadingTeam ? leadingTeam.name : '— None —'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        disabled={busy || !leadingTeam}
+                        onClick={handleSold}
+                        className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3.5 text-sm font-black uppercase text-slate-950 hover:bg-emerald-400 disabled:opacity-40 cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-5 w-5" /> Sold
+                      </button>
+                      <button
+                        disabled={busy}
+                        onClick={handleUnsold}
+                        className="inline-flex items-center justify-center gap-2 rounded-2xl bg-rose-600 py-3.5 text-sm font-black uppercase text-white hover:bg-rose-500 disabled:opacity-40 cursor-pointer"
+                      >
+                        <XCircle className="h-5 w-5" /> Unsold
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        disabled={busy || activeBids.length === 0}
+                        onClick={() => apiCall('/auction/undo-bid', 'POST')}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 py-2 text-xs font-bold text-slate-200 disabled:opacity-40 cursor-pointer"
+                      >
+                        <Undo2 className="h-3.5 w-3.5" /> Undo Bid
+                      </button>
+                      <button
+                        disabled={busy || activeBids.length === 0}
+                        onClick={() => apiCall('/auction/reset-lot', 'POST')}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 py-2 text-xs font-bold text-slate-200 disabled:opacity-40 cursor-pointer"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" /> Reset Lot
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="rounded-3xl border border-slate-800 bg-[#131722] p-10 text-center space-y-3">
+                  <Gavel className="mx-auto h-10 w-10 text-amber-400" />
+                  <h3 className="text-lg font-black text-white">No Player On Stage</h3>
+                  <p className="text-xs text-slate-400">
+                    Use Confetti, Draw, Random, Next Lot, or click any player in the queue.
+                  </p>
+                </div>
+              )}
+            </section>
+
+            {/* Right: Team Bidding Pads + Manual Amount Entry */}
+            <section className="lg:col-span-5 space-y-4">
+              {/* Dedicated Manual Amount Entry */}
+              <div className="rounded-3xl border border-amber-500/30 bg-[#131722] p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-amber-400">
+                    Manual Amount Entry
+                  </div>
+                  {customBid && (
+                    <button onClick={() => setCustomBid('')} className="text-[11px] text-slate-400 hover:text-white cursor-pointer">
+                      Reset to Auto ({formatMoney(nextBidAmount, tournament.currency_symbol)})
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-12 gap-2">
+                  <select
+                    value={manualTeamId}
+                    onChange={(e) => setManualTeamId(e.target.value)}
+                    disabled={!activePlayer || teams.length === 0}
+                    className="col-span-5 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
+                  >
+                    <option value="">Select Team...</option>
+                    {teams.map((tm) => (
+                      <option key={tm.id} value={tm.id}>
+                        {tm.name} ({formatMoney(tm.maxAllowedBid, tournament.currency_symbol)})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min="1"
+                    value={customBid}
+                    onChange={(e) => setCustomBid(e.target.value)}
+                    placeholder={`Amount (${nextBidAmount})`}
+                    className="col-span-4 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs font-bold text-white focus:border-amber-400 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || !activePlayer || !manualTeamId || !customBid}
+                    onClick={() => handleBidForTeam(Number(manualTeamId), Number(customBid))}
+                    className="col-span-3 rounded-xl bg-amber-400 px-2 py-2 text-xs font-black text-slate-950 hover:bg-amber-300 disabled:opacity-40 cursor-pointer"
+                  >
+                    Place Bid
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase text-slate-500 mr-1">Quick Add:</span>
+                  {[500, 1000, 2000, 5000].map((delta) => (
+                    <button
+                      key={delta}
+                      type="button"
+                      disabled={!activePlayer}
+                      onClick={() => {
+                        const base = customBid ? Number(customBid) : (leadingTeam ? tournament.current_bid : activePlayer?.base_price || 0);
+                        setCustomBid(String(base + delta));
+                      }}
+                      className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-bold text-amber-300 hover:border-amber-400 cursor-pointer"
+                    >
+                      +{formatMoney(delta, tournament.currency_symbol)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-3xl border border-slate-800 bg-[#131722] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div>
+                    <h2 className="text-xs font-extrabold uppercase tracking-wider text-white">Team Bidding Pads</h2>
+                    <p className="text-[11px] text-slate-400">
+                      Click any team to bid{' '}
+                      <strong className="text-amber-400">
+                        {formatMoney(customBid ? Number(customBid) : nextBidAmount, tournament.currency_symbol)}
+                      </strong>
+                    </p>
+                  </div>
+                </div>
+
+                {teams.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-slate-400">Add teams in the Teams module first.</div>
+                ) : (
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {teams.map((tm) => {
+                      const targetAmount = customBid ? Number(customBid) : nextBidAmount;
+                      const isLeading = tournament.leading_team_id === tm.id;
+                      const cannotAfford = targetAmount > tm.maxAllowedBid;
+                      const disabled = busy || !activePlayer || isLeading || tm.isSquadFull || cannotAfford;
+                      return (
+                        <button
+                          key={tm.id}
+                          disabled={disabled}
+                          onClick={() => handleBidForTeam(tm.id, customBid || null)}
+                          className={`flex flex-col justify-between rounded-2xl border p-3.5 text-left transition ${
+                            isLeading
+                              ? 'border-emerald-400 bg-emerald-500/15 ring-2 ring-emerald-400/30'
+                              : disabled
+                              ? 'border-slate-800/80 bg-slate-900/50 opacity-50 cursor-not-allowed'
+                              : 'border-slate-700 bg-[#0d1018] hover:border-amber-400 cursor-pointer'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 w-full">
+                            <div className="flex items-center gap-2 min-w-0">
+                              {tm.logo_url ? (
+                                <img src={tm.logo_url} alt={tm.name} className="h-6 w-6 rounded object-cover shrink-0" />
+                              ) : (
+                                <span className="h-3 w-3 rounded-full shrink-0" style={{ backgroundColor: tm.color }} />
+                              )}
+                              <span className="font-extrabold text-sm text-white truncate">{tm.name}</span>
+                            </div>
+                            <span className="text-[11px] font-bold text-slate-400 shrink-0">{tm.playersCount}/{tm.maxSquad}</span>
+                          </div>
+                          <div className="mt-2.5 flex items-end justify-between w-full">
+                            <div className="text-[11px] text-slate-400">
+                              <div>Purse: <span className="font-bold text-emerald-400">{formatMoney(tm.remainingPurse, tournament.currency_symbol)}</span></div>
+                              <div>Max: <span className="font-bold text-slate-200">{formatMoney(tm.maxAllowedBid, tournament.currency_symbol)}</span></div>
+                            </div>
+                            <span className={`rounded-xl px-2.5 py-1 text-xs font-black ${isLeading ? 'bg-emerald-500 text-slate-950' : 'bg-amber-400 text-slate-950'}`}>
+                              {isLeading ? 'LEADING' : tm.isSquadFull ? 'FULL' : cannotAfford ? 'LOW PURSE' : `+ ${formatMoney(targetAmount, tournament.currency_symbol)}`}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {activeBids.length > 0 && (
+                <div className="rounded-3xl border border-slate-800 bg-[#131722] p-4">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2">Live Bid History</div>
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                    {activeBids.map((b, idx) => (
+                      <div key={b.id} className="flex items-center justify-between text-xs py-1 border-b border-slate-800/60 last:border-0">
+                        <div className="flex items-center gap-2">
+                          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: b.team_color }} />
+                          <span className={idx === 0 ? 'font-bold text-white' : 'text-slate-300'}>{b.team_name}</span>
+                        </div>
+                        <span className="font-bold text-amber-400">{formatMoney(b.amount, tournament.currency_symbol)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: PLAYERS MODULE (APPROVE / REJECT / ADD / EDIT / DELETE) */}
+        {tab === 'PLAYERS' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { key: 'PENDING', label: `Pending (${snapshot.counts.pendingApproval})` },
+                  { key: 'APPROVED', label: `Approved (${snapshot.counts.approved})` },
+                  { key: 'REJECTED', label: `Rejected (${snapshot.counts.rejected})` },
+                  { key: 'ALL', label: `All (${snapshot.counts.totalRegistered})` },
+                ].map((f) => (
+                  <button
+                    key={f.key}
+                    onClick={() => setPlayerApprovalFilter(f.key)}
+                    className={`rounded-full px-4 py-1.5 text-xs font-extrabold uppercase cursor-pointer ${
+                      playerApprovalFilter === f.key ? 'bg-amber-400 text-slate-950' : 'border border-slate-800 bg-[#131722] text-slate-300'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => {
+                    setPlayerForm(emptyPlayerForm);
+                    setShowPlayerModal(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Player
+                </button>
+                <Link
+                  to={`/t/${tournament.code}/register`}
+                  target="_blank"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200"
+                >
+                  Registration Link →
+                </Link>
+                {players.length > 0 && (
+                  <button
+                    onClick={handleExportCsv}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-amber-400 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Export CSV
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {managedPlayers.length === 0 ? (
+              <div className="rounded-3xl border border-slate-800 bg-[#131722] p-10 text-center text-sm text-slate-400">
+                No players in {playerApprovalFilter.toLowerCase()} list.
+              </div>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {managedPlayers.map((p) => (
+                  <div key={p.id} className="rounded-3xl border border-slate-800 bg-[#131722] p-4 flex flex-col justify-between gap-3">
+                    <div className="flex gap-4">
+                      <img src={p.photo_url} alt={p.name} className="h-28 w-24 shrink-0 rounded-2xl object-cover border border-slate-700" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-base font-black text-white truncate">#{p.lot_number} {p.name}</div>
+                            <div className="text-xs font-bold text-amber-400">
+                              {p.category}{p.auction_set ? ` • ${p.auction_set}` : ''}
+                            </div>
+                          </div>
+                          <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                            p.approval_status === 'APPROVED'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : p.approval_status === 'REJECTED'
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                          }`}>
+                            {p.approval_status}
+                          </span>
+                        </div>
+                        <div className="mt-2 space-y-1 text-xs text-slate-300">
+                          <div>Place: <strong className="text-white">{p.place || '-'}</strong> • Phone: <strong className="text-white">{p.phone || '-'}</strong></div>
+                          <div>Jersey: <strong className="text-white">{p.jersey_name || '-'}</strong> ({p.jersey_size}{p.jersey_number ? ` #${p.jersey_number}` : ''})</div>
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <span className="text-[11px] text-slate-400">
+                              Serial <strong className="text-amber-400">#{p.lot_number}</strong> • Base: <strong className="text-white">{formatMoney(p.base_price, tournament.currency_symbol)}</strong>
+                            </span>
+                            {p.payment_screenshot_url ? (
+                              <>
+                                <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                                  Payment Proof Uploaded ✓
+                                </span>
+                                <button
+                                  onClick={() => setPreviewReceipt(p)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2 py-1 text-[11px] font-bold text-sky-300 cursor-pointer"
+                                >
+                                  <Eye className="h-3 w-3" /> View Proof
+                                </button>
+                              </>
+                            ) : (
+                              <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-400">
+                                No Payment Proof
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-800">
+                      <button
+                        disabled={busy || p.approval_status === 'APPROVED'}
+                        onClick={() => apiCall(`/players/${p.id}`, 'PATCH', { approval_status: 'APPROVED' })}
+                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-500 py-2 text-xs font-black text-slate-950 disabled:opacity-40 cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                      </button>
+                      <button
+                        disabled={busy || p.approval_status === 'REJECTED'}
+                        onClick={() => apiCall(`/players/${p.id}`, 'PATCH', { approval_status: 'REJECTED' })}
+                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-rose-600 py-2 text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
+                      >
+                        <XCircle className="h-3.5 w-3.5" /> Reject
+                      </button>
+                      <button
+                        onClick={() => {
+                          setPlayerForm({
+                            id: p.id,
+                            lot_number: p.lot_number,
+                            name: p.name,
+                            phone: p.phone || '',
+                            place: p.place || '',
+                            category: p.category,
+                            jersey_size: p.jersey_size || 'Medium',
+                            jersey_name: p.jersey_name || '',
+                            jersey_number: p.jersey_number || '',
+                            auction_set: p.auction_set || '',
+                            base_price: p.base_price,
+                            photo_url: p.photo_url,
+                            stats_text: p.stats_text || '',
+                          });
+                          setShowPlayerModal(true);
+                        }}
+                        className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 hover:text-amber-400 cursor-pointer"
+                        title="Edit Player"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        onClick={() => apiCall(`/players/${p.id}`, 'DELETE')}
+                        className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                        title="Delete Player"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: TEAMS MODULE (ADD / EDIT / DELETE WITH OWNER, CO-OWNER & TEAM SPONSOR) */}
+        {tab === 'TEAMS' && (
+          <div className="grid gap-6 lg:grid-cols-12">
+            <form onSubmit={handleSaveTeam} className="lg:col-span-5 rounded-3xl border border-slate-800 bg-[#131722] p-5 space-y-3 h-fit">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-xl font-black uppercase text-white">
+                  {teamForm.id ? 'Edit Team' : 'Add Team'}
+                </h3>
+                {teamForm.id && (
+                  <button type="button" onClick={() => setTeamForm(emptyTeamForm)} className="text-xs text-amber-400 underline cursor-pointer">
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2">
+                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Team Name *</label>
+                  <input
+                    required
+                    value={teamForm.name}
+                    onChange={(e) => setTeamForm({ ...teamForm, name: e.target.value })}
+                    placeholder="e.g. Royal Strikers"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Color</label>
+                  <input
+                    type="color"
+                    value={teamForm.color}
+                    onChange={(e) => setTeamForm({ ...teamForm, color: e.target.value })}
+                    className="h-9 w-full rounded-xl border border-slate-700 bg-slate-900 p-1 cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Team Logo</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      value={teamForm.logo_url}
+                      onChange={(e) => setTeamForm({ ...teamForm, logo_url: e.target.value })}
+                      placeholder="URL or upload"
+                      className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
+                    />
+                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
+                      <Upload className="h-3.5 w-3.5" />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, logo_url: u })))} />
+                    </label>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Team Purse</label>
+                  <input
+                    type="number"
+                    value={teamForm.budget}
+                    onChange={(e) => setTeamForm({ ...teamForm, budget: e.target.value })}
+                    placeholder={String(tournament.budget_per_team)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Owner Name</label>
+                  <input
+                    value={teamForm.owner_name}
+                    onChange={(e) => setTeamForm({ ...teamForm, owner_name: e.target.value })}
+                    placeholder="Owner Name"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Owner Image (Optional)</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      value={teamForm.owner_image_url}
+                      onChange={(e) => setTeamForm({ ...teamForm, owner_image_url: e.target.value })}
+                      placeholder="URL or upload"
+                      className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
+                    />
+                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
+                      <Upload className="h-3.5 w-3.5" />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, owner_image_url: u })))} />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Co-Owner Name (Optional)</label>
+                  <input
+                    value={teamForm.co_owner_name}
+                    onChange={(e) => setTeamForm({ ...teamForm, co_owner_name: e.target.value })}
+                    placeholder="Co-Owner Name"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Co-Owner Image (Optional)</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      value={teamForm.co_owner_image_url}
+                      onChange={(e) => setTeamForm({ ...teamForm, co_owner_image_url: e.target.value })}
+                      placeholder="URL or upload"
+                      className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
+                    />
+                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
+                      <Upload className="h-3.5 w-3.5" />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, co_owner_image_url: u })))} />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Team Sponsor (Optional)</label>
+                  <input
+                    value={teamForm.sponsor_name}
+                    onChange={(e) => setTeamForm({ ...teamForm, sponsor_name: e.target.value })}
+                    placeholder="Sponsor Name"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Sponsor Logo (Optional)</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      value={teamForm.sponsor_logo_url}
+                      onChange={(e) => setTeamForm({ ...teamForm, sponsor_logo_url: e.target.value })}
+                      placeholder="URL or upload"
+                      className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
+                    />
+                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
+                      <Upload className="h-3.5 w-3.5" />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, sponsor_logo_url: u })))} />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-amber-400/20 bg-amber-400/5 p-3 space-y-2">
+                <div className="text-[11px] font-black uppercase tracking-wider text-amber-300">
+                  Icon / Captain (Optional)
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    value={teamForm.icon_name}
+                    onChange={(e) => setTeamForm({ ...teamForm, icon_name: e.target.value })}
+                    placeholder="Icon / Captain Name"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                  />
+                  <input
+                    value={teamForm.icon_role}
+                    onChange={(e) => setTeamForm({ ...teamForm, icon_role: e.target.value })}
+                    placeholder="Role (e.g. Captain / Allrounder)"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    value={teamForm.icon_image_url}
+                    onChange={(e) => setTeamForm({ ...teamForm, icon_image_url: e.target.value })}
+                    placeholder="Icon / Captain Image URL or upload"
+                    className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
+                  />
+                  <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" />
+                    <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, icon_image_url: u })))} />
+                  </label>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 py-2.5 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 cursor-pointer"
+              >
+                <Plus className="h-4 w-4" /> {teamForm.id ? 'Update Team' : 'Add Team'}
+              </button>
+            </form>
+
+            <div className="lg:col-span-7 space-y-3 h-fit">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#131722] px-4 py-3">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
+                  Teams Export ({teams.length})
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={teams.length === 0}
+                    onClick={() => downloadAllTeamsExcel(tournament, teams)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Download className="h-3 w-3" /> Excel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={teams.length === 0}
+                    onClick={() => downloadAllTeamsCsv(tournament, teams)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-300 hover:bg-sky-500/20 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Download className="h-3 w-3" /> CSV
+                  </button>
+                  <button
+                    type="button"
+                    disabled={teams.length === 0}
+                    onClick={() => downloadAllTeamsImage(tournament, teams)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-300 hover:bg-amber-500/20 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Download className="h-3 w-3" /> Image
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+              {teams.map((tm) => (
+                <div key={tm.id} className="rounded-2xl border border-slate-800 bg-[#131722] p-4 flex flex-col justify-between space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {tm.logo_url ? (
+                        <img src={tm.logo_url} alt={tm.name} className="h-12 w-12 rounded-xl object-cover border border-slate-700 shrink-0" />
+                      ) : (
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl font-black text-white" style={{ backgroundColor: tm.color }}>
+                          {tm.short_name}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-extrabold text-white truncate">{tm.name}</div>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          {tm.owner_name ? `Owner: ${tm.owner_name}` : 'No owner listed'}
+                          {tm.co_owner_name ? ` • Co: ${tm.co_owner_name}` : ''}
+                        </div>
+                        {tm.sponsor_name && (
+                          <div className="text-[11px] text-amber-400 truncate">Sponsor: {tm.sponsor_name}</div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        onClick={() =>
+                          setTeamForm({
+                            id: tm.id,
+                            name: tm.name,
+                            short_name: tm.short_name,
+                            color: tm.color,
+                            logo_url: tm.logo_url || '',
+                            owner_name: tm.owner_name || '',
+                            owner_image_url: tm.owner_image_url || '',
+                            co_owner_name: tm.co_owner_name || '',
+                            co_owner_image_url: tm.co_owner_image_url || '',
+                            sponsor_name: tm.sponsor_name || '',
+                            sponsor_logo_url: tm.sponsor_logo_url || '',
+                            icon_name: tm.icon_name || '',
+                            icon_image_url: tm.icon_image_url || '',
+                            icon_role: tm.icon_role || '',
+                            budget: tm.budget,
+                          })
+                        }
+                        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-amber-400 cursor-pointer"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        onClick={() => apiCall(`/teams/${tm.id}`, 'DELETE')}
+                        className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {tm.icon_name && (
+                    <div className="flex items-center gap-2 rounded-xl border border-amber-400/20 bg-amber-400/10 px-2.5 py-1.5">
+                      {tm.icon_image_url && (
+                        <img src={tm.icon_image_url} alt={tm.icon_name} className="h-7 w-7 rounded-lg object-cover border border-amber-400/40 shrink-0" />
+                      )}
+                      <div className="min-w-0 text-[11px]">
+                        <div className="font-extrabold text-amber-300 truncate">Icon/Capt: {tm.icon_name}</div>
+                        {tm.icon_role && <div className="text-[10px] text-slate-300 truncate">{tm.icon_role}</div>}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#0d1018] p-2.5 text-center text-xs">
+                    <div>
+                      <div className="text-[10px] text-slate-400">Remaining</div>
+                      <div className="font-bold text-emerald-400">{formatMoney(tm.remainingPurse, tournament.currency_symbol)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-400">Max Bid</div>
+                      <div className="font-bold text-amber-400">{formatMoney(tm.maxAllowedBid, tournament.currency_symbol)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-400">Squad</div>
+                      <div className="font-bold text-white">{tm.playersCount}/{tm.maxSquad}</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1.5 border-t border-slate-800/80 pt-2">
+                    <span className="text-[10px] font-bold uppercase text-slate-500">Squad Export</span>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => downloadTeamExcel(tournament, tm)}
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-bold text-emerald-300 hover:border-emerald-400 cursor-pointer"
+                      >
+                        Excel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => downloadTeamCsv(tournament, tm)}
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-bold text-sky-300 hover:border-sky-400 cursor-pointer"
+                      >
+                        CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => downloadTeamImage(tournament, tm)}
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-bold text-amber-300 hover:border-amber-400 cursor-pointer"
+                      >
+                        Image
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: TOURNAMENT INFO & ORGANISING PANEL */}
+        {tab === 'INFO' && infoForm && (
+          <div className="grid gap-6 lg:grid-cols-12">
+            <form onSubmit={handleSaveInfo} className="lg:col-span-8 rounded-3xl border border-slate-800 bg-[#131722] p-6 space-y-5">
+              <h3 className="font-display text-2xl font-black uppercase text-white">Tournament Info &amp; Rules</h3>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Name</label>
+                  <input value={infoForm.name} onChange={(e) => setInfoForm({ ...infoForm, name: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Sport</label>
+                  <select value={infoForm.sport} onChange={(e) => setInfoForm({ ...infoForm, sport: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
+                    {SPORTS_LIST.map((sp) => <option key={sp.key} value={sp.key}>{sp.label}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Date &amp; Time</label>
+                  <input type="datetime-local" value={infoForm.date_time} onChange={(e) => setInfoForm({ ...infoForm, date_time: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Venue</label>
+                  <input value={infoForm.venue} onChange={(e) => setInfoForm({ ...infoForm, venue: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Organiser WhatsApp / Helpline Number</label>
+                  <input value={infoForm.helpline} onChange={(e) => setInfoForm({ ...infoForm, helpline: e.target.value })} placeholder="+91 9876543210 (used for WhatsApp support on Player Registration)" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Number of Teams</label>
+                  <input type="number" value={infoForm.max_teams} onChange={(e) => setInfoForm({ ...infoForm, max_teams: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Total Players Cap</label>
+                  <input type="number" value={infoForm.max_players} onChange={(e) => setInfoForm({ ...infoForm, max_players: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Auction Purse / Team</label>
+                  <input type="number" value={infoForm.budget_per_team} onChange={(e) => setInfoForm({ ...infoForm, budget_per_team: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Minimum Bid</label>
+                  <input type="number" value={infoForm.base_bid} onChange={(e) => setInfoForm({ ...infoForm, base_bid: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Increasing Bid</label>
+                  <input type="number" value={infoForm.bid_increment} onChange={(e) => setInfoForm({ ...infoForm, bid_increment: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Max Squad / Team</label>
+                  <input type="number" value={infoForm.max_squad_size} onChange={(e) => setInfoForm({ ...infoForm, max_squad_size: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                </div>
+              </div>
+
+              {/* Logo, Banner & Auctioneer */}
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Logo</label>
+                  <div className="flex gap-2">
+                    <input value={infoForm.logo_url} onChange={(e) => setInfoForm({ ...infoForm, logo_url: e.target.value })} className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
+                      <Upload className="h-3.5 w-3.5" />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, logo_url: u })))} />
+                    </label>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Banner</label>
+                  <div className="flex gap-2">
+                    <input value={infoForm.banner_url} onChange={(e) => setInfoForm({ ...infoForm, banner_url: e.target.value })} className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
+                      <Upload className="h-3.5 w-3.5" />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, banner_url: u })))} />
+                    </label>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Auctioneer Name</label>
+                  <input value={infoForm.auctioneer_name} onChange={(e) => setInfoForm({ ...infoForm, auctioneer_name: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Auctioneer Image</label>
+                  <div className="flex gap-2">
+                    <input value={infoForm.auctioneer_image_url} onChange={(e) => setInfoForm({ ...infoForm, auctioneer_image_url: e.target.value })} className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
+                      <Upload className="h-3.5 w-3.5" />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, auctioneer_image_url: u })))} />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {/* Auction Sets Builder */}
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
+                <div className="text-xs font-extrabold uppercase text-white">Auction Sets (Optional)</div>
+                <div className="flex gap-2">
+                  <input
+                    value={newSet}
+                    onChange={(e) => setNewSet(e.target.value)}
+                    placeholder="e.g. Marquee Set, Set A - Batters"
+                    className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newSet.trim()) return;
+                      setInfoForm((s) => ({ ...s, auction_sets: [...(s.auction_sets || []), newSet.trim()] }));
+                      setNewSet('');
+                    }}
+                    className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 cursor-pointer"
+                  >
+                    + Add Set
+                  </button>
+                </div>
+                {(infoForm.auction_sets || []).length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {infoForm.auction_sets.map((setName, i) => (
+                      <span key={i} className="inline-flex items-center gap-1.5 rounded-full bg-slate-800 px-3 py-1 text-xs">
+                        {setName}
+                        <button type="button" onClick={() => setInfoForm((s) => ({ ...s, auction_sets: s.auction_sets.filter((_, idx) => idx !== i) }))} className="text-rose-400 cursor-pointer">×</button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Sponsors Builder */}
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
+                <div className="text-xs font-extrabold uppercase text-white">Tournament Sponsors</div>
+                <div className="grid sm:grid-cols-4 gap-2">
+                  <input value={newSponsor.name} onChange={(e) => setNewSponsor({ ...newSponsor, name: e.target.value })} placeholder="Sponsor Name" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                  <input value={newSponsor.tier} onChange={(e) => setNewSponsor({ ...newSponsor, tier: e.target.value })} placeholder="Tier" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                  <div className="flex gap-1">
+                    <input value={newSponsor.logo_url} onChange={(e) => setNewSponsor({ ...newSponsor, logo_url: e.target.value })} placeholder="Logo" className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white" />
+                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
+                      <Upload className="h-3.5 w-3.5" />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setNewSponsor((ns) => ({ ...ns, logo_url: u })))} />
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newSponsor.name.trim()) return;
+                      setInfoForm((s) => ({ ...s, sponsors: [...(s.sponsors || []), newSponsor] }));
+                      setNewSponsor({ name: '', tier: 'SPONSOR', logo_url: '' });
+                    }}
+                    className="rounded-xl bg-amber-400 px-3 py-2 text-xs font-black text-slate-950 cursor-pointer"
+                  >
+                    + Add Sponsor
+                  </button>
+                </div>
+                {(infoForm.sponsors || []).length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {infoForm.sponsors.map((sp, idx) => (
+                      <span key={idx} className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs">
+                        <strong>{sp.name}</strong> <span className="text-amber-400">{sp.tier}</span>
+                        <button type="button" onClick={() => setInfoForm((s) => ({ ...s, sponsors: s.sponsors.filter((_, i) => i !== idx) }))} className="text-rose-400 cursor-pointer">×</button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Payment Config */}
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+                <label className="flex items-center justify-between cursor-pointer">
+                  <div>
+                    <div className="text-xs font-extrabold uppercase text-white">Player Registration Payment Compulsory</div>
+                    <div className="text-[11px] text-slate-400">Turn off to make payment screenshot optional</div>
+                  </div>
+                  <input type="checkbox" checked={infoForm.payment_required} onChange={(e) => setInfoForm({ ...infoForm, payment_required: e.target.checked })} className="h-5 w-5 accent-amber-400 cursor-pointer" />
+                </label>
+                <div className="grid sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-800">
+                  <input type="number" value={infoForm.registration_fee} onChange={(e) => setInfoForm({ ...infoForm, registration_fee: Number(e.target.value) })} placeholder="Fee" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                  <input value={infoForm.upi_id} onChange={(e) => setInfoForm({ ...infoForm, upi_id: e.target.value })} placeholder="UPI ID" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                  <input value={infoForm.upi_payee_name} onChange={(e) => setInfoForm({ ...infoForm, upi_payee_name: e.target.value })} placeholder="Payee Name" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                </div>
+              </div>
+
+              <button type="submit" disabled={busy} className="rounded-xl bg-amber-400 px-6 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 cursor-pointer">
+                Save Tournament Info
+              </button>
+            </form>
+
+            {/* Right: Organising Panel & Invite Link */}
+            <aside className="lg:col-span-4 space-y-4">
+              <div className="rounded-3xl border border-slate-800 bg-[#131722] p-5 space-y-3">
+                <h3 className="font-display text-xl font-black uppercase text-white">Organising Panel</h3>
+                <p className="text-xs text-slate-400">
+                  Share this invite link to add co-organisers to the panel, or add them directly by phone number.
+                </p>
+
+                {inviteUrl && (
+                  <div className="rounded-2xl border border-amber-400/30 bg-black/40 p-3 space-y-2">
+                    <div className="text-[10px] font-bold uppercase text-amber-400">Panel Invite Link</div>
+                    <div className="text-[11px] font-mono text-slate-300 break-all">{inviteUrl}</div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(inviteUrl);
+                          setCopiedInvite(true);
+                          setTimeout(() => setCopiedInvite(false), 1800);
+                        }}
+                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-amber-400 py-1.5 text-xs font-black text-slate-950 cursor-pointer"
+                      >
+                        <Copy className="h-3.5 w-3.5" /> {copiedInvite ? 'Copied!' : 'Copy Link'}
+                      </button>
+                      {isCreator && (
+                        <button
+                          type="button"
+                          onClick={() => apiCall('/panel/regenerate-invite', 'POST')}
+                          className="rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-bold text-slate-300 cursor-pointer"
+                        >
+                          Rotate
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2 pt-2 border-t border-slate-800">
+                  <div className="text-xs font-bold uppercase text-slate-400">Add Member Manually</div>
+                  <input value={newCoOrg.name} onChange={(e) => setNewCoOrg({ ...newCoOrg, name: e.target.value })} placeholder="Name" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                  <input value={newCoOrg.phone} onChange={(e) => setNewCoOrg({ ...newCoOrg, phone: e.target.value })} placeholder="Phone Number" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                  <input value={newCoOrg.email} onChange={(e) => setNewCoOrg({ ...newCoOrg, email: e.target.value })} placeholder="Email (optional)" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (!newCoOrg.name.trim() || !newCoOrg.phone.trim()) return;
+                      await apiCall('/panel/members', 'POST', newCoOrg);
+                      setNewCoOrg({ name: '', phone: '', email: '' });
+                    }}
+                    className="w-full rounded-xl bg-slate-800 border border-slate-700 py-2 text-xs font-bold text-amber-400 cursor-pointer"
+                  >
+                    + Add to Organising Panel
+                  </button>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-slate-800">
+                  {organizers.map((org) => (
+                    <div key={org.id} className="flex items-center justify-between rounded-xl bg-[#0d1018] px-3 py-2 text-xs">
+                      <div>
+                        <div className="font-bold text-white">{org.name}</div>
+                        <div className="text-[11px] text-slate-400">{org.phone} • {org.role}</div>
+                      </div>
+                      {isCreator && org.role !== 'CREATOR' && (
+                        <button onClick={() => apiCall(`/panel/members/${org.id}`, 'DELETE')} className="text-rose-400 cursor-pointer">
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </aside>
+          </div>
+        )}
+      </main>
+
+      {/* Add / Edit Player Modal */}
+      {showPlayerModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
+          <form onSubmit={handleSavePlayer} className="w-full max-w-md rounded-3xl border border-slate-800 bg-[#131722] p-6 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-2xl font-black uppercase text-white">
+                {playerForm.id ? 'Edit Player' : 'Add Player'}
+              </h3>
+              <button type="button" onClick={() => setShowPlayerModal(false)} className="text-slate-400 cursor-pointer"><X className="h-5 w-5" /></button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Player Image *</label>
+              <div className="flex gap-2">
+                <input required value={playerForm.photo_url} onChange={(e) => setPlayerForm({ ...playerForm, photo_url: e.target.value })} placeholder="URL or upload" className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
+                  <Upload className="h-3.5 w-3.5" />
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setPlayerForm((p) => ({ ...p, photo_url: u })))} />
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Serial No.</label>
+                <input type="number" min="1" value={playerForm.lot_number} onChange={(e) => setPlayerForm({ ...playerForm, lot_number: e.target.value })} placeholder="Auto" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-sm text-white font-mono" />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Name *</label>
+                <input required value={playerForm.name} onChange={(e) => setPlayerForm({ ...playerForm, name: e.target.value })} placeholder="Name *" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white uppercase" />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Phone</label>
+                <input value={playerForm.phone} onChange={(e) => setPlayerForm({ ...playerForm, phone: e.target.value })} placeholder="Phone" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <input value={playerForm.place} onChange={(e) => setPlayerForm({ ...playerForm, place: e.target.value })} placeholder="Place" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white uppercase" />
+              <select value={playerForm.category || categories[0]} onChange={(e) => setPlayerForm({ ...playerForm, category: e.target.value })} className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
+                {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <select value={playerForm.jersey_size} onChange={(e) => setPlayerForm({ ...playerForm, jersey_size: e.target.value })} className="rounded-xl border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-white">
+                {JERSEY_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+              <input value={playerForm.jersey_name} onChange={(e) => setPlayerForm({ ...playerForm, jersey_name: e.target.value })} placeholder="Jersey Name" className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white uppercase" />
+              <input type="number" value={playerForm.base_price} onChange={(e) => setPlayerForm({ ...playerForm, base_price: e.target.value })} placeholder={String(tournament.base_bid)} className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white" />
+            </div>
+
+            {auctionSets.length > 0 && (
+              <select value={playerForm.auction_set} onChange={(e) => setPlayerForm({ ...playerForm, auction_set: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white">
+                <option value="">No Auction Set</option>
+                {auctionSets.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            )}
+
+            <button type="submit" disabled={busy} className="w-full rounded-xl bg-amber-400 py-2.5 text-xs font-black uppercase text-slate-950 cursor-pointer">
+              {playerForm.id ? 'Save Changes' : 'Add Player'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {previewReceipt && (
+        <div onClick={() => setPreviewReceipt(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 cursor-pointer">
+          <div onClick={(e) => e.stopPropagation()} className="max-w-md w-full rounded-3xl border border-slate-700 bg-[#131722] p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-black text-white">{previewReceipt.name} — Payment Receipt</div>
+              <button onClick={() => setPreviewReceipt(null)} className="text-slate-400 cursor-pointer"><X className="h-5 w-5" /></button>
+            </div>
+            <img src={previewReceipt.payment_screenshot_url} alt="Receipt" className="w-full max-h-[70vh] object-contain rounded-2xl bg-black" />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

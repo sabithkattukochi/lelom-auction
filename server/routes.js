@@ -1,0 +1,1034 @@
+import express from 'express';
+import os from 'node:os';
+import {
+  execute,
+  getTournamentByCode,
+  getTournamentSnapshot,
+  insertRow,
+  isPostgres,
+  listTournaments,
+  queryAll,
+  queryOne,
+} from './db.js';
+import { computeNextBidAmount, validateBidAttempt } from './auctionEngine.js';
+import {
+  extractBearerUser,
+  generateInviteToken,
+  generateOtpCode,
+  hashOtp,
+  normalizeEmail,
+  normalizePhone,
+  signToken,
+  verifyOtpHash,
+} from './auth.js';
+
+function sanitizeSlug(code) {
+  return String(code || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '-')
+    .replace(/-+/g, '-');
+}
+
+function getLanUrls(port) {
+  const nets = os.networkInterfaces();
+  const urls = [];
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      if (net.family === 'IPv4' && !net.internal) {
+        urls.push(`http://${net.address}:${port}`);
+      }
+    }
+  }
+  return urls;
+}
+
+export function createApiRouter({ broadcastTournament }) {
+  const router = express.Router();
+
+  async function requireTournament(req, res) {
+    const t = await getTournamentByCode(req.params.code);
+    if (!t) {
+      res.status(404).json({ error: `Tournament "${req.params.code}" not found.` });
+      return null;
+    }
+    return t;
+  }
+
+  function isTournamentCreator(tournament, user) {
+    return Boolean(user && Number(tournament.owner_user_id) === Number(user.id));
+  }
+
+  async function isTournamentOrganizer(tournament, req) {
+    const user = extractBearerUser(req);
+    if (!user) return false;
+    if (isTournamentCreator(tournament, user)) return true;
+
+    const cleanPhone = normalizePhone(user.phone);
+    const panelMember = await queryOne(
+      'SELECT id FROM tournament_organizers WHERE tournament_id = ? AND (user_id = ? OR phone = ?)',
+      [tournament.id, user.id, cleanPhone]
+    );
+    return Boolean(panelMember);
+  }
+
+  async function requireOrganizer(tournament, req, res) {
+    if (!(await isTournamentOrganizer(tournament, req))) {
+      res.status(403).json({ error: 'Organiser authentication required.' });
+      return false;
+    }
+    return true;
+  }
+
+  async function emitSnapshot(code) {
+    const publicSnap = await getTournamentSnapshot(code, { includeOrganizerPrivate: false });
+    if (publicSnap) broadcastTournament(publicSnap.tournament.code, publicSnap);
+    return publicSnap;
+  }
+
+  router.get('/health', (_req, res) => {
+    res.json({ ok: true, storage: isPostgres ? 'postgres' : 'sqlite' });
+  });
+
+  // ---------------- OTP AUTH ----------------
+  router.post('/auth/request-otp', async (req, res) => {
+    const { phone, mode = 'login', name } = req.body || {};
+    const cleanPhone = normalizePhone(phone);
+    if (!cleanPhone || cleanPhone.length < 7) {
+      return res.status(400).json({ error: 'Please enter a valid phone number.' });
+    }
+
+    const existing = await queryOne('SELECT id, name FROM users WHERE phone = ?', [cleanPhone]);
+    if (mode === 'signup') {
+      if (!String(name || '').trim()) {
+        return res.status(400).json({ error: 'Full name is required to sign up.' });
+      }
+      if (existing) {
+        return res.status(409).json({ error: 'This phone number is already registered. Please log in with OTP.' });
+      }
+    } else if (mode === 'login' && !existing) {
+      return res.status(404).json({ error: 'Phone number not found. Please sign up first.' });
+    }
+
+    const otp = generateOtpCode();
+    const otpHash = hashOtp(cleanPhone, otp);
+    const expiresAt = Date.now() + 5 * 60 * 1000;
+
+    await execute('UPDATE auth_otps SET used = 1 WHERE phone = ? AND used = 0', [cleanPhone]);
+    await execute('INSERT INTO auth_otps (phone, otp_hash, expires_at) VALUES (?, ?, ?)', [
+      cleanPhone,
+      otpHash,
+      expiresAt,
+    ]);
+
+    let deliveredExternally = false;
+    if (process.env.OTP_WEBHOOK_URL) {
+      try {
+        await fetch(process.env.OTP_WEBHOOK_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone: cleanPhone, otp }),
+        });
+        deliveredExternally = true;
+      } catch (err) {
+        console.error('Failed to deliver OTP via webhook:', err.message);
+      }
+    }
+
+    console.log(`[LELOM OTP] ${cleanPhone} -> ${otp}`);
+    res.json({
+      ok: true,
+      expiresInSeconds: 300,
+      ...(deliveredExternally || process.env.OTP_HIDE_DEV === 'true' ? {} : { devOtp: otp }),
+    });
+  });
+
+  router.post('/auth/verify-otp', async (req, res) => {
+    const { phone, otp, name, email } = req.body || {};
+    const cleanPhone = normalizePhone(phone);
+    if (!cleanPhone) return res.status(400).json({ error: 'Phone number is required.' });
+    if (!otp || String(otp).trim().length !== 6) {
+      return res.status(400).json({ error: 'Please enter the 6-digit OTP.' });
+    }
+
+    const otpRecord = await queryOne(
+      'SELECT * FROM auth_otps WHERE phone = ? AND used = 0 ORDER BY id DESC LIMIT 1',
+      [cleanPhone]
+    );
+    if (!otpRecord) {
+      return res.status(400).json({ error: 'No active OTP found. Please request a new OTP.' });
+    }
+    if (Number(otpRecord.expires_at) < Date.now()) {
+      await execute('UPDATE auth_otps SET used = 1 WHERE id = ?', [otpRecord.id]);
+      return res.status(400).json({ error: 'OTP expired. Please request a new OTP.' });
+    }
+    if (Number(otpRecord.attempts) >= 5) {
+      await execute('UPDATE auth_otps SET used = 1 WHERE id = ?', [otpRecord.id]);
+      return res.status(429).json({ error: 'Too many invalid attempts. Request a new OTP.' });
+    }
+    if (!verifyOtpHash(cleanPhone, otp, otpRecord.otp_hash)) {
+      await execute('UPDATE auth_otps SET attempts = attempts + 1 WHERE id = ?', [otpRecord.id]);
+      return res.status(400).json({ error: 'Invalid OTP code.' });
+    }
+
+    await execute('UPDATE auth_otps SET used = 1 WHERE id = ?', [otpRecord.id]);
+
+    let user = await queryOne('SELECT * FROM users WHERE phone = ?', [cleanPhone]);
+    if (!user) {
+      const cleanName = String(name || '').trim();
+      if (!cleanName) return res.status(400).json({ error: 'Name is required to complete signup.' });
+      const cleanEmail = normalizeEmail(email);
+      const inserted = await insertRow('INSERT INTO users (name, phone, email) VALUES (?, ?, ?)', [
+        cleanName,
+        cleanPhone,
+        cleanEmail,
+      ]);
+      user = await queryOne('SELECT * FROM users WHERE id = ?', [inserted.lastInsertRowid]);
+    }
+
+    // Link any pending panel invitations matching this phone
+    await execute('UPDATE tournament_organizers SET user_id = ? WHERE phone = ? AND user_id IS NULL', [
+      user.id,
+      cleanPhone,
+    ]);
+
+    const token = signToken({ id: user.id, name: user.name, phone: user.phone, email: user.email });
+    res.json({ token, user });
+  });
+
+  router.get('/auth/me', async (req, res) => {
+    const payload = extractBearerUser(req);
+    if (!payload) return res.status(401).json({ error: 'Not signed in.' });
+    const user = await queryOne('SELECT id, name, phone, email, created_at FROM users WHERE id = ?', [payload.id]);
+    if (!user) return res.status(401).json({ error: 'Session user not found.' });
+    res.json({ user });
+  });
+
+  // ---------------- SERVER & TOURNAMENTS ----------------
+  router.get('/server-info', (_req, res) => {
+    const port = Number(process.env.PORT) || 3000;
+    res.json({ port, lanUrls: getLanUrls(port) });
+  });
+
+  router.get('/tournaments', async (_req, res) => {
+    res.json({ tournaments: await listTournaments() });
+  });
+
+  router.post('/tournaments', async (req, res) => {
+    const user = extractBearerUser(req);
+    if (!user) return res.status(401).json({ error: 'Please sign up or login with OTP to create a tournament.' });
+
+    const b = req.body || {};
+    const name = String(b.name || '').trim();
+    if (!name) return res.status(400).json({ error: 'Tournament name is required.' });
+
+    const sport = String(b.sport || 'cricket').toLowerCase();
+    const rawCode = b.code || `${sport.slice(0, 3)}-${Date.now().toString().slice(-4)}`;
+    const code = sanitizeSlug(rawCode);
+    if (!code) return res.status(400).json({ error: 'Valid tournament code is required.' });
+    if (await getTournamentByCode(code)) {
+      return res.status(409).json({ error: `Tournament code "${code}" already exists.` });
+    }
+
+    const inviteToken = generateInviteToken();
+    const maxTeams = Math.max(2, Number(b.max_teams) || 12);
+    const maxPlayers = Math.max(2, Number(b.max_players) || 120);
+    const budget = Math.max(100, Number(b.budget_per_team) || 100000);
+    const baseBid = Math.max(50, Number(b.base_bid) || 1000);
+    const bidInc = Math.max(50, Number(b.bid_increment) || 1000);
+    const maxSquad = Math.max(1, Number(b.max_squad_size) || 11);
+    const minSquad = Math.min(maxSquad, Math.max(1, Number(b.min_squad_size) || Math.min(7, maxSquad)));
+    const paymentRequired = b.payment_required === false || b.payment_required === 0 ? 0 : 1;
+    const regFee = Math.max(0, Number(b.registration_fee) || 0);
+    const sponsorsJson = JSON.stringify(Array.isArray(b.sponsors) ? b.sponsors : []);
+    const setsJson = JSON.stringify(Array.isArray(b.auction_sets) ? b.auction_sets : []);
+    const incRulesJson = JSON.stringify(Array.isArray(b.increment_rules) ? b.increment_rules : []);
+
+    const created = await insertRow(
+      `
+      INSERT INTO tournaments (
+        code, name, sport, status, date_time, venue, currency_symbol,
+        max_teams, max_players, budget_per_team, base_bid, bid_increment,
+        increment_rules_json, auction_sets_json, min_squad_size, max_squad_size,
+        logo_url, banner_url, payment_required, registration_fee,
+        upi_id, upi_payee_name, upi_phone, upi_qr_url,
+        auctioneer_name, auctioneer_image_url, sponsors_json, prize_pool, match_format, helpline,
+        owner_user_id, panel_invite_token
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+      [
+        code,
+        name,
+        sport,
+        b.status || 'UPCOMING',
+        String(b.date_time || ''),
+        String(b.venue || ''),
+        String(b.currency_symbol || '₹'),
+        maxTeams,
+        maxPlayers,
+        budget,
+        baseBid,
+        bidInc,
+        incRulesJson,
+        setsJson,
+        minSquad,
+        maxSquad,
+        String(b.logo_url || ''),
+        String(b.banner_url || ''),
+        paymentRequired,
+        regFee,
+        String(b.upi_id || ''),
+        String(b.upi_payee_name || ''),
+        String(b.upi_phone || ''),
+        String(b.upi_qr_url || ''),
+        String(b.auctioneer_name || ''),
+        String(b.auctioneer_image_url || ''),
+        sponsorsJson,
+        String(b.prize_pool || ''),
+        String(b.match_format || ''),
+        String(b.helpline || ''),
+        user.id,
+        inviteToken,
+      ]
+    );
+
+    const tid = Number(created.lastInsertRowid);
+    await execute(
+      "INSERT INTO tournament_organizers (tournament_id, user_id, name, phone, email, role) VALUES (?, ?, ?, ?, ?, 'CREATOR')",
+      [tid, user.id, user.name, normalizePhone(user.phone), normalizeEmail(user.email)]
+    );
+
+    const snap = await getTournamentSnapshot(code, { includeOrganizerPrivate: true });
+    res.status(201).json({ ...snap, isOrganizer: true, isCreator: true });
+  });
+
+  router.get('/tournaments/:code', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    const user = extractBearerUser(req);
+    const organizer = await isTournamentOrganizer(t, req);
+    const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: organizer });
+    res.json({
+      ...snap,
+      isOrganizer: organizer,
+      isCreator: isTournamentCreator(t, user),
+    });
+  });
+
+  router.patch('/tournaments/:code', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const b = req.body || {};
+    const maxSquad = b.max_squad_size !== undefined ? Math.max(1, Number(b.max_squad_size)) : t.max_squad_size;
+    const minSquad =
+      b.min_squad_size !== undefined
+        ? Math.min(maxSquad, Math.max(1, Number(b.min_squad_size)))
+        : Math.min(maxSquad, t.min_squad_size);
+
+    const sponsorsJson = Array.isArray(b.sponsors) ? JSON.stringify(b.sponsors) : t.sponsors_json;
+    const setsJson = Array.isArray(b.auction_sets) ? JSON.stringify(b.auction_sets) : t.auction_sets_json;
+    const incRulesJson = Array.isArray(b.increment_rules) ? JSON.stringify(b.increment_rules) : t.increment_rules_json;
+
+    await execute(
+      `
+      UPDATE tournaments SET
+        name = ?, sport = ?, status = ?, date_time = ?, venue = ?, currency_symbol = ?,
+        max_teams = ?, max_players = ?, budget_per_team = ?, base_bid = ?, bid_increment = ?,
+        increment_rules_json = ?, auction_sets_json = ?, min_squad_size = ?, max_squad_size = ?,
+        logo_url = ?, banner_url = ?, payment_required = ?, registration_fee = ?,
+        upi_id = ?, upi_payee_name = ?, upi_phone = ?, upi_qr_url = ?,
+        auctioneer_name = ?, auctioneer_image_url = ?, sponsors_json = ?,
+        prize_pool = ?, match_format = ?, helpline = ?
+      WHERE id = ?
+    `,
+      [
+        b.name !== undefined ? String(b.name).trim() || t.name : t.name,
+        b.sport !== undefined ? String(b.sport).toLowerCase() : t.sport,
+        b.status || t.status,
+        b.date_time !== undefined ? String(b.date_time) : t.date_time,
+        b.venue !== undefined ? String(b.venue) : t.venue,
+        b.currency_symbol !== undefined ? String(b.currency_symbol) : t.currency_symbol,
+        b.max_teams !== undefined ? Math.max(2, Number(b.max_teams)) : t.max_teams,
+        b.max_players !== undefined ? Math.max(2, Number(b.max_players)) : t.max_players,
+        b.budget_per_team !== undefined ? Math.max(100, Number(b.budget_per_team)) : t.budget_per_team,
+        b.base_bid !== undefined ? Math.max(50, Number(b.base_bid)) : t.base_bid,
+        b.bid_increment !== undefined ? Math.max(50, Number(b.bid_increment)) : t.bid_increment,
+        incRulesJson,
+        setsJson,
+        minSquad,
+        maxSquad,
+        b.logo_url !== undefined ? String(b.logo_url) : t.logo_url,
+        b.banner_url !== undefined ? String(b.banner_url) : t.banner_url,
+        b.payment_required !== undefined ? (b.payment_required ? 1 : 0) : t.payment_required,
+        b.registration_fee !== undefined ? Math.max(0, Number(b.registration_fee)) : t.registration_fee,
+        b.upi_id !== undefined ? String(b.upi_id) : t.upi_id,
+        b.upi_payee_name !== undefined ? String(b.upi_payee_name) : t.upi_payee_name,
+        b.upi_phone !== undefined ? String(b.upi_phone) : t.upi_phone,
+        b.upi_qr_url !== undefined ? String(b.upi_qr_url) : t.upi_qr_url,
+        b.auctioneer_name !== undefined ? String(b.auctioneer_name) : t.auctioneer_name,
+        b.auctioneer_image_url !== undefined ? String(b.auctioneer_image_url) : t.auctioneer_image_url,
+        sponsorsJson,
+        b.prize_pool !== undefined ? String(b.prize_pool) : t.prize_pool,
+        b.match_format !== undefined ? String(b.match_format) : t.match_format,
+        b.helpline !== undefined ? String(b.helpline) : t.helpline,
+        t.id,
+      ]
+    );
+
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.delete('/tournaments/:code', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    const user = extractBearerUser(req);
+    if (!isTournamentCreator(t, user)) {
+      return res.status(403).json({ error: 'Only the tournament creator can delete this tournament.' });
+    }
+    await execute('DELETE FROM tournaments WHERE id = ?', [t.id]);
+    res.json({ ok: true });
+  });
+
+  // ---------------- ORGANISING PANEL & INVITE LINK ----------------
+  router.post('/tournaments/:code/panel/join', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    const user = extractBearerUser(req);
+    if (!user) return res.status(401).json({ error: 'Please sign in with OTP to join the organising panel.' });
+
+    const { inviteToken } = req.body || {};
+    if (!inviteToken || String(inviteToken) !== String(t.panel_invite_token)) {
+      return res.status(403).json({ error: 'Invalid or expired organising panel invite link.' });
+    }
+
+    const cleanPhone = normalizePhone(user.phone);
+    const existing = await queryOne(
+      'SELECT id FROM tournament_organizers WHERE tournament_id = ? AND (user_id = ? OR phone = ?)',
+      [t.id, user.id, cleanPhone]
+    );
+
+    if (!existing) {
+      await execute(
+        "INSERT INTO tournament_organizers (tournament_id, user_id, name, phone, email, role) VALUES (?, ?, ?, ?, ?, 'PANEL')",
+        [t.id, user.id, user.name, cleanPhone, normalizeEmail(user.email)]
+      );
+    } else {
+      await execute('UPDATE tournament_organizers SET user_id = ? WHERE id = ?', [user.id, existing.id]);
+    }
+
+    res.json({
+      ok: true,
+      snapshot: await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }),
+    });
+  });
+
+  router.post('/tournaments/:code/panel/members', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const { name, phone, email } = req.body || {};
+    const cleanPhone = normalizePhone(phone);
+    const cleanName = String(name || '').trim();
+    if (!cleanName || !cleanPhone) {
+      return res.status(400).json({ error: 'Co-organiser name and phone number are required.' });
+    }
+
+    const existing = await queryOne('SELECT id FROM tournament_organizers WHERE tournament_id = ? AND phone = ?', [
+      t.id,
+      cleanPhone,
+    ]);
+    if (existing) {
+      return res.status(409).json({ error: 'This phone number is already in the organising panel.' });
+    }
+
+    const matchedUser = await queryOne('SELECT id FROM users WHERE phone = ?', [cleanPhone]);
+    await execute(
+      "INSERT INTO tournament_organizers (tournament_id, user_id, name, phone, email, role) VALUES (?, ?, ?, ?, ?, 'PANEL')",
+      [t.id, matchedUser ? matchedUser.id : null, cleanName, cleanPhone, normalizeEmail(email)]
+    );
+
+    res.status(201).json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.delete('/tournaments/:code/panel/members/:memberId', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    const user = extractBearerUser(req);
+    if (!isTournamentCreator(t, user)) {
+      return res.status(403).json({ error: 'Only the tournament creator can remove panel members.' });
+    }
+    const member = await queryOne('SELECT * FROM tournament_organizers WHERE id = ? AND tournament_id = ?', [
+      req.params.memberId,
+      t.id,
+    ]);
+    if (!member) return res.status(404).json({ error: 'Panel member not found.' });
+    if (member.role === 'CREATOR') {
+      return res.status(400).json({ error: 'Cannot remove the tournament creator.' });
+    }
+    await execute('DELETE FROM tournament_organizers WHERE id = ?', [member.id]);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.post('/tournaments/:code/panel/regenerate-invite', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    const user = extractBearerUser(req);
+    if (!isTournamentCreator(t, user)) {
+      return res.status(403).json({ error: 'Only the creator can rotate the invite link.' });
+    }
+    const nextToken = generateInviteToken();
+    await execute('UPDATE tournaments SET panel_invite_token = ? WHERE id = ?', [nextToken, t.id]);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  // ---------------- TEAMS MODULE (ADD / EDIT / DELETE) ----------------
+  router.post('/tournaments/:code/teams', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const countRow = await queryOne('SELECT COUNT(*) AS c FROM teams WHERE tournament_id = ?', [t.id]);
+    const currentCount = Number(countRow?.c || 0);
+    if (currentCount >= Number(t.max_teams || 12)) {
+      return res.status(400).json({ error: `Maximum number of teams (${t.max_teams}) reached.` });
+    }
+
+    const b = req.body || {};
+    const name = String(b.name || '').trim();
+    if (!name) return res.status(400).json({ error: 'Team name is required.' });
+    const shortName = String(b.short_name || name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3)).toUpperCase();
+    const budget = b.budget !== undefined && b.budget !== '' ? Math.max(0, Number(b.budget)) : t.budget_per_team;
+
+    await execute(
+      `
+      INSERT INTO teams (
+        tournament_id, name, short_name, color, logo_url,
+        owner_name, owner_image_url, co_owner_name, co_owner_image_url,
+        sponsor_name, sponsor_logo_url, icon_name, icon_image_url, icon_role, budget
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+      [
+        t.id,
+        name,
+        shortName,
+        String(b.color || '#eab308'),
+        String(b.logo_url || ''),
+        String(b.owner_name || ''),
+        String(b.owner_image_url || ''),
+        String(b.co_owner_name || ''),
+        String(b.co_owner_image_url || ''),
+        String(b.sponsor_name || ''),
+        String(b.sponsor_logo_url || ''),
+        String(b.icon_name || ''),
+        String(b.icon_image_url || ''),
+        String(b.icon_role || ''),
+        budget,
+      ]
+    );
+
+    await emitSnapshot(t.code);
+    res.status(201).json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.patch('/tournaments/:code/teams/:teamId', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const team = await queryOne('SELECT * FROM teams WHERE id = ? AND tournament_id = ?', [req.params.teamId, t.id]);
+    if (!team) return res.status(404).json({ error: 'Team not found.' });
+
+    const b = req.body || {};
+    await execute(
+      `
+      UPDATE teams SET
+        name = ?, short_name = ?, color = ?, logo_url = ?,
+        owner_name = ?, owner_image_url = ?, co_owner_name = ?, co_owner_image_url = ?,
+        sponsor_name = ?, sponsor_logo_url = ?, icon_name = ?, icon_image_url = ?, icon_role = ?, budget = ?
+      WHERE id = ?
+    `,
+      [
+        b.name !== undefined ? String(b.name).trim() || team.name : team.name,
+        b.short_name !== undefined ? String(b.short_name).toUpperCase() : team.short_name,
+        b.color !== undefined ? String(b.color) : team.color,
+        b.logo_url !== undefined ? String(b.logo_url) : team.logo_url,
+        b.owner_name !== undefined ? String(b.owner_name) : team.owner_name,
+        b.owner_image_url !== undefined ? String(b.owner_image_url) : team.owner_image_url,
+        b.co_owner_name !== undefined ? String(b.co_owner_name) : team.co_owner_name,
+        b.co_owner_image_url !== undefined ? String(b.co_owner_image_url) : team.co_owner_image_url,
+        b.sponsor_name !== undefined ? String(b.sponsor_name) : team.sponsor_name,
+        b.sponsor_logo_url !== undefined ? String(b.sponsor_logo_url) : team.sponsor_logo_url,
+        b.icon_name !== undefined ? String(b.icon_name) : team.icon_name,
+        b.icon_image_url !== undefined ? String(b.icon_image_url) : team.icon_image_url,
+        b.icon_role !== undefined ? String(b.icon_role) : team.icon_role,
+        b.budget !== undefined ? Math.max(0, Number(b.budget)) : team.budget,
+        team.id,
+      ]
+    );
+
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.delete('/tournaments/:code/teams/:teamId', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const teamId = Number(req.params.teamId);
+    await execute(
+      "UPDATE players SET auction_status = 'YET_TO_CALL', sold_price = 0, sold_team_id = NULL WHERE tournament_id = ? AND sold_team_id = ?",
+      [t.id, teamId]
+    );
+    if (t.leading_team_id === teamId) {
+      await execute('UPDATE tournaments SET leading_team_id = NULL, current_bid = 0 WHERE id = ?', [t.id]);
+    }
+    await execute('DELETE FROM teams WHERE id = ? AND tournament_id = ?', [teamId, t.id]);
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  // ---------------- PLAYERS MODULE (PUBLIC REGISTRATION + ORGANISER CRUD/APPROVAL) ----------------
+  router.post('/tournaments/:code/players/register', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+
+    const b = req.body || {};
+    const photoUrl = String(b.photo_url || '').trim();
+    const name = String(b.name || '').trim();
+    const phone = normalizePhone(b.phone);
+    const place = String(b.place || '').trim();
+    const category = String(b.category || 'ALLROUNDER').trim().toUpperCase();
+    const jerseySize = String(b.jersey_size || 'Medium').trim();
+    const jerseyName = String(b.jersey_name || '').trim();
+    const jerseyNumber = String(b.jersey_number || '').trim();
+    const paymentScreenshotUrl = String(b.payment_screenshot_url || '').trim();
+
+    if (!photoUrl) return res.status(400).json({ error: 'Player image is required.' });
+    if (!name) return res.status(400).json({ error: 'Player name is required.' });
+    if (!phone || phone.length < 7) return res.status(400).json({ error: 'Valid phone number is required.' });
+    if (!String(b.category || '').trim()) return res.status(400).json({ error: 'Playing category is required.' });
+    if (!String(b.jersey_size || '').trim()) return res.status(400).json({ error: 'Jersey size is required.' });
+    if (!jerseyNumber) return res.status(400).json({ error: 'Jersey number is required (enter NIL if not needed).' });
+
+    const validSizes = ['Small', 'Medium', 'Large', 'XL', 'XXL', 'XXXL'];
+    if (!validSizes.includes(jerseySize)) {
+      return res.status(400).json({ error: 'Invalid jersey size.' });
+    }
+
+    if (t.payment_required && !paymentScreenshotUrl) {
+      return res.status(400).json({ error: 'Payment screenshot is required for this tournament.' });
+    }
+
+    const activeRow = await queryOne(
+      "SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status != 'REJECTED'",
+      [t.id]
+    );
+    const activeCount = Number(activeRow?.c || 0);
+    if (activeCount >= Number(t.max_players || 120)) {
+      return res.status(400).json({ error: `Tournament maximum players (${t.max_players}) limit reached.` });
+    }
+
+    const maxLotRow = await queryOne('SELECT COALESCE(MAX(lot_number), 0) AS max_lot FROM players WHERE tournament_id = ?', [
+      t.id,
+    ]);
+    const lotNumber = Number(maxLotRow?.max_lot || 0) + 1;
+    const playerCode = `${t.sport.slice(0, 2).toUpperCase()}-${String(lotNumber).padStart(3, '0')}`;
+    const paymentStatus = paymentScreenshotUrl ? 'SUBMITTED' : t.payment_required ? 'SUBMITTED' : 'OPTIONAL_SKIPPED';
+
+    const inserted = await insertRow(
+      `
+      INSERT INTO players (
+        tournament_id, lot_number, player_code, name, phone, place, category,
+        jersey_size, jersey_name, jersey_number, photo_url, payment_screenshot_url,
+        payment_status, approval_status, auction_status, auction_set, base_price
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 'YET_TO_CALL', ?, ?)
+    `,
+      [
+        t.id,
+        lotNumber,
+        playerCode,
+        name.toUpperCase(),
+        phone,
+        place.toUpperCase(),
+        category,
+        jerseySize,
+        jerseyName.toUpperCase(),
+        jerseyNumber,
+        photoUrl,
+        paymentScreenshotUrl,
+        paymentStatus,
+        String(b.auction_set || ''),
+        t.base_bid,
+      ]
+    );
+
+    await emitSnapshot(t.code);
+    res.status(201).json({
+      id: Number(inserted.lastInsertRowid),
+      name: name.toUpperCase(),
+      approval_status: 'PENDING',
+      message: 'Player registration submitted! Awaiting organiser approval.',
+    });
+  });
+
+  // Organiser direct add (immediately APPROVED)
+  router.post('/tournaments/:code/players', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const b = req.body || {};
+    const name = String(b.name || '').trim();
+    if (!name) return res.status(400).json({ error: 'Player name is required.' });
+    if (!String(b.photo_url || '').trim()) return res.status(400).json({ error: 'Player image is required.' });
+
+    const maxLotRow = await queryOne('SELECT COALESCE(MAX(lot_number), 0) AS max_lot FROM players WHERE tournament_id = ?', [
+      t.id,
+    ]);
+    const lotNumber = b.lot_number ? Number(b.lot_number) : Number(maxLotRow?.max_lot || 0) + 1;
+    const playerCode = String(b.player_code || `${t.sport.slice(0, 2).toUpperCase()}-${String(lotNumber).padStart(3, '0')}`);
+
+    await execute(
+      `
+      INSERT INTO players (
+        tournament_id, lot_number, player_code, name, phone, place, category,
+        jersey_size, jersey_name, jersey_number, photo_url, payment_status,
+        approval_status, auction_status, auction_set, base_price, stats_text
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ORGANISER_ADDED', 'APPROVED', 'YET_TO_CALL', ?, ?, ?)
+    `,
+      [
+        t.id,
+        lotNumber,
+        playerCode,
+        name.toUpperCase(),
+        normalizePhone(b.phone || ''),
+        String(b.place || '').toUpperCase(),
+        String(b.category || 'ALLROUNDER').toUpperCase(),
+        String(b.jersey_size || 'Medium'),
+        String(b.jersey_name || '').toUpperCase(),
+        String(b.jersey_number || ''),
+        String(b.photo_url || ''),
+        String(b.auction_set || ''),
+        Math.max(50, Number(b.base_price) || t.base_bid),
+        String(b.stats_text || ''),
+      ]
+    );
+
+    await emitSnapshot(t.code);
+    res.status(201).json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.patch('/tournaments/:code/players/:playerId', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const p = await queryOne('SELECT * FROM players WHERE id = ? AND tournament_id = ?', [req.params.playerId, t.id]);
+    if (!p) return res.status(404).json({ error: 'Player not found.' });
+
+    const b = req.body || {};
+    const nextApproval =
+      b.approval_status && ['PENDING', 'APPROVED', 'REJECTED'].includes(String(b.approval_status).toUpperCase())
+        ? String(b.approval_status).toUpperCase()
+        : p.approval_status;
+
+    if (nextApproval !== 'APPROVED' && t.active_player_id === p.id) {
+      await execute('UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL WHERE id = ?', [t.id]);
+    }
+
+    const lotNumber =
+      b.lot_number !== undefined && Number(b.lot_number) >= 1
+        ? Math.floor(Number(b.lot_number))
+        : p.lot_number;
+
+    await execute(
+      `
+      UPDATE players SET
+        lot_number = ?, name = ?, phone = ?, place = ?, category = ?,
+        jersey_size = ?, jersey_name = ?, jersey_number = ?, photo_url = ?,
+        auction_set = ?, base_price = ?, approval_status = ?, stats_text = ?
+      WHERE id = ?
+    `,
+      [
+        lotNumber,
+        b.name !== undefined ? String(b.name).trim().toUpperCase() || p.name : p.name,
+        b.phone !== undefined ? normalizePhone(b.phone) : p.phone,
+        b.place !== undefined ? String(b.place).toUpperCase() : p.place,
+        b.category !== undefined ? String(b.category).toUpperCase() : p.category,
+        b.jersey_size !== undefined ? String(b.jersey_size) : p.jersey_size,
+        b.jersey_name !== undefined ? String(b.jersey_name).toUpperCase() : p.jersey_name,
+        b.jersey_number !== undefined ? String(b.jersey_number) : p.jersey_number,
+        b.photo_url !== undefined ? String(b.photo_url) : p.photo_url,
+        b.auction_set !== undefined ? String(b.auction_set) : p.auction_set,
+        b.base_price !== undefined ? Math.max(50, Number(b.base_price)) : p.base_price,
+        nextApproval,
+        b.stats_text !== undefined ? String(b.stats_text) : p.stats_text,
+        p.id,
+      ]
+    );
+
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.delete('/tournaments/:code/players/:playerId', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const playerId = Number(req.params.playerId);
+    if (t.active_player_id === playerId) {
+      await execute('UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL WHERE id = ?', [t.id]);
+    }
+    await execute('DELETE FROM players WHERE id = ? AND tournament_id = ?', [playerId, t.id]);
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  // ---------------- LIVE AUCTION CONTROLS (MANUAL, NEXT, DRAW, CONFETTI) ----------------
+  router.post('/tournaments/:code/auction/select-player', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const { playerId, mode = 'MANUAL', auctionSet = '' } = req.body || {};
+    const upperMode = String(mode).toUpperCase();
+    let chosen = null;
+
+    if (playerId) {
+      chosen = await queryOne(
+        "SELECT * FROM players WHERE id = ? AND tournament_id = ? AND approval_status = 'APPROVED'",
+        [playerId, t.id]
+      );
+      if (!chosen) return res.status(404).json({ error: 'Approved player not found.' });
+      if (chosen.auction_status === 'SOLD') {
+        return res.status(400).json({ error: `${chosen.name} is already sold.` });
+      }
+      if (chosen.auction_status === 'UNSOLD') {
+        await execute("UPDATE players SET auction_status = 'YET_TO_CALL' WHERE id = ?", [chosen.id]);
+      }
+    } else {
+      const pool = auctionSet
+        ? await queryAll(
+            "SELECT * FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'YET_TO_CALL' AND auction_set = ? ORDER BY lot_number ASC, id ASC",
+            [t.id, auctionSet]
+          )
+        : await queryAll(
+            "SELECT * FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'YET_TO_CALL' ORDER BY lot_number ASC, id ASC",
+            [t.id]
+          );
+
+      if (pool.length === 0) {
+        return res.status(400).json({
+          error: auctionSet
+            ? `No pending approved players remaining in set "${auctionSet}".`
+            : 'No pending approved players remaining in auction pool.',
+        });
+      }
+
+      if (upperMode === 'RANDOM' || upperMode === 'DRAW' || upperMode === 'CONFETTI') {
+        chosen = pool[Math.floor(Math.random() * pool.length)];
+      } else {
+        chosen = pool[0];
+      }
+    }
+
+    const revealEvent =
+      upperMode === 'DRAW' || upperMode === 'CONFETTI'
+        ? JSON.stringify({
+            id: Date.now(),
+            type: 'REVEAL',
+            revealMode: upperMode,
+            playerName: chosen.name,
+            playerCategory: chosen.category,
+            lotNumber: chosen.lot_number,
+            photoUrl: chosen.photo_url,
+            timestamp: new Date().toISOString(),
+          })
+        : null;
+
+    await execute(
+      `
+      UPDATE tournaments
+      SET active_player_id = ?, current_bid = 0, leading_team_id = NULL, status = 'LIVE', last_event_json = ?
+      WHERE id = ?
+    `,
+      [chosen.id, revealEvent, t.id]
+    );
+
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.post('/tournaments/:code/auction/bid', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const { teamId, amount } = req.body || {};
+    const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true });
+    const activePlayer = snap.activePlayer;
+    const team = snap.teams.find((tm) => tm.id === Number(teamId));
+    const proposedAmount = computeNextBidAmount(snap.tournament, activePlayer, amount);
+
+    const check = validateBidAttempt({
+      tournament: snap.tournament,
+      activePlayer: activePlayer ? { ...activePlayer, status: activePlayer.auction_status } : null,
+      team,
+      teamFinancials: team,
+      proposedAmount,
+    });
+    if (!check.ok) return res.status(400).json({ error: check.error });
+
+    await execute('UPDATE tournaments SET current_bid = ?, leading_team_id = ?, last_event_json = NULL WHERE id = ?', [
+      proposedAmount,
+      team.id,
+      t.id,
+    ]);
+    await execute('INSERT INTO bids (tournament_id, player_id, team_id, amount) VALUES (?, ?, ?, ?)', [
+      t.id,
+      activePlayer.id,
+      team.id,
+      proposedAmount,
+    ]);
+
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.post('/tournaments/:code/auction/undo-bid', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+    if (!t.active_player_id) return res.status(400).json({ error: 'No active player.' });
+
+    const lastBid = await queryOne(
+      'SELECT id FROM bids WHERE tournament_id = ? AND player_id = ? ORDER BY id DESC LIMIT 1',
+      [t.id, t.active_player_id]
+    );
+
+    if (!lastBid) {
+      await execute('UPDATE tournaments SET current_bid = 0, leading_team_id = NULL WHERE id = ?', [t.id]);
+    } else {
+      await execute('DELETE FROM bids WHERE id = ?', [lastBid.id]);
+      const prevBid = await queryOne(
+        'SELECT team_id, amount FROM bids WHERE tournament_id = ? AND player_id = ? ORDER BY id DESC LIMIT 1',
+        [t.id, t.active_player_id]
+      );
+      await execute('UPDATE tournaments SET current_bid = ?, leading_team_id = ? WHERE id = ?', [
+        prevBid ? prevBid.amount : 0,
+        prevBid ? prevBid.team_id : null,
+        t.id,
+      ]);
+    }
+
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.post('/tournaments/:code/auction/reset-lot', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+    if (!t.active_player_id) return res.status(400).json({ error: 'No active player.' });
+
+    await execute('DELETE FROM bids WHERE tournament_id = ? AND player_id = ?', [t.id, t.active_player_id]);
+    await execute('UPDATE tournaments SET current_bid = 0, leading_team_id = NULL, last_event_json = NULL WHERE id = ?', [
+      t.id,
+    ]);
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.post('/tournaments/:code/auction/sold', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    if (!t.active_player_id || !t.leading_team_id || !t.current_bid) {
+      return res.status(400).json({ error: 'Need an active player and leading bid to mark SOLD.' });
+    }
+
+    const player = await queryOne('SELECT * FROM players WHERE id = ? AND tournament_id = ?', [t.active_player_id, t.id]);
+    const team = await queryOne('SELECT * FROM teams WHERE id = ? AND tournament_id = ?', [t.leading_team_id, t.id]);
+    if (!player || !team) return res.status(400).json({ error: 'Invalid player or team.' });
+
+    await execute("UPDATE players SET auction_status = 'SOLD', sold_price = ?, sold_team_id = ?, sold_at = ? WHERE id = ?", [
+      t.current_bid,
+      team.id,
+      new Date().toISOString(),
+      player.id,
+    ]);
+
+    const lastEvent = {
+      id: Date.now(),
+      type: 'SOLD',
+      playerName: player.name,
+      playerCategory: player.category,
+      lotNumber: player.lot_number,
+      teamName: team.name,
+      teamShort: team.short_name,
+      teamColor: team.color,
+      amount: t.current_bid,
+      timestamp: new Date().toISOString(),
+    };
+
+    await execute(
+      'UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL, last_event_json = ? WHERE id = ?',
+      [JSON.stringify(lastEvent), t.id]
+    );
+
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.post('/tournaments/:code/auction/unsold', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+    if (!t.active_player_id) return res.status(400).json({ error: 'No active player on stage.' });
+
+    const player = await queryOne('SELECT * FROM players WHERE id = ? AND tournament_id = ?', [t.active_player_id, t.id]);
+    await execute("UPDATE players SET auction_status = 'UNSOLD', sold_price = 0, sold_team_id = NULL WHERE id = ?", [
+      player.id,
+    ]);
+    await execute('DELETE FROM bids WHERE tournament_id = ? AND player_id = ?', [t.id, player.id]);
+
+    const lastEvent = {
+      id: Date.now(),
+      type: 'UNSOLD',
+      playerName: player.name,
+      playerCategory: player.category,
+      lotNumber: player.lot_number,
+      timestamp: new Date().toISOString(),
+    };
+
+    await execute(
+      'UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL, last_event_json = ? WHERE id = ?',
+      [JSON.stringify(lastEvent), t.id]
+    );
+
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.post('/tournaments/:code/auction/requeue-unsold', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    await execute(
+      "UPDATE players SET auction_status = 'YET_TO_CALL' WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'UNSOLD'",
+      [t.id]
+    );
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  return router;
+}

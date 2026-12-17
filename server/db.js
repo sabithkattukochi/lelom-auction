@@ -1,0 +1,567 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import pg from 'pg';
+import { attachDatabasePool } from '@vercel/functions';
+import { computeTeamFinancials, getBidIncrementForAmount } from './auctionEngine.js';
+
+const { Pool } = pg;
+
+const PG_URL =
+  process.env.DATABASE_URL_POOLED ||
+  process.env.POSTGRES_URL ||
+  process.env.DATABASE_URL ||
+  process.env.POSTGRES_PRISMA_URL ||
+  '';
+
+export const isPostgres = Boolean(PG_URL);
+
+let sqliteDb = null;
+let pgPool = null;
+let initPromise = null;
+
+function toPgSql(sql) {
+  let idx = 0;
+  return sql.replace(/\?/g, () => `$${++idx}`);
+}
+
+const PG_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL UNIQUE,
+    email TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (NOW()::text)
+  );
+
+  CREATE TABLE IF NOT EXISTS auth_otps (
+    id SERIAL PRIMARY KEY,
+    phone TEXT NOT NULL,
+    otp_hash TEXT NOT NULL,
+    expires_at BIGINT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (NOW()::text)
+  );
+
+  CREATE TABLE IF NOT EXISTS tournaments (
+    id SERIAL PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    sport TEXT NOT NULL DEFAULT 'cricket',
+    status TEXT NOT NULL DEFAULT 'UPCOMING',
+    date_time TEXT DEFAULT '',
+    venue TEXT DEFAULT '',
+    currency_symbol TEXT NOT NULL DEFAULT '₹',
+    max_teams INTEGER NOT NULL DEFAULT 12,
+    max_players INTEGER NOT NULL DEFAULT 120,
+    budget_per_team INTEGER NOT NULL DEFAULT 100000,
+    base_bid INTEGER NOT NULL DEFAULT 1000,
+    bid_increment INTEGER NOT NULL DEFAULT 1000,
+    increment_rules_json TEXT DEFAULT '[]',
+    auction_sets_json TEXT DEFAULT '[]',
+    min_squad_size INTEGER NOT NULL DEFAULT 7,
+    max_squad_size INTEGER NOT NULL DEFAULT 11,
+    logo_url TEXT DEFAULT '',
+    banner_url TEXT DEFAULT '',
+    payment_required INTEGER NOT NULL DEFAULT 1,
+    registration_fee INTEGER NOT NULL DEFAULT 500,
+    upi_id TEXT DEFAULT '',
+    upi_payee_name TEXT DEFAULT '',
+    upi_phone TEXT DEFAULT '',
+    upi_qr_url TEXT DEFAULT '',
+    auctioneer_name TEXT DEFAULT '',
+    auctioneer_image_url TEXT DEFAULT '',
+    sponsors_json TEXT DEFAULT '[]',
+    prize_pool TEXT DEFAULT '',
+    match_format TEXT DEFAULT '',
+    helpline TEXT DEFAULT '',
+    organiser_whatsapp TEXT DEFAULT '',
+    owner_user_id INTEGER NOT NULL,
+    panel_invite_token TEXT NOT NULL,
+    active_player_id INTEGER DEFAULT NULL,
+    current_bid INTEGER NOT NULL DEFAULT 0,
+    leading_team_id INTEGER DEFAULT NULL,
+    last_event_json TEXT DEFAULT NULL,
+    created_at TEXT NOT NULL DEFAULT (NOW()::text)
+  );
+
+  CREATE TABLE IF NOT EXISTS tournament_organizers (
+    id SERIAL PRIMARY KEY,
+    tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+    user_id INTEGER DEFAULT NULL,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    email TEXT DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'PANEL',
+    created_at TEXT NOT NULL DEFAULT (NOW()::text)
+  );
+
+  CREATE TABLE IF NOT EXISTS teams (
+    id SERIAL PRIMARY KEY,
+    tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    short_name TEXT NOT NULL DEFAULT '',
+    color TEXT NOT NULL DEFAULT '#eab308',
+    logo_url TEXT DEFAULT '',
+    owner_name TEXT DEFAULT '',
+    owner_image_url TEXT DEFAULT '',
+    co_owner_name TEXT DEFAULT '',
+    co_owner_image_url TEXT DEFAULT '',
+    sponsor_name TEXT DEFAULT '',
+    sponsor_logo_url TEXT DEFAULT '',
+    icon_name TEXT DEFAULT '',
+    icon_image_url TEXT DEFAULT '',
+    icon_role TEXT DEFAULT '',
+    budget INTEGER NOT NULL DEFAULT 100000,
+    created_at TEXT NOT NULL DEFAULT (NOW()::text)
+  );
+
+  CREATE TABLE IF NOT EXISTS players (
+    id SERIAL PRIMARY KEY,
+    tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+    lot_number INTEGER NOT NULL DEFAULT 1,
+    player_code TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    place TEXT DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'ALLROUNDER',
+    jersey_size TEXT NOT NULL DEFAULT 'Medium',
+    jersey_name TEXT DEFAULT '',
+    jersey_number TEXT DEFAULT '',
+    photo_url TEXT NOT NULL DEFAULT '',
+    payment_screenshot_url TEXT DEFAULT '',
+    payment_status TEXT NOT NULL DEFAULT 'NOT_REQUIRED',
+    approval_status TEXT NOT NULL DEFAULT 'PENDING',
+    auction_status TEXT NOT NULL DEFAULT 'YET_TO_CALL',
+    auction_set TEXT DEFAULT '',
+    base_price INTEGER NOT NULL DEFAULT 1000,
+    sold_price INTEGER NOT NULL DEFAULT 0,
+    sold_team_id INTEGER DEFAULT NULL,
+    sold_at TEXT DEFAULT NULL,
+    stats_text TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (NOW()::text)
+  );
+
+  CREATE TABLE IF NOT EXISTS bids (
+    id SERIAL PRIMARY KEY,
+    tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+    player_id INTEGER NOT NULL,
+    team_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (NOW()::text)
+  );
+
+  ALTER TABLE teams ADD COLUMN IF NOT EXISTS icon_name TEXT DEFAULT '';
+  ALTER TABLE teams ADD COLUMN IF NOT EXISTS icon_image_url TEXT DEFAULT '';
+  ALTER TABLE teams ADD COLUMN IF NOT EXISTS icon_role TEXT DEFAULT '';
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS organiser_whatsapp TEXT DEFAULT '';
+`;
+
+const SQLITE_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL UNIQUE,
+    email TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS auth_otps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone TEXT NOT NULL,
+    otp_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS tournaments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    sport TEXT NOT NULL DEFAULT 'cricket',
+    status TEXT NOT NULL DEFAULT 'UPCOMING',
+    date_time TEXT DEFAULT '',
+    venue TEXT DEFAULT '',
+    currency_symbol TEXT NOT NULL DEFAULT '₹',
+    max_teams INTEGER NOT NULL DEFAULT 12,
+    max_players INTEGER NOT NULL DEFAULT 120,
+    budget_per_team INTEGER NOT NULL DEFAULT 100000,
+    base_bid INTEGER NOT NULL DEFAULT 1000,
+    bid_increment INTEGER NOT NULL DEFAULT 1000,
+    increment_rules_json TEXT DEFAULT '[]',
+    auction_sets_json TEXT DEFAULT '[]',
+    min_squad_size INTEGER NOT NULL DEFAULT 7,
+    max_squad_size INTEGER NOT NULL DEFAULT 11,
+    logo_url TEXT DEFAULT '',
+    banner_url TEXT DEFAULT '',
+    payment_required INTEGER NOT NULL DEFAULT 1,
+    registration_fee INTEGER NOT NULL DEFAULT 500,
+    upi_id TEXT DEFAULT '',
+    upi_payee_name TEXT DEFAULT '',
+    upi_phone TEXT DEFAULT '',
+    upi_qr_url TEXT DEFAULT '',
+    auctioneer_name TEXT DEFAULT '',
+    auctioneer_image_url TEXT DEFAULT '',
+    sponsors_json TEXT DEFAULT '[]',
+    prize_pool TEXT DEFAULT '',
+    match_format TEXT DEFAULT '',
+    helpline TEXT DEFAULT '',
+    organiser_whatsapp TEXT DEFAULT '',
+    owner_user_id INTEGER NOT NULL,
+    panel_invite_token TEXT NOT NULL,
+    active_player_id INTEGER DEFAULT NULL,
+    current_bid INTEGER NOT NULL DEFAULT 0,
+    leading_team_id INTEGER DEFAULT NULL,
+    last_event_json TEXT DEFAULT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS tournament_organizers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tournament_id INTEGER NOT NULL,
+    user_id INTEGER DEFAULT NULL,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    email TEXT DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'PANEL',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS teams (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tournament_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    short_name TEXT NOT NULL DEFAULT '',
+    color TEXT NOT NULL DEFAULT '#eab308',
+    logo_url TEXT DEFAULT '',
+    owner_name TEXT DEFAULT '',
+    owner_image_url TEXT DEFAULT '',
+    co_owner_name TEXT DEFAULT '',
+    co_owner_image_url TEXT DEFAULT '',
+    sponsor_name TEXT DEFAULT '',
+    sponsor_logo_url TEXT DEFAULT '',
+    icon_name TEXT DEFAULT '',
+    icon_image_url TEXT DEFAULT '',
+    icon_role TEXT DEFAULT '',
+    budget INTEGER NOT NULL DEFAULT 100000,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS players (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tournament_id INTEGER NOT NULL,
+    lot_number INTEGER NOT NULL DEFAULT 1,
+    player_code TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    place TEXT DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'ALLROUNDER',
+    jersey_size TEXT NOT NULL DEFAULT 'Medium',
+    jersey_name TEXT DEFAULT '',
+    jersey_number TEXT DEFAULT '',
+    photo_url TEXT NOT NULL DEFAULT '',
+    payment_screenshot_url TEXT DEFAULT '',
+    payment_status TEXT NOT NULL DEFAULT 'NOT_REQUIRED',
+    approval_status TEXT NOT NULL DEFAULT 'PENDING',
+    auction_status TEXT NOT NULL DEFAULT 'YET_TO_CALL',
+    auction_set TEXT DEFAULT '',
+    base_price INTEGER NOT NULL DEFAULT 1000,
+    sold_price INTEGER NOT NULL DEFAULT 0,
+    sold_team_id INTEGER DEFAULT NULL,
+    sold_at TEXT DEFAULT NULL,
+    stats_text TEXT DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS bids (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tournament_id INTEGER NOT NULL,
+    player_id INTEGER NOT NULL,
+    team_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE
+  );
+`;
+
+async function ensureDbReady() {
+  if (!initPromise) {
+    initPromise = (async () => {
+      if (isPostgres) {
+        const isLocalPg = PG_URL.includes('localhost') || PG_URL.includes('127.0.0.1');
+        pgPool = new Pool({
+          connectionString: PG_URL,
+          ssl: isLocalPg ? false : { rejectUnauthorized: false },
+          max: 5,
+        });
+        attachDatabasePool(pgPool);
+        await pgPool.query(PG_SCHEMA_SQL);
+      } else {
+        const { DatabaseSync } = await import('node:sqlite');
+        const dataDir = process.env.VERCEL
+          ? '/tmp/lelom-data'
+          : path.resolve(process.cwd(), 'data');
+        if (!fs.existsSync(dataDir)) {
+          fs.mkdirSync(dataDir, { recursive: true });
+        }
+        const dbPath = path.join(dataDir, 'auction.db');
+        sqliteDb = new DatabaseSync(dbPath);
+        sqliteDb.exec('PRAGMA foreign_keys = ON;');
+        sqliteDb.exec('PRAGMA journal_mode = WAL;');
+        sqliteDb.exec(SQLITE_SCHEMA_SQL);
+
+        const ensureColumn = (tableName, colName, colDef) => {
+          const cols = sqliteDb.prepare(`PRAGMA table_info(${tableName})`).all();
+          if (!cols.some((c) => c.name === colName)) {
+            sqliteDb.exec(`ALTER TABLE ${tableName} ADD COLUMN ${colName} ${colDef}`);
+          }
+        };
+        ensureColumn('teams', 'icon_name', "TEXT DEFAULT ''");
+        ensureColumn('teams', 'icon_image_url', "TEXT DEFAULT ''");
+        ensureColumn('teams', 'icon_role', "TEXT DEFAULT ''");
+        ensureColumn('tournaments', 'organiser_whatsapp', "TEXT DEFAULT ''");
+      }
+    })();
+  }
+  return initPromise;
+}
+
+export async function queryAll(sql, params = []) {
+  await ensureDbReady();
+  if (isPostgres) {
+    const res = await pgPool.query(toPgSql(sql), params);
+    return res.rows;
+  }
+  return sqliteDb.prepare(sql).all(...params);
+}
+
+export async function queryOne(sql, params = []) {
+  await ensureDbReady();
+  if (isPostgres) {
+    const res = await pgPool.query(toPgSql(sql), params);
+    return res.rows[0] || null;
+  }
+  return sqliteDb.prepare(sql).get(...params) || null;
+}
+
+export async function execute(sql, params = []) {
+  await ensureDbReady();
+  if (isPostgres) {
+    const res = await pgPool.query(toPgSql(sql), params);
+    return { changes: res.rowCount || 0 };
+  }
+  const info = sqliteDb.prepare(sql).run(...params);
+  return { changes: Number(info.changes || 0) };
+}
+
+export async function insertRow(sql, params = []) {
+  await ensureDbReady();
+  if (isPostgres) {
+    const res = await pgPool.query(`${toPgSql(sql)} RETURNING id`, params);
+    return { lastInsertRowid: Number(res.rows[0]?.id || 0) };
+  }
+  const info = sqliteDb.prepare(sql).run(...params);
+  return { lastInsertRowid: Number(info.lastInsertRowid) };
+}
+
+function parseJsonSafe(raw, fallback) {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+export async function listTournaments() {
+  const rows = await queryAll('SELECT * FROM tournaments ORDER BY created_at DESC, id DESC');
+  return Promise.all(
+    rows.map(async (t) => {
+      const [teamsRow, approvedRow, pendingRow, soldRow] = await Promise.all([
+        queryOne('SELECT COUNT(*) AS c FROM teams WHERE tournament_id = ?', [t.id]),
+        queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED'", [t.id]),
+        queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'PENDING'", [t.id]),
+        queryOne(
+          "SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'SOLD'",
+          [t.id]
+        ),
+      ]);
+
+      const { panel_invite_token: _tok, ...safe } = t;
+      return {
+        ...safe,
+        sponsors: parseJsonSafe(t.sponsors_json, []),
+        auction_sets: parseJsonSafe(t.auction_sets_json, []),
+        increment_rules: parseJsonSafe(t.increment_rules_json, []),
+        teamsCount: Number(teamsRow?.c || 0),
+        approvedPlayersCount: Number(approvedRow?.c || 0),
+        pendingPlayersCount: Number(pendingRow?.c || 0),
+        soldCount: Number(soldRow?.c || 0),
+      };
+    })
+  );
+}
+
+export async function getTournamentByCode(code) {
+  return queryOne('SELECT * FROM tournaments WHERE UPPER(code) = UPPER(?)', [code]);
+}
+
+export async function getTournamentSnapshot(code, { includeOrganizerPrivate = false } = {}) {
+  const tournament = await getTournamentByCode(code);
+  if (!tournament) return null;
+
+  const [teams, allPlayers, creator, organizers] = await Promise.all([
+    queryAll('SELECT * FROM teams WHERE tournament_id = ? ORDER BY id ASC', [tournament.id]),
+    queryAll('SELECT * FROM players WHERE tournament_id = ? ORDER BY lot_number ASC, id ASC', [tournament.id]),
+    queryOne('SELECT phone FROM users WHERE id = ?', [tournament.owner_user_id]),
+    includeOrganizerPrivate
+      ? queryAll(
+          'SELECT id, user_id, name, phone, email, role, created_at FROM tournament_organizers WHERE tournament_id = ? ORDER BY id ASC',
+          [tournament.id]
+        )
+      : Promise.resolve([]),
+  ]);
+
+  const teamMap = new Map(teams.map((t) => [t.id, t]));
+  const playersByTeam = new Map(teams.map((t) => [t.id, []]));
+  for (const p of allPlayers) {
+    if (p.approval_status === 'APPROVED' && p.auction_status === 'SOLD' && p.sold_team_id && playersByTeam.has(p.sold_team_id)) {
+      playersByTeam.get(p.sold_team_id).push(p);
+    }
+  }
+
+  const enrichedTeams = teams.map((team) => {
+    const squad = playersByTeam.get(team.id) || [];
+    const financials = computeTeamFinancials(tournament, team, squad);
+    return {
+      ...team,
+      ...financials,
+      squad: squad.map((p) => ({
+        id: p.id,
+        lot_number: p.lot_number,
+        player_code: p.player_code,
+        name: p.name,
+        place: p.place,
+        category: p.category,
+        jersey_size: p.jersey_size,
+        jersey_name: p.jersey_name,
+        jersey_number: p.jersey_number,
+        base_price: p.base_price,
+        sold_price: p.sold_price,
+        photo_url: p.photo_url,
+        auction_set: p.auction_set,
+        stats_text: p.stats_text,
+        sold_at: p.sold_at,
+      })),
+    };
+  });
+
+  const visiblePlayers = includeOrganizerPrivate
+    ? allPlayers
+    : allPlayers.filter((p) => p.approval_status === 'APPROVED');
+
+  const enrichedPlayers = visiblePlayers.map((p) => {
+    const soldTeam = p.sold_team_id ? teamMap.get(p.sold_team_id) : null;
+    const baseObj = {
+      id: p.id,
+      tournament_id: p.tournament_id,
+      lot_number: p.lot_number,
+      player_code: p.player_code,
+      name: p.name,
+      place: p.place,
+      category: p.category,
+      jersey_size: p.jersey_size,
+      jersey_name: p.jersey_name,
+      jersey_number: p.jersey_number,
+      photo_url: p.photo_url,
+      payment_status: p.payment_status,
+      approval_status: p.approval_status,
+      auction_status: p.auction_status,
+      auction_set: p.auction_set,
+      base_price: p.base_price,
+      sold_price: p.sold_price,
+      sold_team_id: p.sold_team_id,
+      sold_at: p.sold_at,
+      stats_text: p.stats_text,
+      sold_team_name: soldTeam ? soldTeam.name : null,
+      sold_team_short: soldTeam ? soldTeam.short_name : null,
+      sold_team_color: soldTeam ? soldTeam.color : null,
+    };
+    if (includeOrganizerPrivate) {
+      baseObj.phone = p.phone;
+      baseObj.payment_screenshot_url = p.payment_screenshot_url;
+      baseObj.has_payment_proof = Boolean(p.payment_screenshot_url);
+    }
+    return baseObj;
+  });
+
+  const activePlayer = enrichedPlayers.find((p) => p.id === tournament.active_player_id) || null;
+  const leadingTeam = enrichedTeams.find((t) => t.id === tournament.leading_team_id) || null;
+
+  let activeBids = [];
+  if (activePlayer) {
+    activeBids = await queryAll(
+      `
+      SELECT b.id, b.amount, b.created_at, b.team_id, t.name AS team_name, t.short_name AS team_short, t.color AS team_color
+      FROM bids b
+      JOIN teams t ON t.id = b.team_id
+      WHERE b.tournament_id = ? AND b.player_id = ?
+      ORDER BY b.id DESC
+      LIMIT 15
+    `,
+      [tournament.id, activePlayer.id]
+    );
+  }
+
+  const approvedList = allPlayers.filter((p) => p.approval_status === 'APPROVED');
+  const soldPlayers = enrichedPlayers
+    .filter((p) => p.approval_status === 'APPROVED' && p.auction_status === 'SOLD')
+    .sort((a, b) => (b.sold_price || 0) - (a.sold_price || 0));
+  const totalSpent = soldPlayers.reduce((sum, p) => sum + (Number(p.sold_price) || 0), 0);
+
+  const highlights = {
+    mostExpensivePlayer: soldPlayers[0] || null,
+    topBuys: soldPlayers.slice(0, 3),
+    totalSpent,
+    averageSoldPrice: soldPlayers.length > 0 ? Math.round(totalSpent / soldPlayers.length) : 0,
+  };
+
+  const counts = {
+    totalRegistered: allPlayers.length,
+    pendingApproval: allPlayers.filter((p) => p.approval_status === 'PENDING').length,
+    approved: approvedList.length,
+    rejected: allPlayers.filter((p) => p.approval_status === 'REJECTED').length,
+    sold: approvedList.filter((p) => p.auction_status === 'SOLD').length,
+    yetToCall: approvedList.filter((p) => p.auction_status === 'YET_TO_CALL').length,
+    unsold: approvedList.filter((p) => p.auction_status === 'UNSOLD').length,
+  };
+
+  const organiserWhatsapp = tournament.helpline || tournament.upi_phone || creator?.phone || '';
+  const { panel_invite_token, ...safeTournament } = tournament;
+
+  return {
+    tournament: {
+      ...safeTournament,
+      organiser_whatsapp: organiserWhatsapp,
+      ...(includeOrganizerPrivate ? { panel_invite_token } : {}),
+      sponsors: parseJsonSafe(tournament.sponsors_json, []),
+      auction_sets: parseJsonSafe(tournament.auction_sets_json, []),
+      increment_rules: parseJsonSafe(tournament.increment_rules_json, []),
+      nextIncrement: getBidIncrementForAmount(tournament, tournament.current_bid || 0),
+    },
+    counts,
+    highlights,
+    teams: enrichedTeams,
+    players: enrichedPlayers,
+    organizers,
+    activePlayer,
+    leadingTeam,
+    activeBids,
+    lastEvent: parseJsonSafe(tournament.last_event_json, null),
+  };
+}

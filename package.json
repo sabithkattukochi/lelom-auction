@@ -1,0 +1,20 @@
+{
+  "name": "lelom-sports-auction",
+  "version": "1.0.0",
+  "description": "LELOM — Multi-sport player auction platform (Cricket, Football, Volleyball & more)",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "dev": "node server/index.js",
+    "start": "node server/index.js",
+    "build": "npm --prefix client run build",
+    "test": "node --test server/auctionEngine.test.js"
+  },
+  "dependencies": {
+    "@vercel/functions": "^4.0.3",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "pg": "^8.23.1",
+    "ws": "^8.18.1"
+  }
+}

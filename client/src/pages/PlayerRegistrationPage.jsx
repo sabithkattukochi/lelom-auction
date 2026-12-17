@@ -1,0 +1,545 @@
+import { useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Camera,
+  CheckCircle2,
+  Copy,
+  CreditCard,
+  Info,
+  MapPin,
+  Phone,
+  Shirt,
+  Upload,
+  User,
+  MessageCircle,
+} from 'lucide-react';
+import { apiRequest, useTournamentLive } from '../lib/api.js';
+import { formatMoney, getCategoriesForSport, JERSEY_SIZES } from '../lib/format.js';
+import { compressImageFile, generateUpiQrSvg } from '../lib/image.js';
+
+export function PlayerRegistrationPage() {
+  const { code } = useParams();
+  const { snapshot, loading, error } = useTournamentLive(code);
+
+  const tournament = snapshot?.tournament;
+  const [step, setStep] = useState(1); // 1 = Player Details, 2 = Payment (QR + Screenshot)
+  const [submitError, setSubmitError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(null);
+  const [copiedField, setCopiedField] = useState('');
+
+  const [form, setForm] = useState({
+    photo_url: '',
+    name: '',
+    phone: '',
+    place: '',
+    category: '',
+    jersey_size: 'Medium',
+    jersey_name: '',
+    jersey_number: '',
+    payment_screenshot_url: '',
+  });
+
+  const categories = getCategoriesForSport(tournament?.sport || 'cricket');
+  const activeCategory = form.category || categories[0];
+  const paymentCompulsory = Boolean(tournament?.payment_required);
+  const showPaymentStep = paymentCompulsory || Number(tournament?.registration_fee) > 0;
+
+  const qrImageSrc = useMemo(() => {
+    if (!tournament) return '';
+    if (tournament.upi_qr_url) return tournament.upi_qr_url;
+    return generateUpiQrSvg(
+      tournament.upi_id || 'auction@upi',
+      tournament.upi_payee_name || tournament.name,
+      tournament.registration_fee || 500
+    );
+  }, [tournament]);
+
+  async function handleImageUpload(field, file) {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFile(file, 850, 0.82);
+      setForm((prev) => ({ ...prev, [field]: dataUrl }));
+      setSubmitError('');
+    } catch (err) {
+      setSubmitError(err.message);
+    }
+  }
+
+  function handleStep1Next(e) {
+    e.preventDefault();
+    setSubmitError('');
+    if (!form.photo_url) {
+      setSubmitError('Player image is required.');
+      return;
+    }
+    if (!form.name.trim() || !form.phone.trim()) {
+      setSubmitError('Name and Phone Number are required.');
+      return;
+    }
+    if (!activeCategory) {
+      setSubmitError('Playing Category is required.');
+      return;
+    }
+    if (!form.jersey_size) {
+      setSubmitError('Jersey Size is required.');
+      return;
+    }
+    if (!form.jersey_number.trim()) {
+      setSubmitError('Jersey Number is required (enter NIL if not needed).');
+      return;
+    }
+    if (showPaymentStep) {
+      setStep(2);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      submitRegistration();
+    }
+  }
+
+  async function submitRegistration(e) {
+    if (e) e.preventDefault();
+    setSubmitError('');
+    if (paymentCompulsory && !form.payment_screenshot_url) {
+      setSubmitError('Payment screenshot is compulsory for this tournament.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await apiRequest(`/tournaments/${code}/players/register`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...form,
+          category: activeCategory,
+        }),
+      });
+      setSubmitted(res);
+    } catch (err) {
+      setSubmitError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function copyValue(label, value) {
+    if (!value) return;
+    navigator.clipboard?.writeText(value);
+    setCopiedField(label);
+    setTimeout(() => setCopiedField(''), 1800);
+  }
+
+  if (loading) {
+    return <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center text-slate-400">Loading registration...</div>;
+  }
+
+  if (error || !tournament) {
+    return (
+      <div className="min-h-screen bg-[#0b0d12] flex flex-col items-center justify-center p-6 text-center">
+        <div className="text-rose-400 font-bold">{error || 'Tournament not found'}</div>
+        <Link to="/" className="mt-4 rounded-xl bg-amber-400 px-4 py-2 text-sm font-bold text-slate-950">Back</Link>
+      </div>
+    );
+  }
+
+  if (submitted) {
+    return (
+      <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-3xl border border-emerald-500/40 bg-[#131722] p-7 text-center shadow-2xl">
+          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
+            <CheckCircle2 className="h-9 w-9" />
+          </div>
+          <h2 className="font-display text-3xl font-black uppercase text-white">Registration Submitted!</h2>
+          <p className="mt-2 text-sm text-slate-300">
+            Thank you, <strong className="text-white">{submitted.name}</strong>. Your entry for{' '}
+            <strong className="text-amber-400">{tournament.name}</strong> is{' '}
+            <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-xs font-bold text-amber-300">PENDING APPROVAL</span>.
+          </p>
+          <p className="mt-3 text-xs text-slate-400">
+            Once approved by the organising panel, your profile enters the live auction pool.
+          </p>
+          <div className="mt-6 flex flex-col gap-2.5">
+            <Link to={`/t/${tournament.code}`} className="rounded-xl bg-amber-400 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300">
+              View Tournament
+            </Link>
+            <button
+              onClick={() => {
+                setSubmitted(null);
+                setStep(1);
+                setForm({
+                  photo_url: '',
+                  name: '',
+                  phone: '',
+                  place: '',
+                  category: '',
+                  jersey_size: 'Medium',
+                  jersey_name: '',
+                  jersey_number: '',
+                  payment_screenshot_url: '',
+                });
+              }}
+              className="rounded-xl border border-slate-700 py-2.5 text-xs font-bold text-slate-300 hover:bg-slate-800 cursor-pointer"
+            >
+              Register Another Player
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#0b0d12] text-slate-100 pb-16">
+      <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#0b0d12]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-xl items-center justify-between px-4 py-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link to={`/t/${tournament.code}`} className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:text-white">
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+            <div className="min-w-0">
+              <div className="text-xs font-bold uppercase text-amber-400">New Player Registration</div>
+              <div className="font-display text-lg font-black uppercase text-white truncate">{tournament.name}</div>
+            </div>
+          </div>
+          {tournament.logo_url && (
+            <img src={tournament.logo_url} alt="Logo" className="h-9 w-9 rounded-xl object-cover border border-slate-700 shrink-0" />
+          )}
+        </div>
+
+        <div className="mx-auto flex max-w-xl items-center gap-6 px-4 py-2.5 border-t border-slate-800/80 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setStep(1)}
+            className={`inline-flex items-center gap-2 cursor-pointer ${step === 1 ? 'text-amber-400' : 'text-emerald-400'}`}
+          >
+            <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-black ${step === 1 ? 'bg-amber-400 text-slate-950' : 'bg-emerald-500 text-slate-950'}`}>
+              1
+            </span>
+            Player Details
+          </button>
+
+          {showPaymentStep && (
+            <div className={`inline-flex items-center gap-2 ${step === 2 ? 'text-amber-400' : 'text-slate-500'}`}>
+              <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-black ${step === 2 ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'}`}>
+                2
+              </span>
+              Payment ({paymentCompulsory ? 'Compulsory' : 'Optional'})
+            </div>
+          )}
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-xl px-4 pt-5">
+        {tournament.banner_url && (
+          <div className="mb-5 overflow-hidden rounded-2xl border border-slate-800">
+            <img src={tournament.banner_url} alt={tournament.name} className="h-36 w-full object-cover" />
+          </div>
+        )}
+
+        {submitError && (
+          <div className="mb-4 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs font-semibold text-rose-300">
+            {submitError}
+          </div>
+        )}
+
+        {tournament.organiser_whatsapp && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
+            <div className="text-xs text-emerald-100">
+              <div className="font-extrabold">Need help with registration or payment?</div>
+              <div className="text-[11px] text-emerald-300/80">Chat directly with the tournament organiser</div>
+            </div>
+            <a
+              href={`https://wa.me/${String(tournament.organiser_whatsapp).replace(/\D/g, '')}?text=${encodeURIComponent(
+                `Hi, I have a query regarding player registration for ${tournament.name} (${tournament.code}).`
+              )}`}
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400 transition"
+            >
+              <MessageCircle className="h-4 w-4" />
+              WhatsApp Organiser
+            </a>
+          </div>
+        )}
+
+        {step === 1 && (
+          <form onSubmit={handleStep1Next} className="rounded-3xl border border-slate-800 bg-[#131722] p-5 space-y-4">
+            {/* Player Image (Necessary) */}
+            <div>
+              <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-300 mb-2">
+                Player Image <span className="text-rose-400">* (Necessary)</span>
+              </label>
+              <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-700 bg-slate-900/70 p-4 hover:border-amber-400 transition cursor-pointer">
+                {form.photo_url ? (
+                  <img src={form.photo_url} alt="Player preview" className="h-44 w-36 rounded-xl object-cover border border-amber-400/50 shadow-lg" />
+                ) : (
+                  <div className="flex h-20 w-20 items-center justify-center rounded-full bg-slate-800 text-amber-400">
+                    <Camera className="h-8 w-8" />
+                  </div>
+                )}
+                <span className="text-xs font-bold text-amber-400">
+                  {form.photo_url ? 'Tap to change player photo' : 'Upload Player Photo'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => handleImageUpload('photo_url', e.target.files?.[0])}
+                />
+              </label>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
+                Player Name <span className="text-rose-400">* (Must)</span>
+              </label>
+              <div className="relative">
+                <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                <input
+                  required
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="Full Name"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-sm text-white uppercase focus:border-amber-400 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
+                  Phone Number <span className="text-rose-400">* (Must)</span>
+                </label>
+                <div className="relative">
+                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                  <input
+                    required
+                    type="tel"
+                    value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                    placeholder="+91 9876543210"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Place</label>
+                <div className="relative">
+                  <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                  <input
+                    value={form.place}
+                    onChange={(e) => setForm({ ...form, place: e.target.value })}
+                    placeholder="Town / City"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-sm text-white uppercase focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Playing Category */}
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-400 mb-1.5">
+                Playing Category ({tournament.sport}) <span className="text-rose-400">*</span>
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {categories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setForm({ ...form, category: cat })}
+                    className={`rounded-xl border px-3.5 py-2 text-xs font-extrabold uppercase cursor-pointer transition ${
+                      activeCategory === cat
+                        ? 'border-amber-400 bg-amber-400 text-slate-950'
+                        : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Jersey Size, Jersey Name, Jersey Number */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
+                  Jersey Size <span className="text-rose-400">*</span>
+                </label>
+                <div className="relative">
+                  <Shirt className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                  <select
+                    required
+                    value={form.jersey_size}
+                    onChange={(e) => setForm({ ...form, jersey_size: e.target.value })}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-8 pr-2 py-2.5 text-xs text-white focus:border-amber-400 focus:outline-none"
+                  >
+                    {JERSEY_SIZES.map((sz) => (
+                      <option key={sz} value={sz}>{sz}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Jersey Name</label>
+                <input
+                  value={form.jersey_name}
+                  onChange={(e) => setForm({ ...form, jersey_name: e.target.value })}
+                  placeholder="Name on back"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs text-white uppercase focus:border-amber-400 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold uppercase text-slate-400">
+                    Jersey No. <span className="text-rose-400">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, jersey_number: 'NIL' })}
+                    className="text-[10px] font-bold uppercase text-amber-400 hover:underline cursor-pointer"
+                  >
+                    Set NIL
+                  </button>
+                </div>
+                <input
+                  required
+                  value={form.jersey_number}
+                  onChange={(e) => setForm({ ...form, jersey_number: e.target.value })}
+                  placeholder="07 or NIL"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs text-white focus:border-amber-400 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full rounded-2xl bg-amber-400 py-3.5 text-sm font-black uppercase tracking-wider text-slate-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer shadow-lg"
+            >
+              {showPaymentStep ? 'Next: Player Amount & QR Payment →' : submitting ? 'Submitting...' : 'Submit & Register'}
+            </button>
+          </form>
+        )}
+
+        {step === 2 && showPaymentStep && (
+          <form onSubmit={submitRegistration} className="space-y-4">
+            <div className="rounded-2xl border border-amber-400/40 bg-amber-400/10 p-4">
+              <div className="text-2xl font-black text-amber-400">
+                {formatMoney(tournament.registration_fee, tournament.currency_symbol)}
+              </div>
+              <div className="text-xs font-semibold text-amber-200 mt-0.5">
+                Player Registration Amount • {paymentCompulsory ? 'Compulsory Payment' : 'Optional Payment'}
+              </div>
+            </div>
+
+            <div className="rounded-3xl border border-slate-800 bg-[#131722] p-5 space-y-4">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-white">
+                <CreditCard className="h-4 w-4 text-amber-400" />
+                Scan QR &amp; Upload Payment Screenshot
+              </div>
+
+              <div className="flex items-start gap-2.5 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-200">
+                <Info className="h-4 w-4 shrink-0 mt-0.5 text-sky-400" />
+                <span>
+                  Scan the QR code with any UPI app and upload your payment screenshot below{' '}
+                  <strong>{paymentCompulsory ? '(Necessary)' : '(Optional)'}</strong>.
+                </span>
+              </div>
+
+              <div className="flex flex-col items-center py-2">
+                <div className="rounded-2xl bg-white p-3 shadow-lg">
+                  <img src={qrImageSrc} alt="UPI Payment QR" className="h-48 w-48 object-contain" />
+                </div>
+              </div>
+
+              <div className="space-y-2.5 text-xs border-t border-slate-800 pt-4">
+                {tournament.upi_payee_name && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">Payee Name</span>
+                    <span className="font-extrabold text-white">{tournament.upi_payee_name}</span>
+                  </div>
+                )}
+                {tournament.upi_id && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-400">UPI ID / VPA</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-white">{tournament.upi_id}</span>
+                      <button
+                        type="button"
+                        onClick={() => copyValue('upi', tournament.upi_id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-bold text-amber-400 cursor-pointer"
+                      >
+                        <Copy className="h-3 w-3" /> {copiedField === 'upi' ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {tournament.upi_phone && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-400">Phone (UPI)</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-white">{tournament.upi_phone}</span>
+                      <button
+                        type="button"
+                        onClick={() => copyValue('phone', tournament.upi_phone)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-bold text-amber-400 cursor-pointer"
+                      >
+                        <Copy className="h-3 w-3" /> {copiedField === 'phone' ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2">
+                <label className="block text-xs font-bold uppercase text-slate-300 mb-2">
+                  Payment Screenshot {paymentCompulsory && <span className="text-rose-400">*</span>}
+                </label>
+                <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-700 bg-slate-900/70 p-4 hover:border-amber-400 transition cursor-pointer">
+                  {form.payment_screenshot_url ? (
+                    <img src={form.payment_screenshot_url} alt="Payment receipt" className="max-h-52 rounded-xl object-contain" />
+                  ) : (
+                    <Upload className="h-7 w-7 text-amber-400" />
+                  )}
+                  <span className="text-xs font-bold text-amber-400">
+                    {form.payment_screenshot_url ? 'Tap to replace screenshot' : 'Upload Payment Screenshot'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => handleImageUpload('payment_screenshot_url', e.target.files?.[0])}
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="rounded-2xl border border-slate-700 py-3 text-xs font-bold uppercase text-slate-300 hover:bg-slate-800 cursor-pointer"
+                >
+                  ← Back
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="rounded-2xl bg-emerald-500 py-3 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-emerald-400 disabled:opacity-50 cursor-pointer"
+                >
+                  {submitting
+                    ? 'Submitting...'
+                    : !paymentCompulsory && !form.payment_screenshot_url
+                    ? 'Skip Payment & Register'
+                    : 'Submit & Register'}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </main>
+    </div>
+  );
+}
