@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { MapPin, Zap, Maximize2, Minimize2, ArrowLeft, Volume2, VolumeX, Wifi, Shirt, Trophy } from 'lucide-react';
+import { MapPin, Zap, Maximize2, Minimize2, ArrowLeft, Volume2, VolumeX, Wifi, Shirt, Trophy, Flame, Hand } from 'lucide-react';
 import { useTournamentLive } from '../lib/api.js';
 import { formatMoney } from '../lib/format.js';
 import { playBidBeep, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
+import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
 
 export function ProjectorView() {
   const { code } = useParams();
@@ -20,6 +21,7 @@ export function ProjectorView() {
   const leadingTeam = snapshot?.leadingTeam;
   const teams = snapshot?.teams || [];
   const activeBids = snapshot?.activeBids || [];
+  const paddleRequests = tournament?.paddle_requests || [];
   const counts = snapshot?.counts || { approved: 0, sold: 0 };
   const mostExpensive = snapshot?.highlights?.mostExpensivePlayer || null;
 
@@ -170,12 +172,27 @@ export function ProjectorView() {
             </div>
 
             <div className="lg:col-span-6 space-y-5">
+              {tournament.shot_clock_seconds > 0 && (
+                <ShotClockBadge
+                  deadlineAt={tournament.bid_deadline_at}
+                  totalSeconds={tournament.shot_clock_seconds}
+                  soundOn={soundOn}
+                />
+              )}
+
               <div
                 className="rounded-[2rem] border-2 bg-[#111520]/90 p-7 lg:p-9 shadow-2xl transition-colors"
                 style={{ borderColor: leadingTeam ? `${leadingTeam.color}88` : '#334155' }}
               >
-                <div className="text-sm font-extrabold uppercase tracking-[0.25em] text-slate-400">
-                  {leadingTeam ? 'CURRENT HIGHEST BID' : 'OPENING BASE BID'}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-sm font-extrabold uppercase tracking-[0.25em] text-slate-400">
+                    {leadingTeam ? 'CURRENT HIGHEST BID' : 'OPENING BASE BID'}
+                  </div>
+                  {activeBids.length >= 4 && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/20 border border-rose-500/40 px-3 py-1 text-xs font-black uppercase text-rose-300 animate-pulse">
+                      <Flame className="h-3.5 w-3.5" /> Bidding War ({activeBids.length})
+                    </span>
+                  )}
                 </div>
 
                 <div key={tournament.current_bid} className="animate-bid-pop mt-2 font-display text-6xl sm:text-7xl lg:text-8xl font-black tracking-tight text-amber-400">
@@ -214,6 +231,18 @@ export function ProjectorView() {
                   </div>
                 </div>
               </div>
+
+              {paddleRequests.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-400/50 bg-amber-400/15 px-4 py-2.5 text-xs font-black uppercase text-amber-300 animate-pulse">
+                  <Hand className="h-4 w-4" />
+                  <span>Paddle Up:</span>
+                  {paddleRequests.map((pr) => (
+                    <span key={pr.teamId} className="rounded-full bg-amber-400 px-2.5 py-0.5 text-slate-950">
+                      {pr.teamName}
+                    </span>
+                  ))}
+                </div>
+              )}
 
               {activeBids.length > 0 && (
                 <div className="grid grid-cols-3 gap-3">
@@ -261,6 +290,15 @@ export function ProjectorView() {
                   <span className="text-sm font-black text-emerald-400">{formatMoney(tm.remainingPurse, tournament.currency_symbol)}</span>
                   <span className="text-[10px] text-slate-400">Max {formatMoney(tm.maxAllowedBid, tournament.currency_symbol)}</span>
                 </div>
+                {tm.roleBreakdown && Object.keys(tm.roleBreakdown).length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {Object.entries(tm.roleBreakdown).slice(0, 4).map(([role, cnt]) => (
+                      <span key={role} className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+                        {role.slice(0, 3)}:{cnt}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}

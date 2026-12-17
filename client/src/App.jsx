@@ -5,6 +5,7 @@ import { AuctioneerConsole } from './pages/AuctioneerConsole.jsx';
 import { ProjectorView } from './pages/ProjectorView.jsx';
 import { PlayerRegistrationPage } from './pages/PlayerRegistrationPage.jsx';
 import { JoinPanelPage } from './pages/JoinPanelPage.jsx';
+import { TeamPaddlePage } from './pages/TeamPaddlePage.jsx';
 
 export default function App() {
   return (
@@ -17,6 +18,7 @@ export default function App() {
         <Route path="/t/:code/join-panel" element={<JoinPanelPage />} />
         <Route path="/t/:code/console" element={<AuctioneerConsole />} />
         <Route path="/t/:code/projector" element={<ProjectorView />} />
+        <Route path="/t/:code/paddle/:teamId" element={<TeamPaddlePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

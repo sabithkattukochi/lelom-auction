@@ -5,6 +5,7 @@ import {
   computeNextBidAmount,
   validateBidAttempt,
   getBidIncrementForAmount,
+  findPlayerConflicts,
 } from './auctionEngine.js';
 
 const baseTournament = {
@@ -83,4 +84,24 @@ test('validateBidAttempt enforces maxAllowedBid, leading team, and squad cap', (
     proposedAmount: 4000,
   });
   assert.equal(valid.ok, true);
+});
+
+test('computeTeamFinancials builds roleBreakdown and findPlayerConflicts flags duplicates', () => {
+  const fin = computeTeamFinancials(baseTournament, { id: 10, budget: 50000 }, [
+    { sold_price: 2000, category: 'BATTER' },
+    { sold_price: 3000, category: 'BATTER' },
+    { sold_price: 4000, category: 'BOWLER' },
+  ]);
+  assert.deepEqual(fin.roleBreakdown, { BATTER: 2, BOWLER: 1 });
+
+  const conflicts = findPlayerConflicts([
+    { id: 1, phone: '9876543210', jersey_number: '7', approval_status: 'APPROVED' },
+    { id: 2, phone: '98765 43210', jersey_number: 'NIL', approval_status: 'PENDING' },
+    { id: 3, phone: '9999999999', jersey_number: '7', approval_status: 'APPROVED' },
+    { id: 4, phone: '9999999999', jersey_number: '10', approval_status: 'REJECTED' },
+  ]);
+  assert.equal(conflicts.duplicatePhones.has('9876543210'), true);
+  assert.equal(conflicts.duplicatePhones.has('9999999999'), false);
+  assert.equal(conflicts.duplicateJerseys.has('7'), true);
+  assert.equal(conflicts.duplicateJerseys.has('NIL'), false);
 });

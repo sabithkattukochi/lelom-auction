@@ -11,6 +11,7 @@ import {
   notifyTournamentUpdate,
   queryAll,
   queryOne,
+  recordAuditLog,
 } from './db.js';
 import { registerSseClient } from './wsHub.js';
 import { computeNextBidAmount, validateBidAttempt } from './auctionEngine.js';
@@ -49,6 +50,35 @@ function getLanUrls(port) {
   return urls;
 }
 
+function makeDefaultAvatarSvg(name) {
+  const initials = String(name || 'PL')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0] || '')
+    .join('')
+    .toUpperCase() || 'PL';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500" viewBox="0 0 400 500"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1e293b"/><stop offset="100%" stop-color="#0f172a"/></linearGradient></defs><rect width="400" height="500" fill="url(#g)"/><circle cx="200" cy="185" r="78" fill="#eab308" fill-opacity="0.18" stroke="#eab308" stroke-width="3"/><text x="200" y="208" font-family="Arial,sans-serif" font-size="64" font-weight="900" fill="#facc15" text-anchor="middle">${initials}</text><rect x="70" y="320" width="260" height="14" rx="7" fill="#334155"/><rect x="110" y="352" width="180" height="10" rx="5" fill="#1e293b"/></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+function getSetBasePrice(tournament, setName, fallback) {
+  if (!setName) return fallback;
+  try {
+    const map = JSON.parse(tournament.set_base_prices_json || '{}');
+    const val = Number(map?.[setName]);
+    if (Number.isFinite(val) && val >= 50) return val;
+  } catch {
+    // ignore
+  }
+  return fallback;
+}
+
+function computeNextDeadline(tournament) {
+  const sec = Number(tournament?.shot_clock_seconds) || 0;
+  return sec > 0 ? Date.now() + sec * 1000 : null;
+}
+
 export function createApiRouter({ broadcastTournament }) {
   const router = express.Router();
 
@@ -68,6 +98,7 @@ export function createApiRouter({ broadcastTournament }) {
   async function isTournamentOrganizer(tournament, req) {
     const user = extractBearerUser(req);
     if (!user) return false;
+    req._authUser = user;
     if (isTournamentCreator(tournament, user)) return true;
 
     const cleanPhone = normalizePhone(user.phone);
@@ -469,23 +500,27 @@ export function createApiRouter({ broadcastTournament }) {
     const regFee = Math.max(0, Number(b.registration_fee) || 0);
     const sponsorsJson = JSON.stringify(Array.isArray(b.sponsors) ? b.sponsors : []);
     const setsJson = JSON.stringify(Array.isArray(b.auction_sets) ? b.auction_sets : []);
+    const setBasePricesJson = JSON.stringify(b.set_base_prices && typeof b.set_base_prices === 'object' ? b.set_base_prices : {});
     const incRulesJson = JSON.stringify(Array.isArray(b.increment_rules) ? b.increment_rules : []);
     const validAvailModes = ['NEXT', 'RANDOM', 'DRAW', 'CONFETTI'];
     const availMode = validAvailModes.includes(String(b.avail_mode || '').toUpperCase())
       ? String(b.avail_mode).toUpperCase()
       : 'NEXT';
+    const shotClockSeconds = Math.max(0, Math.min(180, Number(b.shot_clock_seconds) || 0));
+    const paddleMode = b.paddle_mode ? 1 : 0;
 
     const created = await insertRow(
       `
       INSERT INTO tournaments (
         code, name, sport, status, date_time, venue, currency_symbol,
         max_teams, max_players, budget_per_team, base_bid, bid_increment,
-        increment_rules_json, auction_sets_json, min_squad_size, max_squad_size,
+        increment_rules_json, auction_sets_json, set_base_prices_json, min_squad_size, max_squad_size,
         logo_url, banner_url, payment_required, registration_fee,
         upi_id, upi_payee_name, upi_phone, upi_qr_url,
         auctioneer_name, auctioneer_image_url, sponsors_json, prize_pool, match_format, helpline, avail_mode,
+        shot_clock_seconds, paddle_mode,
         owner_user_id, panel_invite_token
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       [
         code,
@@ -502,6 +537,7 @@ export function createApiRouter({ broadcastTournament }) {
         bidInc,
         incRulesJson,
         setsJson,
+        setBasePricesJson,
         minSquad,
         maxSquad,
         String(b.logo_url || ''),
@@ -519,6 +555,8 @@ export function createApiRouter({ broadcastTournament }) {
         String(b.match_format || ''),
         String(b.helpline || ''),
         availMode,
+        shotClockSeconds,
+        paddleMode,
         user.id,
         inviteToken,
       ]
@@ -529,6 +567,7 @@ export function createApiRouter({ broadcastTournament }) {
       "INSERT INTO tournament_organizers (tournament_id, user_id, name, phone, email, role) VALUES (?, ?, ?, ?, ?, 'CREATOR')",
       [tid, user.id, user.name, normalizePhone(user.phone), normalizeEmail(user.email)]
     );
+    await recordAuditLog({ tournamentId: tid, user, action: 'CREATE_TOURNAMENT', details: `Created ${name} (${code})` });
 
     const snap = await getTournamentSnapshot(code, { includeOrganizerPrivate: true });
     res.status(201).json({ ...snap, isOrganizer: true, isCreator: true });
@@ -561,23 +600,33 @@ export function createApiRouter({ broadcastTournament }) {
 
     const sponsorsJson = Array.isArray(b.sponsors) ? JSON.stringify(b.sponsors) : t.sponsors_json;
     const setsJson = Array.isArray(b.auction_sets) ? JSON.stringify(b.auction_sets) : t.auction_sets_json;
+    const setBasePricesJson =
+      b.set_base_prices && typeof b.set_base_prices === 'object'
+        ? JSON.stringify(b.set_base_prices)
+        : t.set_base_prices_json || '{}';
     const incRulesJson = Array.isArray(b.increment_rules) ? JSON.stringify(b.increment_rules) : t.increment_rules_json;
     const validAvailModes = ['NEXT', 'RANDOM', 'DRAW', 'CONFETTI'];
     const nextAvailMode =
       b.avail_mode !== undefined && validAvailModes.includes(String(b.avail_mode).toUpperCase())
         ? String(b.avail_mode).toUpperCase()
         : t.avail_mode || 'NEXT';
+    const nextShotClock =
+      b.shot_clock_seconds !== undefined
+        ? Math.max(0, Math.min(180, Number(b.shot_clock_seconds) || 0))
+        : Number(t.shot_clock_seconds) || 0;
+    const nextPaddleMode = b.paddle_mode !== undefined ? (b.paddle_mode ? 1 : 0) : Number(t.paddle_mode) || 0;
 
     await execute(
       `
       UPDATE tournaments SET
         name = ?, sport = ?, status = ?, date_time = ?, venue = ?, currency_symbol = ?,
         max_teams = ?, max_players = ?, budget_per_team = ?, base_bid = ?, bid_increment = ?,
-        increment_rules_json = ?, auction_sets_json = ?, min_squad_size = ?, max_squad_size = ?,
+        increment_rules_json = ?, auction_sets_json = ?, set_base_prices_json = ?, min_squad_size = ?, max_squad_size = ?,
         logo_url = ?, banner_url = ?, payment_required = ?, registration_fee = ?,
         upi_id = ?, upi_payee_name = ?, upi_phone = ?, upi_qr_url = ?,
         auctioneer_name = ?, auctioneer_image_url = ?, sponsors_json = ?,
-        prize_pool = ?, match_format = ?, helpline = ?, avail_mode = ?
+        prize_pool = ?, match_format = ?, helpline = ?, avail_mode = ?,
+        shot_clock_seconds = ?, paddle_mode = ?
       WHERE id = ?
     `,
       [
@@ -594,6 +643,7 @@ export function createApiRouter({ broadcastTournament }) {
         b.bid_increment !== undefined ? Math.max(50, Number(b.bid_increment)) : t.bid_increment,
         incRulesJson,
         setsJson,
+        setBasePricesJson,
         minSquad,
         maxSquad,
         b.logo_url !== undefined ? String(b.logo_url) : t.logo_url,
@@ -611,10 +661,18 @@ export function createApiRouter({ broadcastTournament }) {
         b.match_format !== undefined ? String(b.match_format) : t.match_format,
         b.helpline !== undefined ? String(b.helpline) : t.helpline,
         nextAvailMode,
+        nextShotClock,
+        nextPaddleMode,
         t.id,
       ]
     );
 
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'UPDATE_TOURNAMENT',
+      details: `Updated tournament info & rules`,
+    });
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
   });
@@ -744,13 +802,14 @@ export function createApiRouter({ broadcastTournament }) {
     const shortName = String(b.short_name || name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3)).toUpperCase();
     const budget = b.budget !== undefined && b.budget !== '' ? Math.max(0, Number(b.budget)) : t.budget_per_team;
 
+    const paddleToken = generateInviteToken();
     await execute(
       `
       INSERT INTO teams (
         tournament_id, name, short_name, color, logo_url,
         owner_name, owner_image_url, co_owner_name, co_owner_image_url,
-        sponsor_name, sponsor_logo_url, icon_name, icon_image_url, icon_role, budget
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        sponsor_name, sponsor_logo_url, icon_name, icon_image_url, icon_role, paddle_token, budget
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       [
         t.id,
@@ -767,10 +826,12 @@ export function createApiRouter({ broadcastTournament }) {
         String(b.icon_name || ''),
         String(b.icon_image_url || ''),
         String(b.icon_role || ''),
+        paddleToken,
         budget,
       ]
     );
 
+    await recordAuditLog({ tournamentId: t.id, user: req._authUser, action: 'ADD_TEAM', details: `Added team ${name}` });
     await emitSnapshot(t.code);
     res.status(201).json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
   });
@@ -784,12 +845,13 @@ export function createApiRouter({ broadcastTournament }) {
     if (!team) return res.status(404).json({ error: 'Team not found.' });
 
     const b = req.body || {};
+    const nextPaddleToken = b.rotate_paddle_token ? generateInviteToken() : team.paddle_token || generateInviteToken();
     await execute(
       `
       UPDATE teams SET
         name = ?, short_name = ?, color = ?, logo_url = ?,
         owner_name = ?, owner_image_url = ?, co_owner_name = ?, co_owner_image_url = ?,
-        sponsor_name = ?, sponsor_logo_url = ?, icon_name = ?, icon_image_url = ?, icon_role = ?, budget = ?
+        sponsor_name = ?, sponsor_logo_url = ?, icon_name = ?, icon_image_url = ?, icon_role = ?, paddle_token = ?, budget = ?
       WHERE id = ?
     `,
       [
@@ -806,11 +868,13 @@ export function createApiRouter({ broadcastTournament }) {
         b.icon_name !== undefined ? String(b.icon_name) : team.icon_name,
         b.icon_image_url !== undefined ? String(b.icon_image_url) : team.icon_image_url,
         b.icon_role !== undefined ? String(b.icon_role) : team.icon_role,
+        nextPaddleToken,
         b.budget !== undefined ? Math.max(0, Number(b.budget)) : team.budget,
         team.id,
       ]
     );
 
+    await recordAuditLog({ tournamentId: t.id, user: req._authUser, action: 'EDIT_TEAM', details: `Updated team ${b.name || team.name}` });
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
   });
@@ -821,16 +885,84 @@ export function createApiRouter({ broadcastTournament }) {
     if (!(await requireOrganizer(t, req, res))) return;
 
     const teamId = Number(req.params.teamId);
+    const team = await queryOne('SELECT name FROM teams WHERE id = ? AND tournament_id = ?', [teamId, t.id]);
     await execute(
-      "UPDATE players SET auction_status = 'YET_TO_CALL', sold_price = 0, sold_team_id = NULL WHERE tournament_id = ? AND sold_team_id = ?",
+      "UPDATE players SET auction_status = 'YET_TO_CALL', sold_price = 0, sold_team_id = NULL, is_retained = 0 WHERE tournament_id = ? AND sold_team_id = ?",
       [t.id, teamId]
     );
     if (t.leading_team_id === teamId) {
       await execute('UPDATE tournaments SET leading_team_id = NULL, current_bid = 0 WHERE id = ?', [t.id]);
     }
     await execute('DELETE FROM teams WHERE id = ? AND tournament_id = ?', [teamId, t.id]);
+    await recordAuditLog({ tournamentId: t.id, user: req._authUser, action: 'DELETE_TEAM', details: `Deleted team ${team?.name || teamId}` });
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  // ---------------- DIGITAL TEAM PADDLE (PRIVATE TOKEN PER TEAM) ----------------
+  router.get('/tournaments/:code/teams/:teamId/paddle', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    const token = String(req.query.token || '').trim();
+    const teamRow = await queryOne('SELECT * FROM teams WHERE id = ? AND tournament_id = ?', [req.params.teamId, t.id]);
+    if (!teamRow || !teamRow.paddle_token || token !== teamRow.paddle_token) {
+      return res.status(403).json({ error: 'Invalid or missing team paddle link token.' });
+    }
+    const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: false });
+    const team = snap.teams.find((tm) => tm.id === teamRow.id);
+    res.json({
+      ...snap,
+      team,
+    });
+  });
+
+  router.post('/tournaments/:code/teams/:teamId/paddle-raise', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    const { paddleToken } = req.body || {};
+    const teamRow = await queryOne('SELECT * FROM teams WHERE id = ? AND tournament_id = ?', [req.params.teamId, t.id]);
+    if (!teamRow || !teamRow.paddle_token || String(paddleToken || '') !== teamRow.paddle_token) {
+      return res.status(403).json({ error: 'Invalid team paddle token.' });
+    }
+    if (!t.paddle_mode) {
+      return res.status(400).json({ error: 'Digital Team Paddle mode is not enabled by the organiser.' });
+    }
+    if (!t.active_player_id) {
+      return res.status(400).json({ error: 'No player is currently on stage.' });
+    }
+    const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: false });
+    const team = snap.teams.find((tm) => tm.id === teamRow.id);
+    const nextBid = computeNextBidAmount(snap.tournament, snap.activePlayer);
+    if (snap.tournament.leading_team_id === teamRow.id) {
+      return res.status(400).json({ error: 'Your team is already the highest bidder.' });
+    }
+    if (team.isSquadFull) {
+      return res.status(400).json({ error: 'Your squad is already full.' });
+    }
+    if (nextBid > team.maxAllowedBid) {
+      return res.status(400).json({ error: `Max allowed bid is ${team.maxAllowedBid}.` });
+    }
+
+    let reqs = [];
+    try {
+      reqs = JSON.parse(t.paddle_requests_json || '[]');
+      if (!Array.isArray(reqs)) reqs = [];
+    } catch {
+      reqs = [];
+    }
+    reqs = reqs.filter((r) => Number(r.playerId) === Number(t.active_player_id) && Number(r.teamId) !== teamRow.id);
+    reqs.unshift({
+      teamId: teamRow.id,
+      teamName: teamRow.name,
+      teamShort: teamRow.short_name,
+      teamColor: teamRow.color,
+      playerId: t.active_player_id,
+      suggestedAmount: nextBid,
+      requestedAt: Date.now(),
+    });
+    await execute('UPDATE tournaments SET paddle_requests_json = ? WHERE id = ?', [JSON.stringify(reqs.slice(0, 12)), t.id]);
+    await emitSnapshot(t.code);
+    res.json({ ok: true, paddle_requests: reqs });
   });
 
   // ---------------- PLAYERS MODULE (PUBLIC REGISTRATION + ORGANISER CRUD/APPROVAL) ----------------
@@ -933,6 +1065,9 @@ export function createApiRouter({ broadcastTournament }) {
     ]);
     const lotNumber = b.lot_number ? Number(b.lot_number) : Number(maxLotRow?.max_lot || 0) + 1;
     const playerCode = String(b.player_code || `${t.sport.slice(0, 2).toUpperCase()}-${String(lotNumber).padStart(3, '0')}`);
+    const auctionSet = String(b.auction_set || '');
+    const defaultPrice = getSetBasePrice(t, auctionSet, t.base_bid);
+    const basePrice = b.base_price ? Math.max(50, Number(b.base_price)) : defaultPrice;
 
     await execute(
       `
@@ -954,14 +1089,139 @@ export function createApiRouter({ broadcastTournament }) {
         String(b.jersey_name || '').toUpperCase(),
         String(b.jersey_number || ''),
         String(b.photo_url || ''),
-        String(b.auction_set || ''),
-        Math.max(50, Number(b.base_price) || t.base_bid),
+        auctionSet,
+        basePrice,
         String(b.stats_text || ''),
       ]
     );
 
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'ADD_PLAYER',
+      details: `Added #${lotNumber} ${name.toUpperCase()}`,
+    });
     await emitSnapshot(t.code);
     res.status(201).json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  // Bulk import approved players (CSV / Excel)
+  router.post('/tournaments/:code/players/bulk', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const list = Array.isArray(req.body?.players) ? req.body.players : [];
+    if (list.length === 0) return res.status(400).json({ error: 'No players provided for import.' });
+    if (list.length > 500) return res.status(400).json({ error: 'Maximum 500 players per bulk import.' });
+
+    const maxLotRow = await queryOne('SELECT COALESCE(MAX(lot_number), 0) AS max_lot FROM players WHERE tournament_id = ?', [
+      t.id,
+    ]);
+    let nextLot = Number(maxLotRow?.max_lot || 0) + 1;
+    let importedCount = 0;
+
+    for (const row of list) {
+      const name = String(row?.name || '').trim();
+      if (!name) continue;
+      const lotNumber = row?.lot_number && Number(row.lot_number) >= 1 ? Math.floor(Number(row.lot_number)) : nextLot++;
+      if (lotNumber >= nextLot) nextLot = lotNumber + 1;
+      const playerCode = `${t.sport.slice(0, 2).toUpperCase()}-${String(lotNumber).padStart(3, '0')}`;
+      const auctionSet = String(row?.auction_set || '').trim();
+      const setFallback = getSetBasePrice(t, auctionSet, t.base_bid);
+      const basePrice = row?.base_price && Number(row.base_price) >= 50 ? Math.floor(Number(row.base_price)) : setFallback;
+      const photoUrl = String(row?.photo_url || '').trim() || makeDefaultAvatarSvg(name);
+      const validSizes = ['Small', 'Medium', 'Large', 'XL', 'XXL', 'XXXL'];
+      const rawSize = String(row?.jersey_size || 'Medium').trim();
+      const jerseySize = validSizes.find((s) => s.toLowerCase() === rawSize.toLowerCase()) || 'Medium';
+
+      await execute(
+        `
+        INSERT INTO players (
+          tournament_id, lot_number, player_code, name, phone, place, category,
+          jersey_size, jersey_name, jersey_number, photo_url, payment_status,
+          approval_status, auction_status, auction_set, base_price, stats_text
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ORGANISER_ADDED', 'APPROVED', 'YET_TO_CALL', ?, ?, ?)
+      `,
+        [
+          t.id,
+          lotNumber,
+          playerCode,
+          name.toUpperCase(),
+          normalizePhone(row?.phone || ''),
+          String(row?.place || '').trim().toUpperCase(),
+          String(row?.category || 'ALLROUNDER').trim().toUpperCase(),
+          jerseySize,
+          String(row?.jersey_name || '').trim().toUpperCase(),
+          String(row?.jersey_number || 'NIL').trim(),
+          photoUrl,
+          auctionSet,
+          basePrice,
+          String(row?.stats_text || '').trim(),
+        ]
+      );
+      importedCount += 1;
+    }
+
+    if (importedCount === 0) {
+      return res.status(400).json({ error: 'No valid player rows found (Name column is required).' });
+    }
+
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'BULK_IMPORT',
+      details: `Bulk imported ${importedCount} player(s)`,
+    });
+    await emitSnapshot(t.code);
+    res.status(201).json({
+      importedCount,
+      ...(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true })),
+    });
+  });
+
+  // Retain / Pre-assign player directly to a team before or during auction
+  router.post('/tournaments/:code/players/:playerId/retain', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true });
+    const player = snap.players.find((p) => p.id === Number(req.params.playerId));
+    if (!player) return res.status(404).json({ error: 'Player not found.' });
+    if (player.auction_status === 'SOLD') {
+      return res.status(400).json({ error: `${player.name} is already assigned/sold to ${player.sold_team_name || 'a team'}.` });
+    }
+
+    const team = snap.teams.find((tm) => tm.id === Number(req.body?.teamId));
+    if (!team) return res.status(400).json({ error: 'Please select a valid team.' });
+    if (team.isSquadFull) return res.status(400).json({ error: `${team.name} squad is already full.` });
+
+    const amount = Math.max(0, Math.floor(Number(req.body?.amount ?? player.base_price ?? 0)));
+    if (amount > team.remainingPurse) {
+      return res.status(400).json({ error: `${team.name} only has ${team.remainingPurse} remaining in purse.` });
+    }
+
+    await execute(
+      "UPDATE players SET approval_status = 'APPROVED', auction_status = 'SOLD', is_retained = 1, sold_price = ?, sold_team_id = ?, sold_at = ? WHERE id = ?",
+      [amount, team.id, new Date().toISOString(), player.id]
+    );
+
+    if (t.active_player_id === player.id) {
+      await execute(
+        'UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL, bid_deadline_at = NULL, paddle_requests_json = ? WHERE id = ?',
+        ['[]', t.id]
+      );
+    }
+
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'RETAIN_PLAYER',
+      details: `Retained #${player.lot_number} ${player.name} -> ${team.name} (${amount})`,
+    });
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
   });
 
   router.patch('/tournaments/:code/players/:playerId', async (req, res) => {
@@ -1013,6 +1273,18 @@ export function createApiRouter({ broadcastTournament }) {
       ]
     );
 
+    const actionType =
+      b.approval_status && nextApproval !== p.approval_status
+        ? nextApproval === 'APPROVED'
+          ? 'APPROVE_PLAYER'
+          : 'REJECT_PLAYER'
+        : 'EDIT_PLAYER';
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: actionType,
+      details: `${actionType === 'APPROVE_PLAYER' ? 'Approved' : actionType === 'REJECT_PLAYER' ? 'Rejected' : 'Updated'} #${lotNumber} ${b.name || p.name}`,
+    });
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
   });
@@ -1023,10 +1295,17 @@ export function createApiRouter({ broadcastTournament }) {
     if (!(await requireOrganizer(t, req, res))) return;
 
     const playerId = Number(req.params.playerId);
+    const p = await queryOne('SELECT name, lot_number FROM players WHERE id = ? AND tournament_id = ?', [playerId, t.id]);
     if (t.active_player_id === playerId) {
-      await execute('UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL WHERE id = ?', [t.id]);
+      await execute('UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL, bid_deadline_at = NULL WHERE id = ?', [t.id]);
     }
     await execute('DELETE FROM players WHERE id = ? AND tournament_id = ?', [playerId, t.id]);
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'DELETE_PLAYER',
+      details: `Deleted #${p?.lot_number || '?'} ${p?.name || playerId}`,
+    });
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
   });
@@ -1093,13 +1372,14 @@ export function createApiRouter({ broadcastTournament }) {
           })
         : null;
 
+    const nextDeadline = computeNextDeadline(t);
     await execute(
       `
       UPDATE tournaments
-      SET active_player_id = ?, current_bid = 0, leading_team_id = NULL, status = 'LIVE', last_event_json = ?
+      SET active_player_id = ?, current_bid = 0, leading_team_id = NULL, status = 'LIVE', last_event_json = ?, bid_deadline_at = ?, paddle_requests_json = '[]'
       WHERE id = ?
     `,
-      [chosen.id, revealEvent, t.id]
+      [chosen.id, revealEvent, nextDeadline, t.id]
     );
 
     await emitSnapshot(t.code);
@@ -1126,11 +1406,11 @@ export function createApiRouter({ broadcastTournament }) {
     });
     if (!check.ok) return res.status(400).json({ error: check.error });
 
-    await execute('UPDATE tournaments SET current_bid = ?, leading_team_id = ?, last_event_json = NULL WHERE id = ?', [
-      proposedAmount,
-      team.id,
-      t.id,
-    ]);
+    const nextDeadline = computeNextDeadline(t);
+    await execute(
+      'UPDATE tournaments SET current_bid = ?, leading_team_id = ?, last_event_json = NULL, bid_deadline_at = ?, paddle_requests_json = ? WHERE id = ?',
+      [proposedAmount, team.id, nextDeadline, '[]', t.id]
+    );
     await execute('INSERT INTO bids (tournament_id, player_id, team_id, amount) VALUES (?, ?, ?, ?)', [
       t.id,
       activePlayer.id,
@@ -1153,21 +1433,32 @@ export function createApiRouter({ broadcastTournament }) {
       [t.id, t.active_player_id]
     );
 
+    const nextDeadline = computeNextDeadline(t);
     if (!lastBid) {
-      await execute('UPDATE tournaments SET current_bid = 0, leading_team_id = NULL WHERE id = ?', [t.id]);
+      await execute('UPDATE tournaments SET current_bid = 0, leading_team_id = NULL, bid_deadline_at = ? WHERE id = ?', [
+        nextDeadline,
+        t.id,
+      ]);
     } else {
       await execute('DELETE FROM bids WHERE id = ?', [lastBid.id]);
       const prevBid = await queryOne(
         'SELECT team_id, amount FROM bids WHERE tournament_id = ? AND player_id = ? ORDER BY id DESC LIMIT 1',
         [t.id, t.active_player_id]
       );
-      await execute('UPDATE tournaments SET current_bid = ?, leading_team_id = ? WHERE id = ?', [
+      await execute('UPDATE tournaments SET current_bid = ?, leading_team_id = ?, bid_deadline_at = ? WHERE id = ?', [
         prevBid ? prevBid.amount : 0,
         prevBid ? prevBid.team_id : null,
+        nextDeadline,
         t.id,
       ]);
     }
 
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'UNDO_BID',
+      details: `Reverted last bid on player #${t.active_player_id}`,
+    });
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
   });
@@ -1179,9 +1470,16 @@ export function createApiRouter({ broadcastTournament }) {
     if (!t.active_player_id) return res.status(400).json({ error: 'No active player.' });
 
     await execute('DELETE FROM bids WHERE tournament_id = ? AND player_id = ?', [t.id, t.active_player_id]);
-    await execute('UPDATE tournaments SET current_bid = 0, leading_team_id = NULL, last_event_json = NULL WHERE id = ?', [
-      t.id,
-    ]);
+    await execute(
+      "UPDATE tournaments SET current_bid = 0, leading_team_id = NULL, last_event_json = NULL, bid_deadline_at = ?, paddle_requests_json = '[]' WHERE id = ?",
+      [computeNextDeadline(t), t.id]
+    );
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'RESET_LOT',
+      details: `Reset all bids on active lot`,
+    });
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
   });
@@ -1199,7 +1497,7 @@ export function createApiRouter({ broadcastTournament }) {
     const team = await queryOne('SELECT * FROM teams WHERE id = ? AND tournament_id = ?', [t.leading_team_id, t.id]);
     if (!player || !team) return res.status(400).json({ error: 'Invalid player or team.' });
 
-    await execute("UPDATE players SET auction_status = 'SOLD', sold_price = ?, sold_team_id = ?, sold_at = ? WHERE id = ?", [
+    await execute("UPDATE players SET auction_status = 'SOLD', is_retained = 0, sold_price = ?, sold_team_id = ?, sold_at = ? WHERE id = ?", [
       t.current_bid,
       team.id,
       new Date().toISOString(),
@@ -1221,10 +1519,68 @@ export function createApiRouter({ broadcastTournament }) {
     };
 
     await execute(
-      'UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL, last_event_json = ? WHERE id = ?',
+      "UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL, bid_deadline_at = NULL, paddle_requests_json = '[]', last_event_json = ? WHERE id = ?",
       [JSON.stringify(lastEvent), t.id]
     );
 
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'SOLD',
+      details: `#${player.lot_number} ${player.name} SOLD to ${team.name} for ${t.current_bid}`,
+    });
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  // Undo Sold / Release a sold or retained player back to auction pool
+  router.post('/tournaments/:code/auction/undo-sold', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const requestedId = req.body?.playerId ? Number(req.body.playerId) : null;
+    const soldPlayer = requestedId
+      ? await queryOne(
+          "SELECT * FROM players WHERE id = ? AND tournament_id = ? AND auction_status = 'SOLD'",
+          [requestedId, t.id]
+        )
+      : await queryOne(
+          "SELECT * FROM players WHERE tournament_id = ? AND auction_status = 'SOLD' ORDER BY sold_at DESC, id DESC LIMIT 1",
+          [t.id]
+        );
+
+    if (!soldPlayer) {
+      return res.status(404).json({ error: 'No sold player found to undo.' });
+    }
+
+    const oldTeam = soldPlayer.sold_team_id
+      ? await queryOne('SELECT name FROM teams WHERE id = ?', [soldPlayer.sold_team_id])
+      : null;
+
+    await execute(
+      "UPDATE players SET auction_status = 'YET_TO_CALL', is_retained = 0, sold_price = 0, sold_team_id = NULL, sold_at = NULL WHERE id = ?",
+      [soldPlayer.id]
+    );
+    await execute('DELETE FROM bids WHERE tournament_id = ? AND player_id = ?', [t.id, soldPlayer.id]);
+
+    const lastEvent = {
+      id: Date.now(),
+      type: 'UNDO_SOLD',
+      playerName: soldPlayer.name,
+      playerCategory: soldPlayer.category,
+      lotNumber: soldPlayer.lot_number,
+      photoUrl: soldPlayer.photo_url,
+      timestamp: new Date().toISOString(),
+    };
+    await execute('UPDATE tournaments SET last_event_json = ? WHERE id = ?', [JSON.stringify(lastEvent), t.id]);
+
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'UNDO_SOLD',
+      details: `Reverted sale of #${soldPlayer.lot_number} ${soldPlayer.name}${oldTeam ? ` from ${oldTeam.name}` : ''}`,
+    });
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
   });
@@ -1236,7 +1592,7 @@ export function createApiRouter({ broadcastTournament }) {
     if (!t.active_player_id) return res.status(400).json({ error: 'No active player on stage.' });
 
     const player = await queryOne('SELECT * FROM players WHERE id = ? AND tournament_id = ?', [t.active_player_id, t.id]);
-    await execute("UPDATE players SET auction_status = 'UNSOLD', sold_price = 0, sold_team_id = NULL WHERE id = ?", [
+    await execute("UPDATE players SET auction_status = 'UNSOLD', is_retained = 0, sold_price = 0, sold_team_id = NULL, sold_at = NULL WHERE id = ?", [
       player.id,
     ]);
     await execute('DELETE FROM bids WHERE tournament_id = ? AND player_id = ?', [t.id, player.id]);
@@ -1252,10 +1608,38 @@ export function createApiRouter({ broadcastTournament }) {
     };
 
     await execute(
-      'UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL, last_event_json = ? WHERE id = ?',
+      "UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL, bid_deadline_at = NULL, paddle_requests_json = '[]', last_event_json = ? WHERE id = ?",
       [JSON.stringify(lastEvent), t.id]
     );
 
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'UNSOLD',
+      details: `#${player.lot_number} ${player.name} marked UNSOLD`,
+    });
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.post('/tournaments/:code/auction/extend-clock', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+    if (!t.active_player_id) return res.status(400).json({ error: 'No active player on stage.' });
+
+    const addSec = Math.max(5, Math.min(60, Number(req.body?.seconds) || 10));
+    const baseTime = Math.max(Date.now(), Number(t.bid_deadline_at) || Date.now());
+    await execute('UPDATE tournaments SET bid_deadline_at = ? WHERE id = ?', [baseTime + addSec * 1000, t.id]);
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.post('/tournaments/:code/auction/clear-paddles', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+    await execute("UPDATE tournaments SET paddle_requests_json = '[]' WHERE id = ?", [t.id]);
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
   });
@@ -1269,6 +1653,12 @@ export function createApiRouter({ broadcastTournament }) {
       "UPDATE players SET auction_status = 'YET_TO_CALL' WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'UNSOLD'",
       [t.id]
     );
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'REQUEUE_UNSOLD',
+      details: 'Moved all UNSOLD players back into auction queue',
+    });
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
   });

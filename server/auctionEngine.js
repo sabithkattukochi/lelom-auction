@@ -16,6 +16,12 @@ export function computeTeamFinancials(tournament, team, soldPlayersForTeam) {
   const reservedForRemainingSlots = isSquadFull ? 0 : remainingSlotsAfterThis * baseBid;
   const maxAllowedBid = isSquadFull ? 0 : Math.max(0, remainingPurse - reservedForRemainingSlots);
 
+  const roleBreakdown = {};
+  for (const p of soldPlayersForTeam) {
+    const cat = String(p.category || 'OTHER').trim().toUpperCase() || 'OTHER';
+    roleBreakdown[cat] = (roleBreakdown[cat] || 0) + 1;
+  }
+
   return {
     teamId: team.id,
     spent,
@@ -27,7 +33,40 @@ export function computeTeamFinancials(tournament, team, soldPlayersForTeam) {
     isSquadFull,
     reservedForRemainingSlots,
     maxAllowedBid,
+    roleBreakdown,
   };
+}
+
+/**
+ * Identify duplicate phone numbers and duplicate non-NIL jersey numbers
+ * among non-rejected tournament players.
+ */
+export function findPlayerConflicts(players) {
+  const phoneCounts = new Map();
+  const jerseyCounts = new Map();
+
+  for (const p of players || []) {
+    if (p.approval_status === 'REJECTED') continue;
+    const cleanPhone = String(p.phone || '').replace(/[\s\-()]/g, '');
+    if (cleanPhone) {
+      phoneCounts.set(cleanPhone, (phoneCounts.get(cleanPhone) || 0) + 1);
+    }
+    const cleanJersey = String(p.jersey_number || '').trim().toUpperCase();
+    if (cleanJersey && cleanJersey !== 'NIL' && cleanJersey !== 'N/A' && cleanJersey !== '-') {
+      jerseyCounts.set(cleanJersey, (jerseyCounts.get(cleanJersey) || 0) + 1);
+    }
+  }
+
+  const duplicatePhones = new Set();
+  for (const [k, count] of phoneCounts) {
+    if (count > 1) duplicatePhones.add(k);
+  }
+  const duplicateJerseys = new Set();
+  for (const [k, count] of jerseyCounts) {
+    if (count > 1) duplicateJerseys.add(k);
+  }
+
+  return { duplicatePhones, duplicateJerseys };
 }
 
 export function getBidIncrementForAmount(tournament, currentBid) {

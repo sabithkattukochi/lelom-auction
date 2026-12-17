@@ -26,6 +26,8 @@ import {
   Download,
   FileSpreadsheet,
   ImageDown,
+  Flame,
+  Trophy,
 } from 'lucide-react';
 import { useTournamentLive } from '../lib/api.js';
 import { formatMoney, formatNumber } from '../lib/format.js';
@@ -33,12 +35,15 @@ import {
   downloadAllTeamsCsv,
   downloadAllTeamsExcel,
   downloadAllTeamsImage,
+  downloadPlayerCardImage,
   downloadTeamCsv,
   downloadTeamExcel,
   downloadTeamImage,
+  downloadTournamentSummaryPoster,
 } from '../lib/exportSquad.js';
 import { PlayerCard } from '../components/PlayerCard.jsx';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
+import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
 
 export function TournamentViewPage() {
   const { code } = useParams();
@@ -49,8 +54,10 @@ export function TournamentViewPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('lot'); // lot | amount_desc | amount_asc | alpha | team
   const [teamFilter, setTeamFilter] = useState('ALL');
+  const [setFilter, setSetFilter] = useState('ALL');
   const [viewMode, setViewMode] = useState('card');
   const [selectedTeamId, setSelectedTeamId] = useState(null);
+  const [selectedPlayer, setSelectedPlayer] = useState(null);
 
   const tournament = snapshot?.tournament;
   const teams = snapshot?.teams || [];
@@ -68,6 +75,7 @@ export function TournamentViewPage() {
       if (p.approval_status !== 'APPROVED') return false;
       if (auctionFilter !== 'ALL' && p.auction_status !== auctionFilter) return false;
       if (teamFilter !== 'ALL' && String(p.sold_team_id || '') !== teamFilter) return false;
+      if (setFilter !== 'ALL' && (p.auction_set || '') !== setFilter) return false;
       if (q) {
         return (
           p.name.toLowerCase().includes(q) ||
@@ -95,7 +103,7 @@ export function TournamentViewPage() {
       list = [...list].sort((a, b) => a.lot_number - b.lot_number || a.id - b.id);
     }
     return list;
-  }, [players, auctionFilter, teamFilter, searchQuery, sortBy]);
+  }, [players, auctionFilter, teamFilter, setFilter, searchQuery, sortBy]);
 
   const selectedTeam = teams.find((t) => t.id === selectedTeamId) || null;
 
@@ -226,6 +234,11 @@ export function TournamentViewPage() {
                 </div>
 
                 {/* Live Bid Box */}
+                <ShotClockBadge
+                  deadlineAt={tournament.bid_deadline_at}
+                  totalSeconds={tournament.shot_clock_seconds}
+                  compact
+                />
                 <div className="rounded-3xl border border-amber-500/30 bg-gradient-to-br from-[#161b28] to-[#111520] p-4 shadow-xl">
                   <div className="flex items-center justify-between gap-3">
                     <div>
@@ -297,7 +310,16 @@ export function TournamentViewPage() {
 
                 {activeBids.length > 0 && (
                   <div className="rounded-2xl border border-slate-800 bg-[#131722] p-4">
-                    <div className="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2">Recent Bids</div>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                        Recent Bids ({activeBids.length})
+                      </div>
+                      {activeBids.length >= 4 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 border border-rose-500/40 px-2.5 py-0.5 text-[10px] font-black uppercase text-rose-300">
+                          <Flame className="h-3 w-3" /> Bidding War!
+                        </span>
+                      )}
+                    </div>
                     <div className="space-y-1.5">
                       {activeBids.slice(0, 5).map((b, i) => (
                         <div key={b.id} className="flex items-center justify-between text-xs py-1 border-b border-slate-800/60 last:border-0">
@@ -348,28 +370,75 @@ export function TournamentViewPage() {
               </div>
             )}
 
-            {highlights.mostExpensivePlayer && (
-              <div className="rounded-3xl border border-amber-400/35 bg-gradient-to-r from-amber-500/15 via-[#131722] to-[#131722] p-4 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <img
-                    src={highlights.mostExpensivePlayer.photo_url}
-                    alt={highlights.mostExpensivePlayer.name}
-                    className="h-14 w-12 rounded-xl object-cover border border-amber-400/50 shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <div className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-amber-400">
-                      <Crown className="h-3.5 w-3.5" /> Most Expensive Player So Far
+            {(highlights.mostExpensivePlayer || highlights.biggestBiddingWar || teams.length > 0) && (
+              <div className="rounded-3xl border border-amber-400/35 bg-gradient-to-br from-amber-500/10 via-[#131722] to-[#131722] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-300">
+                    <Trophy className="h-4 w-4 text-amber-400" /> Auction Highlights &amp; Awards
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => downloadTournamentSummaryPoster(tournament, teams, highlights, counts)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-amber-400/40 bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-amber-300 hover:bg-slate-800 cursor-pointer"
+                  >
+                    <ImageDown className="h-3.5 w-3.5" /> Summary Poster
+                  </button>
+                </div>
+
+                {highlights.mostExpensivePlayer && (
+                  <div className="rounded-2xl border border-slate-800 bg-[#0d1018] p-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <img
+                        src={highlights.mostExpensivePlayer.photo_url}
+                        alt={highlights.mostExpensivePlayer.name}
+                        className="h-14 w-12 rounded-xl object-cover border border-amber-400/50 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-amber-400">
+                          <Crown className="h-3.5 w-3.5" /> Most Expensive Player So Far
+                        </div>
+                        <div className="font-display text-lg font-black text-white truncate">
+                          #{highlights.mostExpensivePlayer.lot_number} {highlights.mostExpensivePlayer.name}
+                        </div>
+                        <div className="text-xs text-slate-300 truncate">
+                          {highlights.mostExpensivePlayer.category} • {highlights.mostExpensivePlayer.sold_team_name}
+                        </div>
+                      </div>
                     </div>
-                    <div className="font-display text-lg font-black text-white truncate">
-                      #{highlights.mostExpensivePlayer.lot_number} {highlights.mostExpensivePlayer.name}
-                    </div>
-                    <div className="text-xs text-slate-300 truncate">
-                      {highlights.mostExpensivePlayer.category} • {highlights.mostExpensivePlayer.sold_team_name}
+                    <div className="text-right shrink-0 font-display text-xl font-black text-emerald-400">
+                      {formatMoney(highlights.mostExpensivePlayer.sold_price, tournament.currency_symbol)}
                     </div>
                   </div>
-                </div>
-                <div className="text-right shrink-0 font-display text-xl font-black text-emerald-400">
-                  {formatMoney(highlights.mostExpensivePlayer.sold_price, tournament.currency_symbol)}
+                )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                  {highlights.biggestBiddingWar && (
+                    <div className="rounded-2xl border border-slate-800 bg-[#0d1018] p-3">
+                      <div className="text-[10px] font-black uppercase text-rose-400 flex items-center gap-1">
+                        <Flame className="h-3 w-3" /> Bidding War
+                      </div>
+                      <div className="font-bold text-white truncate mt-0.5">{highlights.biggestBiddingWar.name}</div>
+                      <div className="text-[11px] text-slate-400">{highlights.biggestBiddingWar.bidsCount} bids</div>
+                    </div>
+                  )}
+                  {highlights.topSpendingTeam && (
+                    <div className="rounded-2xl border border-slate-800 bg-[#0d1018] p-3">
+                      <div className="text-[10px] font-black uppercase text-sky-400">Top Spender</div>
+                      <div className="font-bold text-white truncate mt-0.5">{highlights.topSpendingTeam.name}</div>
+                      <div className="text-[11px] text-slate-400">
+                        {formatMoney(highlights.topSpendingTeam.spent, tournament.currency_symbol)}
+                      </div>
+                    </div>
+                  )}
+                  {highlights.biggestPurseLeftTeam && (
+                    <div className="rounded-2xl border border-slate-800 bg-[#0d1018] p-3">
+                      <div className="text-[10px] font-black uppercase text-emerald-400">Biggest Purse Left</div>
+                      <div className="font-bold text-white truncate mt-0.5">{highlights.biggestPurseLeftTeam.name}</div>
+                      <div className="text-[11px] text-slate-400">
+                        {formatMoney(highlights.biggestPurseLeftTeam.remainingPurse, tournament.currency_symbol)}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -460,6 +529,19 @@ export function TournamentViewPage() {
                 </select>
               )}
 
+              {Array.isArray(tournament.auction_sets) && tournament.auction_sets.length > 0 && (
+                <select
+                  value={setFilter}
+                  onChange={(e) => setSetFilter(e.target.value)}
+                  className="rounded-xl border border-slate-800 bg-[#131722] px-2.5 py-2 text-xs font-bold text-amber-300 focus:outline-none cursor-pointer"
+                >
+                  <option value="ALL">All Sets</option>
+                  {tournament.auction_sets.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              )}
+
               <div className="flex items-center rounded-xl border border-slate-800 bg-[#131722] p-0.5">
                 {[
                   { key: 'card', icon: IdCard },
@@ -507,13 +589,13 @@ export function TournamentViewPage() {
             ) : viewMode === 'grid' ? (
               <div className="grid grid-cols-2 gap-3">
                 {filteredPlayers.map((p) => (
-                  <PlayerCard key={p.id} player={p} currencySymbol={tournament.currency_symbol} variant="grid" />
+                  <PlayerCard key={p.id} player={p} currencySymbol={tournament.currency_symbol} variant="grid" onClick={() => setSelectedPlayer(p)} />
                 ))}
               </div>
             ) : (
               <div className="space-y-4">
                 {filteredPlayers.map((p) => (
-                  <PlayerCard key={p.id} player={p} currencySymbol={tournament.currency_symbol} variant={viewMode} />
+                  <PlayerCard key={p.id} player={p} currencySymbol={tournament.currency_symbol} variant={viewMode} onClick={() => setSelectedPlayer(p)} />
                 ))}
               </div>
             )}
@@ -594,12 +676,21 @@ export function TournamentViewPage() {
                       )}
                       <div className="mt-1 flex items-center gap-4 text-xs">
                         <span className="inline-flex items-center gap-1.5 text-slate-300 font-semibold">
-                          <Users className="h-3.5 w-3.5 text-amber-400" /> {team.playersCount} Players
+                          <Users className="h-3.5 w-3.5 text-amber-400" /> {team.playersCount}/{team.maxSquad} Players
                         </span>
                         <span className="inline-flex items-center gap-1.5 text-emerald-400 font-bold">
                           <Wallet className="h-3.5 w-3.5" /> {formatMoney(team.remainingPurse, tournament.currency_symbol)}
                         </span>
                       </div>
+                      {team.roleBreakdown && Object.keys(team.roleBreakdown).length > 0 && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {Object.entries(team.roleBreakdown).map(([role, cnt]) => (
+                            <span key={role} className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-300">
+                              {role}: <strong className="text-amber-300">{cnt}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
@@ -815,6 +906,21 @@ export function TournamentViewPage() {
               </div>
             </div>
 
+            {selectedTeam.roleBreakdown && Object.keys(selectedTeam.roleBreakdown).length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {Object.entries(selectedTeam.roleBreakdown).map(([role, cnt]) => (
+                  <span key={role} className="rounded-full bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-200">
+                    {role}: <strong className="text-amber-400">{cnt}</strong>
+                  </span>
+                ))}
+                {selectedTeam.playersNeeded > 0 && (
+                  <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-300">
+                    Needs {selectedTeam.playersNeeded} more
+                  </span>
+                )}
+              </div>
+            )}
+
             {/* Download Squad Buttons: Excel, CSV, Image */}
             <div className="grid grid-cols-3 gap-2">
               <button
@@ -884,6 +990,11 @@ export function TournamentViewPage() {
                           <div className="font-black text-emerald-400 text-sm">
                             {formatMoney(p.sold_price, tournament.currency_symbol)}
                           </div>
+                          {p.is_retained && (
+                            <span className="inline-block rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-black text-amber-300">
+                              RETAINED
+                            </span>
+                          )}
                           <div className="text-[10px] text-slate-500">
                             Base {formatMoney(p.base_price || tournament.base_bid, tournament.currency_symbol)}
                           </div>
@@ -898,6 +1009,31 @@ export function TournamentViewPage() {
                   </div>
                 ))
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Player Card Detail & Download Modal */}
+      {selectedPlayer && (
+        <div onClick={() => setSelectedPlayer(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 cursor-pointer">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm space-y-3 cursor-default">
+            <PlayerCard player={selectedPlayer} currencySymbol={tournament.currency_symbol} variant="card" />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => downloadPlayerCardImage(tournament, selectedPlayer)}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-amber-400 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 cursor-pointer"
+              >
+                <ImageDown className="h-4 w-4" /> Download Card PNG
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedPlayer(null)}
+                className="rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3 text-xs font-bold text-slate-300 cursor-pointer"
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>

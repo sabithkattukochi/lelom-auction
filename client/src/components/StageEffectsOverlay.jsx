@@ -27,6 +27,7 @@ export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
   }, [event]);
 
   if (!event || visibleEventId !== event.id) return null;
+  if (!['REVEAL', 'SOLD', 'UNSOLD'].includes(event.type)) return null;
 
   if (event.type === 'REVEAL') {
     const isConfetti = event.revealMode === 'CONFETTI';

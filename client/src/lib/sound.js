@@ -111,3 +111,38 @@ export function playDrawTick() {
     osc.stop(start + 0.15);
   });
 }
+
+export function playCountdownTick(urgent = false) {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = urgent ? 'square' : 'sine';
+  osc.frequency.setValueAtTime(urgent ? 1174.66 : 783.99, now);
+  gain.gain.setValueAtTime(urgent ? 0.08 : 0.05, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.1);
+}
+
+export function playPaddlePing() {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  [880, 1174.66].forEach((freq, idx) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    const start = now + idx * 0.055;
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.09, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.12);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + 0.13);
+  });
+}

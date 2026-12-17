@@ -13,9 +13,11 @@ import {
   Upload,
   User,
   MessageCircle,
+  Download,
 } from 'lucide-react';
 import { apiRequest, useTournamentLive } from '../lib/api.js';
 import { formatMoney, getCategoriesForSport, JERSEY_SIZES } from '../lib/format.js';
+import { downloadPlayerCardImage } from '../lib/exportSquad.js';
 import { generateUpiQrSvg } from '../lib/image.js';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
 
@@ -161,6 +163,22 @@ export function PlayerRegistrationPage() {
             Once approved by the organising panel, your profile enters the live auction pool.
           </p>
           <div className="mt-6 flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={() =>
+                downloadPlayerCardImage(tournament, {
+                  ...form,
+                  id: submitted.id,
+                  name: submitted.name,
+                  category: activeCategory,
+                  approval_status: 'PENDING',
+                  base_price: tournament.base_bid,
+                })
+              }
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/15 py-3 text-xs font-black uppercase text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+            >
+              <Download className="h-4 w-4" /> Download Player Auction Card
+            </button>
             <Link to={`/t/${tournament.code}`} className="rounded-xl bg-amber-400 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300">
               View Tournament
             </Link>
