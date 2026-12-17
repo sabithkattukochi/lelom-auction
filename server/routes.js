@@ -285,6 +285,10 @@ export function createApiRouter({ broadcastTournament }) {
     const sponsorsJson = JSON.stringify(Array.isArray(b.sponsors) ? b.sponsors : []);
     const setsJson = JSON.stringify(Array.isArray(b.auction_sets) ? b.auction_sets : []);
     const incRulesJson = JSON.stringify(Array.isArray(b.increment_rules) ? b.increment_rules : []);
+    const validAvailModes = ['NEXT', 'RANDOM', 'DRAW', 'CONFETTI'];
+    const availMode = validAvailModes.includes(String(b.avail_mode || '').toUpperCase())
+      ? String(b.avail_mode).toUpperCase()
+      : 'NEXT';
 
     const created = await insertRow(
       `
@@ -294,9 +298,9 @@ export function createApiRouter({ broadcastTournament }) {
         increment_rules_json, auction_sets_json, min_squad_size, max_squad_size,
         logo_url, banner_url, payment_required, registration_fee,
         upi_id, upi_payee_name, upi_phone, upi_qr_url,
-        auctioneer_name, auctioneer_image_url, sponsors_json, prize_pool, match_format, helpline,
+        auctioneer_name, auctioneer_image_url, sponsors_json, prize_pool, match_format, helpline, avail_mode,
         owner_user_id, panel_invite_token
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       [
         code,
@@ -329,6 +333,7 @@ export function createApiRouter({ broadcastTournament }) {
         String(b.prize_pool || ''),
         String(b.match_format || ''),
         String(b.helpline || ''),
+        availMode,
         user.id,
         inviteToken,
       ]
@@ -372,6 +377,11 @@ export function createApiRouter({ broadcastTournament }) {
     const sponsorsJson = Array.isArray(b.sponsors) ? JSON.stringify(b.sponsors) : t.sponsors_json;
     const setsJson = Array.isArray(b.auction_sets) ? JSON.stringify(b.auction_sets) : t.auction_sets_json;
     const incRulesJson = Array.isArray(b.increment_rules) ? JSON.stringify(b.increment_rules) : t.increment_rules_json;
+    const validAvailModes = ['NEXT', 'RANDOM', 'DRAW', 'CONFETTI'];
+    const nextAvailMode =
+      b.avail_mode !== undefined && validAvailModes.includes(String(b.avail_mode).toUpperCase())
+        ? String(b.avail_mode).toUpperCase()
+        : t.avail_mode || 'NEXT';
 
     await execute(
       `
@@ -382,7 +392,7 @@ export function createApiRouter({ broadcastTournament }) {
         logo_url = ?, banner_url = ?, payment_required = ?, registration_fee = ?,
         upi_id = ?, upi_payee_name = ?, upi_phone = ?, upi_qr_url = ?,
         auctioneer_name = ?, auctioneer_image_url = ?, sponsors_json = ?,
-        prize_pool = ?, match_format = ?, helpline = ?
+        prize_pool = ?, match_format = ?, helpline = ?, avail_mode = ?
       WHERE id = ?
     `,
       [
@@ -415,6 +425,7 @@ export function createApiRouter({ broadcastTournament }) {
         b.prize_pool !== undefined ? String(b.prize_pool) : t.prize_pool,
         b.match_format !== undefined ? String(b.match_format) : t.match_format,
         b.helpline !== undefined ? String(b.helpline) : t.helpline,
+        nextAvailMode,
         t.id,
       ]
     );
@@ -838,8 +849,8 @@ export function createApiRouter({ broadcastTournament }) {
     if (!t) return;
     if (!(await requireOrganizer(t, req, res))) return;
 
-    const { playerId, mode = 'MANUAL', auctionSet = '' } = req.body || {};
-    const upperMode = String(mode).toUpperCase();
+    const { playerId, mode, auctionSet = '' } = req.body || {};
+    const upperMode = String(mode || t.avail_mode || 'NEXT').toUpperCase();
     let chosen = null;
 
     if (playerId) {
@@ -1013,6 +1024,7 @@ export function createApiRouter({ broadcastTournament }) {
       playerName: player.name,
       playerCategory: player.category,
       lotNumber: player.lot_number,
+      photoUrl: player.photo_url,
       teamName: team.name,
       teamShort: team.short_name,
       teamColor: team.color,
@@ -1047,6 +1059,7 @@ export function createApiRouter({ broadcastTournament }) {
       playerName: player.name,
       playerCategory: player.category,
       lotNumber: player.lot_number,
+      photoUrl: player.photo_url,
       timestamp: new Date().toISOString(),
     };
 

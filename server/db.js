@@ -91,6 +91,7 @@ const PG_SCHEMA_SQL = `
     match_format TEXT DEFAULT '',
     helpline TEXT DEFAULT '',
     organiser_whatsapp TEXT DEFAULT '',
+    avail_mode TEXT NOT NULL DEFAULT 'NEXT',
     owner_user_id INTEGER NOT NULL,
     panel_invite_token TEXT NOT NULL,
     active_player_id INTEGER DEFAULT NULL,
@@ -170,6 +171,7 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE teams ADD COLUMN IF NOT EXISTS icon_image_url TEXT DEFAULT '';
   ALTER TABLE teams ADD COLUMN IF NOT EXISTS icon_role TEXT DEFAULT '';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS organiser_whatsapp TEXT DEFAULT '';
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS avail_mode TEXT DEFAULT 'NEXT';
 `;
 
 const SQLITE_SCHEMA_SQL = `
@@ -224,6 +226,7 @@ const SQLITE_SCHEMA_SQL = `
     match_format TEXT DEFAULT '',
     helpline TEXT DEFAULT '',
     organiser_whatsapp TEXT DEFAULT '',
+    avail_mode TEXT NOT NULL DEFAULT 'NEXT',
     owner_user_id INTEGER NOT NULL,
     panel_invite_token TEXT NOT NULL,
     active_player_id INTEGER DEFAULT NULL,
@@ -320,6 +323,7 @@ function openSqliteAt(dbPath) {
   ensureColumn('teams', 'icon_image_url', "TEXT DEFAULT ''");
   ensureColumn('teams', 'icon_role', "TEXT DEFAULT ''");
   ensureColumn('tournaments', 'organiser_whatsapp', "TEXT DEFAULT ''");
+  ensureColumn('tournaments', 'avail_mode', "TEXT DEFAULT 'NEXT'");
   sqliteDb = db;
   return db;
 }

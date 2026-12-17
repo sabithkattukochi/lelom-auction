@@ -63,6 +63,7 @@ export function HomePortal() {
     prize_pool: '',
     match_format: '',
     helpline: '',
+    avail_mode: 'NEXT',
     coOrganizers: [],
   });
   const [coOrgDraft, setCoOrgDraft] = useState({ name: '', phone: '', email: '' });
@@ -628,6 +629,20 @@ export function HomePortal() {
                     className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Next Player Mode (Auction Reveal)</label>
+                <select
+                  value={form.avail_mode}
+                  onChange={(e) => setForm({ ...form, avail_mode: e.target.value })}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+                >
+                  <option value="NEXT">Sequential (Next Lot #)</option>
+                  <option value="RANDOM">Random Pick</option>
+                  <option value="DRAW">Lucky Draw Reveal</option>
+                  <option value="CONFETTI">Confetti Reveal</option>
+                </select>
               </div>
 
               {/* Player Fee: Compulsory or Optional */}

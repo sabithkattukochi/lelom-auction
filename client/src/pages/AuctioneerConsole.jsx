@@ -169,6 +169,7 @@ export function AuctioneerConsole() {
         prize_pool: tournament.prize_pool || '',
         match_format: tournament.match_format || '',
         helpline: tournament.helpline || '',
+        avail_mode: tournament.avail_mode || 'NEXT',
       });
     }
   }, [tournament, infoForm]);
@@ -225,10 +226,11 @@ export function AuctioneerConsole() {
     });
   }
 
-  async function handleSelectPlayer(payload) {
+  async function handleSelectPlayer(payload = {}) {
     try {
+      const effectiveMode = String(payload.mode || tournament?.avail_mode || 'NEXT').toUpperCase();
       await apiCall('/auction/select-player', 'POST', { ...payload, auctionSet: selectedSet });
-      if (soundOn && (payload.mode === 'DRAW' || payload.mode === 'CONFETTI')) {
+      if (soundOn && (effectiveMode === 'DRAW' || effectiveMode === 'CONFETTI')) {
         playDrawTick();
       }
     } catch {
@@ -502,39 +504,43 @@ export function AuctioneerConsole() {
               </div>
             )}
             <div className="grid gap-5 lg:grid-cols-12">
-            {/* Queue & 4 Avail Modes */}
+            {/* Queue & Next Player Controls */}
             <section className="lg:col-span-3 flex flex-col rounded-3xl border border-slate-800 bg-[#131722] p-4 max-h-[82vh]">
-              <div className="mb-3">
-                <h2 className="text-xs font-extrabold uppercase tracking-wider text-white mb-2">Avail Player to Stage</h2>
-                <div className="grid grid-cols-2 gap-1.5">
+              <div className="mb-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-white">Next Player</h2>
                   <button
-                    disabled={busy}
-                    onClick={() => handleSelectPlayer({ mode: 'CONFETTI' })}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-amber-400 to-rose-500 py-2 text-[11px] font-black text-slate-950 hover:opacity-90 cursor-pointer"
+                    type="button"
+                    onClick={() => setTab('INFO')}
+                    className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300 hover:bg-amber-400/20 cursor-pointer"
                   >
-                    <Sparkles className="h-3.5 w-3.5" /> Confetti
+                    {tournament.avail_mode === 'CONFETTI'
+                      ? 'Confetti'
+                      : tournament.avail_mode === 'DRAW'
+                      ? 'Lucky Draw'
+                      : tournament.avail_mode === 'RANDOM'
+                      ? 'Random'
+                      : 'Sequential'}
                   </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => handleSelectPlayer({ mode: 'DRAW' })}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-sky-500 py-2 text-[11px] font-black text-slate-950 hover:bg-sky-400 cursor-pointer"
-                  >
-                    <Dices className="h-3.5 w-3.5" /> Draw
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => handleSelectPlayer({ mode: 'RANDOM' })}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-800 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-slate-700 cursor-pointer"
-                  >
-                    <Shuffle className="h-3 w-3" /> Random
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => handleSelectPlayer({ mode: 'NEXT' })}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-800 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-slate-700 cursor-pointer"
-                  >
-                    <SkipForward className="h-3 w-3" /> Next Lot
-                  </button>
+                </div>
+                <button
+                  disabled={busy}
+                  onClick={() => handleSelectPlayer({})}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 py-3 text-xs font-black uppercase tracking-wider text-slate-950 hover:opacity-95 disabled:opacity-50 cursor-pointer shadow-lg"
+                >
+                  {tournament.avail_mode === 'CONFETTI' ? (
+                    <Sparkles className="h-4 w-4" />
+                  ) : tournament.avail_mode === 'DRAW' ? (
+                    <Dices className="h-4 w-4" />
+                  ) : tournament.avail_mode === 'RANDOM' ? (
+                    <Shuffle className="h-4 w-4" />
+                  ) : (
+                    <SkipForward className="h-4 w-4" />
+                  )}
+                  Next Player
+                </button>
+                <div className="text-[10px] text-slate-400 text-center">
+                  Tap any player below to pick manually • Mode editable in Tournament Info
                 </div>
               </div>
 
@@ -1392,6 +1398,40 @@ export function AuctioneerConsole() {
                 <div>
                   <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Max Squad / Team</label>
                   <input type="number" value={infoForm.max_squad_size} onChange={(e) => setInfoForm({ ...infoForm, max_squad_size: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                </div>
+              </div>
+
+              {/* Next Player Avail / Reveal Mode */}
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
+                <div className="text-xs font-extrabold uppercase text-white">
+                  Next Player Mode (Auction Stage Reveal)
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { key: 'NEXT', label: 'Sequential', sub: 'By serial lot #', icon: SkipForward },
+                    { key: 'RANDOM', label: 'Random', sub: 'Instant random pick', icon: Shuffle },
+                    { key: 'DRAW', label: 'Lucky Draw', sub: 'Draw popup reveal', icon: Dices },
+                    { key: 'CONFETTI', label: 'Confetti', sub: 'Confetti + reveal', icon: Sparkles },
+                  ].map(({ key, label, sub, icon: Icon }) => {
+                    const active = (infoForm.avail_mode || 'NEXT') === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setInfoForm({ ...infoForm, avail_mode: key })}
+                        className={`rounded-xl border p-2.5 text-left transition cursor-pointer ${
+                          active
+                            ? 'border-amber-400 bg-amber-400/15 text-amber-300'
+                            : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 text-xs font-black uppercase">
+                          <Icon className="h-3.5 w-3.5" /> {label}
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">{sub}</div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

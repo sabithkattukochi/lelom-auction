@@ -21,7 +21,7 @@ export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
       });
     }
 
-    const duration = event.type === 'REVEAL' ? 2200 : 3200;
+    const duration = event.type === 'REVEAL' ? 2200 : 3400;
     const timer = setTimeout(() => setVisibleEventId(null), duration);
     return () => clearTimeout(timer);
   }, [event]);
@@ -36,8 +36,8 @@ export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 cursor-pointer"
       >
         <div className="animate-draw-reveal max-w-sm w-full rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-[#1a2234] to-[#0b0d12] p-7 text-center shadow-2xl">
-          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-amber-400 text-slate-950">
-            {isConfetti ? <Sparkles className="w-8 h-8" /> : <Dices className="w-8 h-8" />}
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-amber-400 text-slate-950">
+            {isConfetti ? <Sparkles className="w-7 h-7" /> : <Dices className="w-7 h-7" />}
           </div>
           <div className="text-xs font-black uppercase tracking-[0.25em] text-amber-400">
             {isConfetti ? 'CONFETTI REVEAL' : 'LUCKY DRAW'}
@@ -46,7 +46,7 @@ export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
             <img
               src={event.photoUrl}
               alt={event.playerName}
-              className="mx-auto mt-4 h-40 w-36 rounded-2xl object-cover border-2 border-amber-400/60 shadow-lg"
+              className="mx-auto mt-4 h-44 w-36 rounded-2xl object-cover object-top border-2 border-amber-400/60 shadow-lg"
             />
           )}
           <div className="mt-4 font-display text-3xl font-black uppercase text-white">
@@ -64,30 +64,43 @@ export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
   return (
     <div
       onClick={() => setVisibleEventId(null)}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 cursor-pointer"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 cursor-pointer"
     >
       <div
-        className={`animate-hammer max-w-md w-full rounded-3xl border-4 p-8 text-center shadow-2xl ${
+        className={`animate-hammer max-w-md w-full rounded-3xl border-4 p-6 sm:p-7 text-center shadow-2xl ${
           isSold
             ? 'border-emerald-400 bg-gradient-to-b from-emerald-950 to-[#0b0d12]'
             : 'border-rose-500 bg-gradient-to-b from-rose-950 to-[#0b0d12]'
         }`}
       >
-        <div
-          className={`mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full ${
-            isSold ? 'bg-emerald-500 text-slate-950' : 'bg-rose-600 text-white'
-          }`}
-        >
-          {isSold ? <Gavel className="w-10 h-10" /> : <XCircle className="w-10 h-10" />}
+        <div className="flex items-center justify-center gap-2.5 mb-3">
+          <div
+            className={`flex h-11 w-11 items-center justify-center rounded-full ${
+              isSold ? 'bg-emerald-500 text-slate-950' : 'bg-rose-600 text-white'
+            }`}
+          >
+            {isSold ? <Gavel className="w-6 h-6" /> : <XCircle className="w-6 h-6" />}
+          </div>
+          <div
+            className={`font-display text-4xl sm:text-5xl font-black uppercase tracking-widest ${
+              isSold ? 'text-emerald-400' : 'text-rose-400'
+            }`}
+          >
+            {isSold ? 'SOLD!' : 'UNSOLD'}
+          </div>
         </div>
-        <div
-          className={`font-display text-5xl font-black uppercase tracking-widest ${
-            isSold ? 'text-emerald-400' : 'text-rose-400'
-          }`}
-        >
-          {isSold ? 'SOLD!' : 'UNSOLD'}
-        </div>
-        <div className="mt-3 text-2xl font-black uppercase text-white">
+
+        {event.photoUrl && (
+          <img
+            src={event.photoUrl}
+            alt={event.playerName}
+            className={`mx-auto my-3 h-44 w-36 rounded-2xl object-cover object-top border-2 shadow-2xl ${
+              isSold ? 'border-emerald-400/75' : 'border-rose-400/60'
+            }`}
+          />
+        )}
+
+        <div className="mt-2 text-2xl font-black uppercase text-white">
           #{event.lotNumber} {event.playerName}
         </div>
         <div className="text-xs font-bold uppercase tracking-wider text-amber-400 mt-1">
@@ -95,8 +108,8 @@ export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
         </div>
 
         {isSold && (
-          <div className="mt-5 rounded-2xl border border-emerald-500/30 bg-black/40 p-4">
-            <div className="text-xs uppercase tracking-wider text-slate-400">Acquired By</div>
+          <div className="mt-4 rounded-2xl border border-emerald-500/30 bg-black/45 p-4">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Acquired By</div>
             <div className="text-xl font-black text-white mt-0.5">{event.teamName}</div>
             <div className="text-3xl font-black text-emerald-400 mt-1">
               {formatMoney(event.amount, currencySymbol)}
