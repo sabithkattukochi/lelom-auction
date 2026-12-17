@@ -39,6 +39,7 @@ import {
   History,
   Flame,
   ImageDown,
+  Share2,
 } from 'lucide-react';
 import { apiRequest, useTournamentLive } from '../lib/api.js';
 import { getStoredUser } from '../lib/auth.js';
@@ -62,6 +63,7 @@ import { ImageCropModal } from '../components/ImageCropModal.jsx';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
 import { BulkImportModal } from '../components/BulkImportModal.jsx';
 import { RetainPlayerModal } from '../components/RetainPlayerModal.jsx';
+import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
 
 const emptyTeamForm = {
   id: null,
@@ -120,6 +122,7 @@ export function AuctioneerConsole() {
   const [retainTarget, setRetainTarget] = useState(null);
   const [copiedPaddleId, setCopiedPaddleId] = useState(null);
   const [playerSetFilter, setPlayerSetFilter] = useState('ALL');
+  const [showShare, setShowShare] = useState(false);
 
   // Players tab state
   const [playerApprovalFilter, setPlayerApprovalFilter] = useState('PENDING'); // PENDING | APPROVED | REJECTED | ALL
@@ -522,6 +525,13 @@ export function AuctioneerConsole() {
               title="Toggle Sound"
             >
               {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowShare(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-1.5 text-xs font-black text-amber-300 hover:bg-amber-400/25 cursor-pointer"
+            >
+              <Share2 className="h-3.5 w-3.5" /> Share Link
             </button>
             <Link
               to={`/t/${tournament.code}/projector`}
@@ -2232,6 +2242,10 @@ export function AuctioneerConsole() {
         currencySymbol={tournament.currency_symbol}
         onClose={() => setRetainTarget(null)}
         onConfirm={handleRetainPlayer}
+      />
+      <ShareTournamentModal
+        tournament={showShare ? tournament : null}
+        onClose={() => setShowShare(false)}
       />
     </div>
   );

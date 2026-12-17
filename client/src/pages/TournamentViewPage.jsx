@@ -28,6 +28,7 @@ import {
   ImageDown,
   Flame,
   Trophy,
+  Share2,
 } from 'lucide-react';
 import { useTournamentLive } from '../lib/api.js';
 import { formatMoney, formatNumber } from '../lib/format.js';
@@ -44,6 +45,7 @@ import {
 import { PlayerCard } from '../components/PlayerCard.jsx';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
+import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
 
 export function TournamentViewPage() {
   const { code } = useParams();
@@ -58,6 +60,7 @@ export function TournamentViewPage() {
   const [viewMode, setViewMode] = useState('card');
   const [selectedTeamId, setSelectedTeamId] = useState(null);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
+  const [showShare, setShowShare] = useState(false);
 
   const tournament = snapshot?.tournament;
   const teams = snapshot?.teams || [];
@@ -148,6 +151,14 @@ export function TournamentViewPage() {
 
           <div className="flex items-center gap-1.5 shrink-0">
             <span className={`h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'}`} />
+            <button
+              type="button"
+              onClick={() => setShowShare(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-400/10 px-2.5 py-1.5 text-[11px] font-bold text-amber-300 hover:bg-amber-400/20 cursor-pointer"
+              title="Share Viewer Link & QR"
+            >
+              <Share2 className="h-3.5 w-3.5" /> Share
+            </button>
             <Link
               to={`/t/${tournament.code}/register`}
               className="rounded-lg bg-amber-400 px-2.5 py-1.5 text-[11px] font-black text-slate-950 hover:bg-amber-300"
@@ -710,7 +721,14 @@ export function TournamentViewPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <button
+                type="button"
+                onClick={() => setShowShare(true)}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl border border-amber-400/40 bg-amber-400/15 py-3.5 text-xs sm:text-sm font-black uppercase text-amber-300 hover:bg-amber-400/25 cursor-pointer"
+              >
+                <Share2 className="h-4 w-4" /> Share Link / QR
+              </button>
               <Link
                 to={`/t/${tournament.code}/register`}
                 className="inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3.5 text-xs sm:text-sm font-black uppercase text-slate-950 hover:bg-amber-300"
@@ -720,7 +738,7 @@ export function TournamentViewPage() {
               {isOrganizer && (
                 <Link
                   to={`/t/${tournament.code}/console`}
-                  className="inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-[#131722] py-3.5 text-xs sm:text-sm font-bold uppercase text-white"
+                  className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-[#131722] py-3.5 text-xs sm:text-sm font-bold uppercase text-white"
                 >
                   <Gavel className="h-4 w-4 text-amber-400" /> Edit Info in Console
                 </Link>
@@ -1038,6 +1056,11 @@ export function TournamentViewPage() {
           </div>
         </div>
       )}
+
+      <ShareTournamentModal
+        tournament={showShare ? tournament : null}
+        onClose={() => setShowShare(false)}
+      />
     </div>
   );
 }

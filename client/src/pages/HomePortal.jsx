@@ -16,12 +16,14 @@ import {
   UserPlus,
   Info,
   Wifi,
+  Share2,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { clearAuthSession, getStoredUser } from '../lib/auth.js';
 import { formatMoney, SPORTS_LIST } from '../lib/format.js';
 import { AuthModal } from '../components/AuthModal.jsx';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
+import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
 
 export function HomePortal() {
   const navigate = useNavigate();
@@ -37,6 +39,7 @@ export function HomePortal() {
   const [createError, setCreateError] = useState('');
   const [creating, setCreating] = useState(false);
   const [cropJob, setCropJob] = useState(null);
+  const [shareTournament, setShareTournament] = useState(null);
 
   const [form, setForm] = useState({
     name: '',
@@ -414,23 +417,31 @@ export function HomePortal() {
                       </Link>
                     </div>
 
-                    <div className={`grid gap-2 ${t.canManage ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                    <div className={`grid gap-2 ${t.canManage ? 'grid-cols-3' : 'grid-cols-2'}`}>
                       {t.canManage && (
                         <Link
                           to={`/t/${t.code}/console`}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700 transition"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-2.5 py-2 text-xs font-bold text-white hover:bg-slate-700 transition"
                         >
                           <Gavel className="h-3.5 w-3.5 text-amber-400" />
-                          Organiser Console
+                          Console
                         </Link>
                       )}
                       <Link
                         to={`/t/${t.code}/projector`}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700 transition"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-2.5 py-2 text-xs font-bold text-white hover:bg-slate-700 transition"
                       >
                         <Monitor className="h-3.5 w-3.5 text-sky-400" />
-                        Projector Screen
+                        Projector
                       </Link>
+                      <button
+                        type="button"
+                        onClick={() => setShareTournament(t)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/10 px-2.5 py-2 text-xs font-bold text-amber-300 hover:bg-amber-400/20 transition cursor-pointer"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        Share
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -793,6 +804,10 @@ export function HomePortal() {
           }
           setCropJob(null);
         }}
+      />
+      <ShareTournamentModal
+        tournament={shareTournament}
+        onClose={() => setShareTournament(null)}
       />
     </div>
   );

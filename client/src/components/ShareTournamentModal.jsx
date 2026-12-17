@@ -1,0 +1,226 @@
+import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import {
+  Share2,
+  Copy,
+  Check,
+  X,
+  Download,
+  ExternalLink,
+  MessageCircle,
+  UserPlus,
+  Monitor,
+  QrCode,
+} from 'lucide-react';
+
+export function ShareTournamentModal({ tournament, onClose }) {
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [copiedKey, setCopiedKey] = useState('');
+
+  const code = tournament?.code || '';
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const viewerUrl = code ? `${origin}/t/${code}` : '';
+  const registerUrl = code ? `${origin}/t/${code}/register` : '';
+  const projectorUrl = code ? `${origin}/t/${code}/projector` : '';
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!viewerUrl) return;
+    QRCode.toDataURL(viewerUrl, {
+      width: 280,
+      margin: 2,
+      color: { dark: '#0b0d12', light: '#ffffff' },
+    })
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [viewerUrl]);
+
+  if (!tournament) return null;
+
+  function copyLink(key, value) {
+    if (!value) return;
+    navigator.clipboard?.writeText(value);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(''), 1800);
+  }
+
+  async function handleNativeShare() {
+    const shareText = `Watch ${tournament.name} Live Auction on LELOM!`;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: tournament.name,
+          text: shareText,
+          url: viewerUrl,
+        });
+        return;
+      } catch {
+        // Fallback to copy
+      }
+    }
+    copyLink('viewer', viewerUrl);
+  }
+
+  function downloadQr() {
+    if (!qrDataUrl) return;
+    const a = document.createElement('a');
+    a.href = qrDataUrl;
+    a.download = `${code}-viewer-qr.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(
+    `*${tournament.name}* (${String(tournament.sport || '').toUpperCase()})\n${
+      tournament.venue ? `Venue: ${tournament.venue}\n` : ''
+    }${tournament.date_time ? `Date: ${tournament.date_time}\n` : ''}\nWatch live auction, teams & players here:\n${viewerUrl}`
+  )}`;
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 cursor-pointer"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-800 bg-[#131722] p-5 space-y-4 cursor-default shadow-2xl"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-amber-400">
+              <Share2 className="h-3.5 w-3.5" /> Share Tournament With Viewers
+            </div>
+            <h3 className="font-display text-2xl font-black uppercase text-white truncate mt-0.5">
+              {tournament.name}
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Viewer URL Box */}
+        <div className="rounded-2xl border border-amber-400/40 bg-[#0d1018] p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase text-amber-300">
+            <span>Public Viewer Link</span>
+            <span className="font-mono text-slate-400">{code}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              readOnly
+              value={viewerUrl}
+              onClick={(e) => e.target.select()}
+              className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-mono text-white focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => copyLink('viewer', viewerUrl)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-amber-300 cursor-pointer shrink-0"
+            >
+              {copiedKey === 'viewer' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copiedKey === 'viewer' ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <a
+              href={whatsappHref}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-400"
+            >
+              <MessageCircle className="h-4 w-4" /> WhatsApp
+            </a>
+            <button
+              type="button"
+              onClick={handleNativeShare}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 py-2.5 text-xs font-bold text-white hover:bg-slate-700 cursor-pointer"
+            >
+              <Share2 className="h-4 w-4 text-amber-400" /> Share Link
+            </button>
+          </div>
+        </div>
+
+        {/* Scannable QR Code */}
+        {qrDataUrl && (
+          <div className="rounded-2xl border border-slate-800 bg-[#0d1018] p-4 flex items-center gap-4">
+            <img
+              src={qrDataUrl}
+              alt={`QR code for ${tournament.name}`}
+              className="h-28 w-28 rounded-xl border border-slate-700 bg-white p-1 shrink-0"
+            />
+            <div className="space-y-2 min-w-0">
+              <div className="inline-flex items-center gap-1 text-xs font-extrabold uppercase text-white">
+                <QrCode className="h-3.5 w-3.5 text-amber-400" /> Scan To Watch Live
+              </div>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Viewers can scan this QR code on mobile to follow live bids, squads, and sold players.
+              </p>
+              <button
+                type="button"
+                onClick={downloadQr}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-[11px] font-bold text-amber-300 hover:border-amber-400 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" /> Download QR PNG
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Quick Extra Links */}
+        <div className="space-y-2">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">More Tournament Links</div>
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0d1018] px-3 py-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <UserPlus className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+              <span className="font-bold text-slate-200 truncate">Player Registration</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => copyLink('register', registerUrl)}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:border-emerald-400 cursor-pointer shrink-0"
+            >
+              {copiedKey === 'register' ? 'Copied!' : 'Copy Link'}
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0d1018] px-3 py-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <Monitor className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+              <span className="font-bold text-slate-200 truncate">Projector Screen</span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => copyLink('projector', projectorUrl)}
+                className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-sky-300 hover:border-sky-400 cursor-pointer"
+              >
+                {copiedKey === 'projector' ? 'Copied!' : 'Copy Link'}
+              </button>
+              <a
+                href={viewerUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-lg border border-slate-700 bg-slate-900 p-1 text-slate-300 hover:text-white"
+                title="Open Viewer Page"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
