@@ -153,13 +153,15 @@ export function TournamentViewPage() {
             >
               <Monitor className="h-4 w-4" />
             </Link>
-            <Link
-              to={`/t/${tournament.code}/console`}
-              className="rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-300 hover:text-amber-400"
-              title="Organiser Console"
-            >
-              <Gavel className="h-4 w-4" />
-            </Link>
+            {isOrganizer && (
+              <Link
+                to={`/t/${tournament.code}/console`}
+                className="rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-300 hover:text-amber-400"
+                title="Organiser Console"
+              >
+                <Gavel className="h-4 w-4" />
+              </Link>
+            )}
           </div>
         </div>
       </header>

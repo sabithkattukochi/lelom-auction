@@ -85,7 +85,10 @@ export function HomePortal() {
 
   useEffect(() => {
     loadData();
-    const onAuthChanged = () => setUser(getStoredUser());
+    const onAuthChanged = () => {
+      setUser(getStoredUser());
+      loadData();
+    };
     const onPageShow = (e) => {
       if (e.persisted) loadData();
     };
@@ -411,14 +414,16 @@ export function HomePortal() {
                       </Link>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
-                      <Link
-                        to={`/t/${t.code}/console`}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700 transition"
-                      >
-                        <Gavel className="h-3.5 w-3.5 text-amber-400" />
-                        Organiser Console
-                      </Link>
+                    <div className={`grid gap-2 ${t.canManage ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                      {t.canManage && (
+                        <Link
+                          to={`/t/${t.code}/console`}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700 transition"
+                        >
+                          <Gavel className="h-3.5 w-3.5 text-amber-400" />
+                          Organiser Console
+                        </Link>
+                      )}
                       <Link
                         to={`/t/${t.code}/projector`}
                         className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700 transition"

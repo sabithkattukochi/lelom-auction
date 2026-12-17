@@ -533,14 +533,29 @@ function parseJsonSafe(raw, fallback) {
   }
 }
 
-export async function listTournaments() {
+export async function listTournaments(viewerUser = null) {
   const rows = await queryAll('SELECT * FROM tournaments ORDER BY created_at DESC, id DESC');
+  const viewerId = viewerUser ? Number(viewerUser.id) : null;
+  const viewerPhone = viewerUser?.phone ? String(viewerUser.phone).replace(/[\s\-()]/g, '') : '';
+  const viewerEmail = viewerUser?.email ? String(viewerUser.email).trim().toLowerCase() : '';
+
   return Promise.all(
     rows.map(async (t) => {
+      let canManage = Boolean(viewerId && Number(t.owner_user_id) === viewerId);
+      if (!canManage && viewerId) {
+        const panelRow = await queryOne(
+          "SELECT id FROM tournament_organizers WHERE tournament_id = ? AND (user_id = ? OR (phone != '' AND phone = ?) OR (email != '' AND LOWER(email) = LOWER(?)))",
+          [t.id, viewerId, viewerPhone, viewerEmail]
+        );
+        canManage = Boolean(panelRow);
+      }
+
       const [teamsRow, approvedRow, pendingRow, soldRow] = await Promise.all([
         queryOne('SELECT COUNT(*) AS c FROM teams WHERE tournament_id = ?', [t.id]),
         queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED'", [t.id]),
-        queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'PENDING'", [t.id]),
+        canManage
+          ? queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'PENDING'", [t.id])
+          : Promise.resolve({ c: 0 }),
         queryOne(
           "SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'SOLD'",
           [t.id]
@@ -550,6 +565,7 @@ export async function listTournaments() {
       const { panel_invite_token: _tok, ...safe } = t;
       return {
         ...safe,
+        canManage,
         sponsors: parseJsonSafe(t.sponsors_json, []),
         auction_sets: parseJsonSafe(t.auction_sets_json, []),
         increment_rules: parseJsonSafe(t.increment_rules_json, []),

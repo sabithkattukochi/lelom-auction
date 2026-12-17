@@ -1594,7 +1594,7 @@ export function AuctioneerConsole() {
                   Share this invite link to add co-organisers to the panel, or add them directly by phone number.
                 </p>
 
-                {inviteUrl && (
+                {isCreator && inviteUrl && (
                   <div className="rounded-2xl border border-amber-400/30 bg-black/40 p-3 space-y-2">
                     <div className="text-[10px] font-bold uppercase text-amber-400">Panel Invite Link</div>
                     <div className="text-[11px] font-mono text-slate-300 break-all">{inviteUrl}</div>
@@ -1610,37 +1610,37 @@ export function AuctioneerConsole() {
                       >
                         <Copy className="h-3.5 w-3.5" /> {copiedInvite ? 'Copied!' : 'Copy Link'}
                       </button>
-                      {isCreator && (
-                        <button
-                          type="button"
-                          onClick={() => apiCall('/panel/regenerate-invite', 'POST')}
-                          className="rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-bold text-slate-300 cursor-pointer"
-                        >
-                          Rotate
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => apiCall('/panel/regenerate-invite', 'POST')}
+                        className="rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-bold text-slate-300 cursor-pointer"
+                      >
+                        Rotate
+                      </button>
                     </div>
                   </div>
                 )}
 
-                <div className="space-y-2 pt-2 border-t border-slate-800">
-                  <div className="text-xs font-bold uppercase text-slate-400">Add Member Manually</div>
-                  <input value={newCoOrg.name} onChange={(e) => setNewCoOrg({ ...newCoOrg, name: e.target.value })} placeholder="Name" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
-                  <input value={newCoOrg.phone} onChange={(e) => setNewCoOrg({ ...newCoOrg, phone: e.target.value })} placeholder="Phone Number" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
-                  <input value={newCoOrg.email} onChange={(e) => setNewCoOrg({ ...newCoOrg, email: e.target.value })} placeholder="Email (optional)" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={async () => {
-                      if (!newCoOrg.name.trim() || !newCoOrg.phone.trim()) return;
-                      await apiCall('/panel/members', 'POST', newCoOrg);
-                      setNewCoOrg({ name: '', phone: '', email: '' });
-                    }}
-                    className="w-full rounded-xl bg-slate-800 border border-slate-700 py-2 text-xs font-bold text-amber-400 cursor-pointer"
-                  >
-                    + Add to Organising Panel
-                  </button>
-                </div>
+                {isCreator && (
+                  <div className="space-y-2 pt-2 border-t border-slate-800">
+                    <div className="text-xs font-bold uppercase text-slate-400">Add Member Manually</div>
+                    <input value={newCoOrg.name} onChange={(e) => setNewCoOrg({ ...newCoOrg, name: e.target.value })} placeholder="Name" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                    <input value={newCoOrg.phone} onChange={(e) => setNewCoOrg({ ...newCoOrg, phone: e.target.value })} placeholder="Phone Number" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                    <input value={newCoOrg.email} onChange={(e) => setNewCoOrg({ ...newCoOrg, email: e.target.value })} placeholder="Email (optional)" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (!newCoOrg.name.trim() || !newCoOrg.phone.trim()) return;
+                        await apiCall('/panel/members', 'POST', newCoOrg);
+                        setNewCoOrg({ name: '', phone: '', email: '' });
+                      }}
+                      className="w-full rounded-xl bg-slate-800 border border-slate-700 py-2 text-xs font-bold text-amber-400 cursor-pointer"
+                    >
+                      + Add to Organising Panel
+                    </button>
+                  </div>
+                )}
 
                 <div className="space-y-2 pt-2 border-t border-slate-800">
                   {organizers.map((org) => (
@@ -1657,6 +1657,23 @@ export function AuctioneerConsole() {
                     </div>
                   ))}
                 </div>
+
+                {isCreator && (
+                  <div className="pt-3 border-t border-slate-800">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (!window.confirm(`Permanently delete "${tournament.name}"? This cannot be undone.`)) return;
+                        await apiCall('', 'DELETE');
+                        window.location.href = '/';
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Delete Tournament
+                    </button>
+                  </div>
+                )}
               </div>
             </aside>
           </div>

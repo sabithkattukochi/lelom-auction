@@ -71,9 +71,10 @@ export function createApiRouter({ broadcastTournament }) {
     if (isTournamentCreator(tournament, user)) return true;
 
     const cleanPhone = normalizePhone(user.phone);
+    const cleanEmail = normalizeEmail(user.email);
     const panelMember = await queryOne(
-      'SELECT id FROM tournament_organizers WHERE tournament_id = ? AND (user_id = ? OR phone = ?)',
-      [tournament.id, user.id, cleanPhone]
+      "SELECT id FROM tournament_organizers WHERE tournament_id = ? AND (user_id = ? OR (phone != '' AND phone = ?) OR (email != '' AND LOWER(email) = LOWER(?)))",
+      [tournament.id, user.id, cleanPhone, cleanEmail]
     );
     return Boolean(panelMember);
   }
@@ -435,8 +436,9 @@ export function createApiRouter({ broadcastTournament }) {
     res.json({ port, lanUrls: getLanUrls(port) });
   });
 
-  router.get('/tournaments', async (_req, res) => {
-    res.json({ tournaments: await listTournaments() });
+  router.get('/tournaments', async (req, res) => {
+    const user = extractBearerUser(req);
+    res.json({ tournaments: await listTournaments(user) });
   });
 
   router.post('/tournaments', async (req, res) => {
@@ -664,7 +666,10 @@ export function createApiRouter({ broadcastTournament }) {
   router.post('/tournaments/:code/panel/members', async (req, res) => {
     const t = await requireTournament(req, res);
     if (!t) return;
-    if (!(await requireOrganizer(t, req, res))) return;
+    const user = extractBearerUser(req);
+    if (!isTournamentCreator(t, user)) {
+      return res.status(403).json({ error: 'Only the tournament organiser can add permitted panel users.' });
+    }
 
     const { name, phone, email } = req.body || {};
     const cleanPhone = normalizePhone(phone);
