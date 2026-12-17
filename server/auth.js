@@ -2,19 +2,22 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-
-const SECRET_FILE = path.join(DATA_DIR, '.auth-secret');
 let AUTH_SECRET = process.env.AUTH_SECRET || '';
 if (!AUTH_SECRET) {
-  if (fs.existsSync(SECRET_FILE)) {
-    AUTH_SECRET = fs.readFileSync(SECRET_FILE, 'utf8').trim();
-  } else {
-    AUTH_SECRET = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(SECRET_FILE, AUTH_SECRET, 'utf8');
+  const dataDir = process.env.VERCEL ? '/tmp/lelom-data' : path.resolve(process.cwd(), 'data');
+  try {
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    const secretFile = path.join(dataDir, '.auth-secret');
+    if (fs.existsSync(secretFile)) {
+      AUTH_SECRET = fs.readFileSync(secretFile, 'utf8').trim();
+    } else {
+      AUTH_SECRET = crypto.randomBytes(32).toString('hex');
+      fs.writeFileSync(secretFile, AUTH_SECRET, 'utf8');
+    }
+  } catch {
+    AUTH_SECRET = process.env.VERCEL_PROJECT_ID || crypto.randomBytes(32).toString('hex');
   }
 }
 
