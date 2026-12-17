@@ -26,6 +26,7 @@ import {
   verifyOtpHash,
   verifyPassword,
 } from './auth.js';
+import { isEmailOtpConfigured, sendEmailOtp } from './mailer.js';
 
 function sanitizeSlug(code) {
   return String(code || '')
@@ -98,6 +99,7 @@ export function createApiRouter({ broadcastTournament }) {
     res.json({
       ok: true,
       storage: isPostgres ? 'postgres' : hasBlobStorage ? 'vercel-blob-sqlite' : 'sqlite',
+      emailOtpConfigured: isEmailOtpConfigured(),
     });
   });
 
@@ -134,8 +136,8 @@ export function createApiRouter({ broadcastTournament }) {
     });
   });
 
-  // ---------------- PHONE + PASSWORD/PIN AUTH ----------------
-  router.post('/auth/signup', async (req, res) => {
+  // ---------------- EMAIL OTP SIGNUP + PHONE/EMAIL PASSWORD LOGIN ----------------
+  router.post('/auth/request-email-otp', async (req, res) => {
     const { name, phone, email, password } = req.body || {};
     const cleanName = String(name || '').trim();
     const cleanPhone = normalizePhone(phone);
@@ -146,14 +148,105 @@ export function createApiRouter({ broadcastTournament }) {
     if (!cleanPhone || cleanPhone.length < 7) {
       return res.status(400).json({ error: 'Please enter a valid phone number.' });
     }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address for OTP verification.' });
+    }
     if (rawPassword.length < 4) {
       return res.status(400).json({ error: 'Password / PIN must be at least 4 characters.' });
     }
 
-    const existing = await queryOne('SELECT id FROM users WHERE phone = ?', [cleanPhone]);
-    if (existing) {
+    const existingPhone = await queryOne('SELECT id FROM users WHERE phone = ?', [cleanPhone]);
+    if (existingPhone) {
       return res.status(409).json({ error: 'This phone number is already registered. Please log in.' });
     }
+    const existingEmail = await queryOne('SELECT id FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
+    if (existingEmail) {
+      return res.status(409).json({ error: 'This email address is already registered. Please log in.' });
+    }
+
+    if (!isEmailOtpConfigured()) {
+      return res.status(503).json({
+        error: 'Email OTP delivery is not configured on the server yet. Set SMTP_USER (Gmail) and SMTP_PASS (Google App Password) in Vercel Environment Variables.',
+      });
+    }
+
+    const otp = generateOtpCode();
+    const otpHash = hashOtp(cleanEmail, otp);
+    const expiresAt = Date.now() + 10 * 60 * 1000;
+    const otpKey = `email:${cleanEmail}`;
+
+    await execute('UPDATE auth_otps SET used = 1 WHERE phone = ? AND used = 0', [otpKey]);
+    await execute('INSERT INTO auth_otps (phone, otp_hash, expires_at) VALUES (?, ?, ?)', [
+      otpKey,
+      otpHash,
+      expiresAt,
+    ]);
+
+    try {
+      await sendEmailOtp({ to: cleanEmail, name: cleanName, otp });
+    } catch (err) {
+      console.error('[LELOM Email OTP Error]', err?.message || err);
+      return res.status(502).json({
+        error: `Failed to send OTP email: ${err?.message || 'Check Gmail SMTP credentials.'}`,
+      });
+    }
+
+    res.json({ ok: true, expiresInSeconds: 600 });
+  });
+
+  router.post('/auth/signup', async (req, res) => {
+    const { name, phone, email, password, otp } = req.body || {};
+    const cleanName = String(name || '').trim();
+    const cleanPhone = normalizePhone(phone);
+    const cleanEmail = normalizeEmail(email);
+    const rawPassword = String(password || '');
+    const cleanOtp = String(otp || '').trim();
+
+    if (!cleanName) return res.status(400).json({ error: 'Full name is required.' });
+    if (!cleanPhone || cleanPhone.length < 7) {
+      return res.status(400).json({ error: 'Please enter a valid phone number.' });
+    }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Valid email address is required.' });
+    }
+    if (rawPassword.length < 4) {
+      return res.status(400).json({ error: 'Password / PIN must be at least 4 characters.' });
+    }
+    if (cleanOtp.length !== 6) {
+      return res.status(400).json({ error: 'Please enter the 6-digit Email OTP.' });
+    }
+
+    const otpKey = `email:${cleanEmail}`;
+    const otpRecord = await queryOne(
+      'SELECT * FROM auth_otps WHERE phone = ? AND used = 0 ORDER BY id DESC LIMIT 1',
+      [otpKey]
+    );
+    if (!otpRecord) {
+      return res.status(400).json({ error: 'No active Email OTP found. Please request a new OTP.' });
+    }
+    if (Number(otpRecord.expires_at) < Date.now()) {
+      await execute('UPDATE auth_otps SET used = 1 WHERE id = ?', [otpRecord.id]);
+      return res.status(400).json({ error: 'Email OTP expired. Please request a new OTP.' });
+    }
+    if (Number(otpRecord.attempts) >= 5) {
+      await execute('UPDATE auth_otps SET used = 1 WHERE id = ?', [otpRecord.id]);
+      return res.status(429).json({ error: 'Too many invalid attempts. Please request a new OTP.' });
+    }
+    if (!verifyOtpHash(cleanEmail, cleanOtp, otpRecord.otp_hash)) {
+      await execute('UPDATE auth_otps SET attempts = attempts + 1 WHERE id = ?', [otpRecord.id]);
+      return res.status(400).json({ error: 'Invalid Email OTP code.' });
+    }
+
+    const existingPhone = await queryOne('SELECT id FROM users WHERE phone = ?', [cleanPhone]);
+    if (existingPhone) {
+      return res.status(409).json({ error: 'This phone number is already registered. Please log in.' });
+    }
+    const existingEmail = await queryOne('SELECT id FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
+    if (existingEmail) {
+      return res.status(409).json({ error: 'This email address is already registered. Please log in.' });
+    }
+
+    await execute('UPDATE auth_otps SET used = 1 WHERE id = ?', [otpRecord.id]);
 
     const passwordHash = hashPassword(rawPassword);
     const inserted = await insertRow(
@@ -175,31 +268,35 @@ export function createApiRouter({ broadcastTournament }) {
 
   router.post('/auth/login', async (req, res) => {
     const { phone, password } = req.body || {};
-    const cleanPhone = normalizePhone(phone);
+    const rawLogin = String(phone || '').trim();
+    const cleanPhone = normalizePhone(rawLogin);
+    const cleanEmail = normalizeEmail(rawLogin);
     const rawPassword = String(password || '');
 
-    if (!cleanPhone || cleanPhone.length < 7) {
-      return res.status(400).json({ error: 'Please enter a valid phone number.' });
+    if (!rawLogin) {
+      return res.status(400).json({ error: 'Please enter your phone number or email.' });
     }
     if (!rawPassword) {
       return res.status(400).json({ error: 'Password / PIN is required.' });
     }
 
-    const userRow = await queryOne('SELECT * FROM users WHERE phone = ?', [cleanPhone]);
+    const userRow = rawLogin.includes('@')
+      ? await queryOne('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail])
+      : await queryOne('SELECT * FROM users WHERE phone = ?', [cleanPhone]);
+
     if (!userRow) {
-      return res.status(404).json({ error: 'Phone number not registered. Please sign up first.' });
+      return res.status(404).json({ error: 'Account not found. Please sign up first.' });
     }
     if (!userRow.password_hash) {
-      // Legacy OTP-only user without password: allow setting this password on first password login? No, ask to sign up/set or return 401
-      return res.status(401).json({ error: 'No password set on this account. Please sign up with a new account or contact support.' });
+      return res.status(401).json({ error: 'No password set on this account. Please sign up with Email OTP.' });
     }
     if (!verifyPassword(rawPassword, userRow.password_hash)) {
-      return res.status(401).json({ error: 'Incorrect phone number or password / PIN.' });
+      return res.status(401).json({ error: 'Incorrect credentials or password / PIN.' });
     }
 
     await execute('UPDATE tournament_organizers SET user_id = ? WHERE phone = ? AND user_id IS NULL', [
       userRow.id,
-      cleanPhone,
+      normalizePhone(userRow.phone),
     ]);
 
     const user = {

@@ -1013,10 +1013,15 @@ export function AuctioneerConsole() {
         {tab === 'TEAMS' && (
           <div className="grid gap-6 lg:grid-cols-12">
             <form onSubmit={handleSaveTeam} className="lg:col-span-5 rounded-3xl border border-slate-800 bg-[#131722] p-5 space-y-3 h-fit">
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-xl font-black uppercase text-white">
-                  {teamForm.id ? 'Edit Team' : 'Add Team'}
-                </h3>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-xl font-black uppercase text-white">
+                    {teamForm.id ? 'Edit Team' : 'Add Team'}
+                  </h3>
+                  <div className="text-[10px] font-bold uppercase text-emerald-400">
+                    Organiser Panel Only • Works Before &amp; During Live Auction
+                  </div>
+                </div>
                 {teamForm.id && (
                   <button type="button" onClick={() => setTeamForm(emptyTeamForm)} className="text-xs text-amber-400 underline cursor-pointer">
                     Cancel Edit
