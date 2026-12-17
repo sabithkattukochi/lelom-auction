@@ -4,7 +4,7 @@ import pg from 'pg';
 import { attachDatabasePool } from '@vercel/functions';
 import { computeTeamFinancials, getBidIncrementForAmount } from './auctionEngine.js';
 
-const { Pool } = pg;
+const { Pool, Client } = pg;
 
 const PG_URL =
   process.env.DATABASE_URL_POOLED ||
@@ -13,11 +13,18 @@ const PG_URL =
   process.env.POSTGRES_PRISMA_URL ||
   '';
 
+const PG_DIRECT_URL =
+  process.env.POSTGRES_URL_NON_POOLING ||
+  process.env.DATABASE_URL ||
+  process.env.POSTGRES_URL ||
+  PG_URL;
+
 export const isPostgres = Boolean(PG_URL);
 
 let sqliteDb = null;
 let pgPool = null;
 let initPromise = null;
+let listenerStarted = false;
 
 function toPgSql(sql) {
   let idx = 0;
@@ -367,6 +374,52 @@ export async function insertRow(sql, params = []) {
   }
   const info = sqliteDb.prepare(sql).run(...params);
   return { lastInsertRowid: Number(info.lastInsertRowid) };
+}
+
+export async function notifyTournamentUpdate(code) {
+  if (!isPostgres || !code) return;
+  try {
+    await ensureDbReady();
+    await pgPool.query("SELECT pg_notify('lelom_auction', $1)", [String(code).toUpperCase()]);
+  } catch {
+    // non-fatal if notify fails
+  }
+}
+
+export function startPgListener(onTournamentCode) {
+  if (!isPostgres || listenerStarted || !PG_DIRECT_URL) return;
+  listenerStarted = true;
+
+  const connect = async () => {
+    const isLocalPg = PG_DIRECT_URL.includes('localhost') || PG_DIRECT_URL.includes('127.0.0.1');
+    const client = new Client({
+      connectionString: PG_DIRECT_URL,
+      ssl: isLocalPg ? false : { rejectUnauthorized: false },
+    });
+    client.on('notification', (msg) => {
+      if (msg.channel === 'lelom_auction' && msg.payload) {
+        Promise.resolve(onTournamentCode(String(msg.payload).toUpperCase())).catch(() => {});
+      }
+    });
+    client.on('error', () => {
+      try {
+        client.end().catch(() => {});
+      } catch {
+        // ignore
+      }
+    });
+    client.on('end', () => {
+      setTimeout(connect, 3000).unref?.();
+    });
+    try {
+      await client.connect();
+      await client.query('LISTEN lelom_auction');
+    } catch {
+      setTimeout(connect, 5000).unref?.();
+    }
+  };
+
+  connect();
 }
 
 function parseJsonSafe(raw, fallback) {

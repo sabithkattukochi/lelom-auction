@@ -31,14 +31,8 @@ export function useTournamentLive(code) {
       const data = await apiRequest(`/tournaments/${encodeURIComponent(code)}`);
       setSnapshot(data);
       setError('');
-      if (wsRef.current?.readyState !== WebSocket.OPEN) {
-        setConnected(true);
-      }
     } catch (err) {
       setError(err.message);
-      if (wsRef.current?.readyState !== WebSocket.OPEN) {
-        setConnected(false);
-      }
     } finally {
       setLoading(false);
     }
@@ -53,29 +47,70 @@ export function useTournamentLive(code) {
     if (!code) return;
     let closed = false;
     let reconnectTimer = null;
+    let pingTimer = null;
     let pollTimer = null;
+    let sse = null;
+    let backoffMs = 1000;
 
-    const isLocalHost = ['localhost', '127.0.0.1'].includes(window.location.hostname) ||
-      window.location.hostname.startsWith('192.168.') ||
-      window.location.hostname.startsWith('10.');
-
-    function startPolling() {
-      if (pollTimer) return;
-      pollTimer = setInterval(() => {
-        if (!closed && document.visibilityState !== 'hidden') {
+    function applyIncomingSnapshot(data) {
+      if (!data) return;
+      setSnapshot((prev) => {
+        // Preserve private organizer fields by refreshing via REST when signed in as organizer
+        if (prev?.isOrganizer) {
           fetchSnapshot();
+          return prev;
         }
-      }, 2500);
+        return { ...data, isOrganizer: false, isCreator: false };
+      });
+      setError('');
+      setLoading(false);
     }
 
-    function stopPolling() {
+    function stopFallbacks() {
       if (pollTimer) {
         clearInterval(pollTimer);
         pollTimer = null;
       }
+      if (sse) {
+        sse.close();
+        sse = null;
+      }
     }
 
-    function connect() {
+    function startFallbacks() {
+      if (closed) return;
+      if (!sse && typeof EventSource !== 'undefined') {
+        try {
+          sse = new EventSource(`/api/tournaments/${encodeURIComponent(code)}/stream`);
+          sse.addEventListener('snapshot', (event) => {
+            try {
+              const data = JSON.parse(event.data);
+              setConnected(true);
+              applyIncomingSnapshot(data);
+            } catch {
+              // ignore
+            }
+          });
+          sse.onerror = () => {
+            if (sse) {
+              sse.close();
+              sse = null;
+            }
+          };
+        } catch {
+          // ignore
+        }
+      }
+      if (!pollTimer) {
+        pollTimer = setInterval(() => {
+          if (!closed && document.visibilityState !== 'hidden') {
+            fetchSnapshot();
+          }
+        }, 2000);
+      }
+    }
+
+    function connectWs() {
       if (closed) return;
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${proto}//${window.location.host}/ws?code=${encodeURIComponent(code)}`;
@@ -83,48 +118,64 @@ export function useTournamentLive(code) {
       wsRef.current = ws;
 
       ws.onopen = () => {
+        backoffMs = 1000;
         setConnected(true);
-        stopPolling();
+        stopFallbacks();
+        if (pingTimer) clearInterval(pingTimer);
+        pingTimer = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'PING' }));
+          }
+        }, 25000);
       };
+
       ws.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
           if (msg.type === 'SNAPSHOT' && msg.data) {
-            setSnapshot((prev) => {
-              // Preserve private organizer flags/fields by refreshing via REST if user is organizer
-              if (prev?.isOrganizer) {
-                fetchSnapshot();
-                return prev;
-              }
-              return { ...msg.data, isOrganizer: false, isCreator: false };
-            });
-            setError('');
+            applyIncomingSnapshot(msg.data);
           }
         } catch {
           // ignore
         }
       };
+
       ws.onclose = () => {
         setConnected(false);
-        startPolling();
-        if (!closed && isLocalHost) {
-          reconnectTimer = setTimeout(connect, 2000);
+        if (pingTimer) {
+          clearInterval(pingTimer);
+          pingTimer = null;
+        }
+        startFallbacks();
+        if (!closed) {
+          const delay = backoffMs;
+          backoffMs = Math.min(backoffMs * 2, 10000);
+          reconnectTimer = setTimeout(connectWs, delay);
         }
       };
-      ws.onerror = () => ws.close();
+
+      ws.onerror = () => {
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+      };
     }
 
-    if (isLocalHost) {
-      connect();
-    } else {
-      startPolling();
-    }
-
+    connectWs();
     return () => {
       closed = true;
-      stopPolling();
+      stopFallbacks();
+      if (pingTimer) clearInterval(pingTimer);
       if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (wsRef.current) wsRef.current.close();
+      if (wsRef.current) {
+        try {
+          wsRef.current.close();
+        } catch {
+          // ignore
+        }
+      }
     };
   }, [code, fetchSnapshot]);
 

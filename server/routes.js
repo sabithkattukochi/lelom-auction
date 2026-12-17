@@ -7,9 +7,11 @@ import {
   insertRow,
   isPostgres,
   listTournaments,
+  notifyTournamentUpdate,
   queryAll,
   queryOne,
 } from './db.js';
+import { registerSseClient } from './wsHub.js';
 import { computeNextBidAmount, validateBidAttempt } from './auctionEngine.js';
 import {
   extractBearerUser,
@@ -82,12 +84,34 @@ export function createApiRouter({ broadcastTournament }) {
 
   async function emitSnapshot(code) {
     const publicSnap = await getTournamentSnapshot(code, { includeOrganizerPrivate: false });
-    if (publicSnap) broadcastTournament(publicSnap.tournament.code, publicSnap);
+    if (publicSnap) {
+      broadcastTournament(publicSnap.tournament.code, publicSnap);
+      await notifyTournamentUpdate(publicSnap.tournament.code);
+    }
     return publicSnap;
   }
 
   router.get('/health', (_req, res) => {
     res.json({ ok: true, storage: isPostgres ? 'postgres' : 'sqlite' });
+  });
+
+  // Server-Sent Events fallback stream for realtime auction updates
+  router.get('/tournaments/:code/stream', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: false });
+    if (snap) {
+      res.write(`event: snapshot\ndata: ${JSON.stringify(snap)}\n\n`);
+    }
+
+    const cleanup = registerSseClient(t.code, res);
+    req.on('close', cleanup);
   });
 
   // ---------------- OTP AUTH ----------------
