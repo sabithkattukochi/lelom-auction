@@ -20,8 +20,8 @@ import {
 import { apiRequest } from '../lib/api.js';
 import { clearAuthSession, getStoredUser } from '../lib/auth.js';
 import { formatMoney, SPORTS_LIST } from '../lib/format.js';
-import { compressImageFile } from '../lib/image.js';
 import { AuthModal } from '../components/AuthModal.jsx';
+import { ImageCropModal } from '../components/ImageCropModal.jsx';
 
 export function HomePortal() {
   const navigate = useNavigate();
@@ -36,6 +36,7 @@ export function HomePortal() {
   const [lanInfo, setLanInfo] = useState({ port: 3000, lanUrls: [] });
   const [createError, setCreateError] = useState('');
   const [creating, setCreating] = useState(false);
+  const [cropJob, setCropJob] = useState(null);
 
   const [form, setForm] = useState({
     name: '',
@@ -97,10 +98,16 @@ export function HomePortal() {
     setShowCreate(true);
   }
 
-  async function handleImagePick(field, file) {
+  function handleImagePick(field, file, event) {
+    if (event?.target) event.target.value = '';
     if (!file) return;
-    const dataUrl = await compressImageFile(file, field === 'banner_url' ? 1100 : 500, 0.82);
-    setForm((prev) => ({ ...prev, [field]: dataUrl }));
+    setCropJob({
+      file,
+      field,
+      aspect: field === 'banner_url' ? '16:9' : '1:1',
+      title: field === 'banner_url' ? 'Adjust Tournament Banner' : 'Adjust Tournament Logo',
+      maxOutputDim: field === 'banner_url' ? 1200 : 800,
+    });
   }
 
   async function handleCreate(e) {
@@ -521,7 +528,7 @@ export function HomePortal() {
                     />
                     <label className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-amber-400 cursor-pointer">
                       <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImagePick('logo_url', e.target.files?.[0])} />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImagePick('logo_url', e.target.files?.[0], e)} />
                     </label>
                   </div>
                 </div>
@@ -536,7 +543,7 @@ export function HomePortal() {
                     />
                     <label className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-amber-400 cursor-pointer">
                       <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImagePick('banner_url', e.target.files?.[0])} />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImagePick('banner_url', e.target.files?.[0], e)} />
                     </label>
                   </div>
                 </div>
@@ -737,6 +744,20 @@ export function HomePortal() {
           </div>
         </div>
       )}
+
+      <ImageCropModal
+        file={cropJob?.file}
+        defaultAspect={cropJob?.aspect || '1:1'}
+        title={cropJob?.title || 'Adjust Image'}
+        maxOutputDim={cropJob?.maxOutputDim || 1000}
+        onCancel={() => setCropJob(null)}
+        onConfirm={(dataUrl) => {
+          if (cropJob?.field) {
+            setForm((prev) => ({ ...prev, [cropJob.field]: dataUrl }));
+          }
+          setCropJob(null);
+        }}
+      />
     </div>
   );
 }

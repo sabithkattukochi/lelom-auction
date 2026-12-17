@@ -48,6 +48,7 @@ import { playBidBeep, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib
 import { PlayerCard } from '../components/PlayerCard.jsx';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
 import { AuthModal } from '../components/AuthModal.jsx';
+import { ImageCropModal } from '../components/ImageCropModal.jsx';
 
 const emptyTeamForm = {
   id: null,
@@ -100,6 +101,7 @@ export function AuctioneerConsole() {
   const [busy, setBusy] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [cropJob, setCropJob] = useState(null);
 
   // Players tab state
   const [playerApprovalFilter, setPlayerApprovalFilter] = useState('PENDING'); // PENDING | APPROVED | REJECTED | ALL
@@ -211,10 +213,16 @@ export function AuctioneerConsole() {
     }
   }
 
-  async function pickImage(file, setter) {
+  function pickImage(file, setter, options = {}, event = null) {
+    if (event?.target) event.target.value = '';
     if (!file) return;
-    const url = await compressImageFile(file, 900, 0.82);
-    setter(url);
+    setCropJob({
+      file,
+      setter,
+      aspect: options.aspect || '1:1',
+      title: options.title || 'Adjust Image',
+      maxOutputDim: options.maxOutputDim || 1000,
+    });
   }
 
   async function handleSelectPlayer(payload) {
@@ -283,7 +291,7 @@ export function AuctioneerConsole() {
     try {
       const payload = {
         ...playerForm,
-        lot_number: playerForm.lot_number ? Math.max(1, Number(playerForm.lot_number)) : undefined,
+        lot_number: playerForm.id && playerForm.lot_number ? Math.max(1, Number(playerForm.lot_number)) : undefined,
         category: playerForm.category || cats[0],
         base_price: playerForm.base_price ? Number(playerForm.base_price) : tournament.base_bid,
       };
@@ -1040,7 +1048,7 @@ export function AuctioneerConsole() {
                     />
                     <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
                       <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, logo_url: u })))} />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, logo_url: u })), { aspect: '1:1', title: 'Adjust Team Logo' }, e)} />
                     </label>
                   </div>
                 </div>
@@ -1077,7 +1085,7 @@ export function AuctioneerConsole() {
                     />
                     <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
                       <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, owner_image_url: u })))} />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, owner_image_url: u })), { aspect: '4:5', title: 'Adjust Owner Photo' }, e)} />
                     </label>
                   </div>
                 </div>
@@ -1104,7 +1112,7 @@ export function AuctioneerConsole() {
                     />
                     <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
                       <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, co_owner_image_url: u })))} />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, co_owner_image_url: u })), { aspect: '4:5', title: 'Adjust Co-Owner Photo' }, e)} />
                     </label>
                   </div>
                 </div>
@@ -1131,7 +1139,7 @@ export function AuctioneerConsole() {
                     />
                     <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
                       <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, sponsor_logo_url: u })))} />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, sponsor_logo_url: u })), { aspect: '1:1', title: 'Adjust Sponsor Logo' }, e)} />
                     </label>
                   </div>
                 </div>
@@ -1164,7 +1172,7 @@ export function AuctioneerConsole() {
                   />
                   <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
                     <Upload className="h-3.5 w-3.5" />
-                    <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, icon_image_url: u })))} />
+                    <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, icon_image_url: u })), { aspect: '4:5', title: 'Adjust Icon / Captain Photo' }, e)} />
                   </label>
                 </div>
               </div>
@@ -1395,7 +1403,7 @@ export function AuctioneerConsole() {
                     <input value={infoForm.logo_url} onChange={(e) => setInfoForm({ ...infoForm, logo_url: e.target.value })} className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
                     <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
                       <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, logo_url: u })))} />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, logo_url: u })), { aspect: '1:1', title: 'Adjust Tournament Logo' }, e)} />
                     </label>
                   </div>
                 </div>
@@ -1405,7 +1413,7 @@ export function AuctioneerConsole() {
                     <input value={infoForm.banner_url} onChange={(e) => setInfoForm({ ...infoForm, banner_url: e.target.value })} className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
                     <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
                       <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, banner_url: u })))} />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, banner_url: u })), { aspect: '16:9', title: 'Adjust Tournament Banner', maxOutputDim: 1200 }, e)} />
                     </label>
                   </div>
                 </div>
@@ -1419,7 +1427,7 @@ export function AuctioneerConsole() {
                     <input value={infoForm.auctioneer_image_url} onChange={(e) => setInfoForm({ ...infoForm, auctioneer_image_url: e.target.value })} className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
                     <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
                       <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, auctioneer_image_url: u })))} />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, auctioneer_image_url: u })), { aspect: '4:5', title: 'Adjust Auctioneer Photo' }, e)} />
                     </label>
                   </div>
                 </div>
@@ -1469,7 +1477,7 @@ export function AuctioneerConsole() {
                     <input value={newSponsor.logo_url} onChange={(e) => setNewSponsor({ ...newSponsor, logo_url: e.target.value })} placeholder="Logo" className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white" />
                     <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
                       <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setNewSponsor((ns) => ({ ...ns, logo_url: u })))} />
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setNewSponsor((ns) => ({ ...ns, logo_url: u })), { aspect: '1:1', title: 'Adjust Sponsor Logo' }, e)} />
                     </label>
                   </div>
                   <button
@@ -1611,16 +1619,18 @@ export function AuctioneerConsole() {
                 <input required value={playerForm.photo_url} onChange={(e) => setPlayerForm({ ...playerForm, photo_url: e.target.value })} placeholder="URL or upload" className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
                 <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
                   <Upload className="h-3.5 w-3.5" />
-                  <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setPlayerForm((p) => ({ ...p, photo_url: u })))} />
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setPlayerForm((p) => ({ ...p, photo_url: u })), { aspect: '4:5', title: 'Adjust Player Photo' }, e)} />
                 </label>
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Serial No.</label>
-                <input type="number" min="1" value={playerForm.lot_number} onChange={(e) => setPlayerForm({ ...playerForm, lot_number: e.target.value })} placeholder="Auto" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-sm text-white font-mono" />
-              </div>
+            <div className={`grid gap-2 ${playerForm.id ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              {playerForm.id && (
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Serial No.</label>
+                  <input type="number" min="1" value={playerForm.lot_number} onChange={(e) => setPlayerForm({ ...playerForm, lot_number: e.target.value })} placeholder="Auto" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-sm text-white font-mono" />
+                </div>
+              )}
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Name *</label>
                 <input required value={playerForm.name} onChange={(e) => setPlayerForm({ ...playerForm, name: e.target.value })} placeholder="Name *" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white uppercase" />
@@ -1671,6 +1681,17 @@ export function AuctioneerConsole() {
           </div>
         </div>
       )}
+      <ImageCropModal
+        file={cropJob?.file}
+        defaultAspect={cropJob?.aspect || '1:1'}
+        title={cropJob?.title || 'Adjust Image'}
+        maxOutputDim={cropJob?.maxOutputDim || 1000}
+        onCancel={() => setCropJob(null)}
+        onConfirm={(dataUrl) => {
+          if (cropJob?.setter) cropJob.setter(dataUrl);
+          setCropJob(null);
+        }}
+      />
     </div>
   );
 }

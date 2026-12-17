@@ -16,7 +16,8 @@ import {
 } from 'lucide-react';
 import { apiRequest, useTournamentLive } from '../lib/api.js';
 import { formatMoney, getCategoriesForSport, JERSEY_SIZES } from '../lib/format.js';
-import { compressImageFile, generateUpiQrSvg } from '../lib/image.js';
+import { generateUpiQrSvg } from '../lib/image.js';
+import { ImageCropModal } from '../components/ImageCropModal.jsx';
 
 export function PlayerRegistrationPage() {
   const { code } = useParams();
@@ -28,6 +29,7 @@ export function PlayerRegistrationPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(null);
   const [copiedField, setCopiedField] = useState('');
+  const [cropJob, setCropJob] = useState(null);
 
   const [form, setForm] = useState({
     photo_url: '',
@@ -56,15 +58,15 @@ export function PlayerRegistrationPage() {
     );
   }, [tournament]);
 
-  async function handleImageUpload(field, file) {
+  function handleImageUpload(field, file, event) {
+    if (event?.target) event.target.value = '';
     if (!file) return;
-    try {
-      const dataUrl = await compressImageFile(file, 850, 0.82);
-      setForm((prev) => ({ ...prev, [field]: dataUrl }));
-      setSubmitError('');
-    } catch (err) {
-      setSubmitError(err.message);
-    }
+    setCropJob({
+      file,
+      field,
+      aspect: field === 'photo_url' ? '4:5' : 'free',
+      title: field === 'photo_url' ? 'Adjust Player Photo' : 'Adjust Payment Screenshot',
+    });
   }
 
   function handleStep1Next(e) {
@@ -284,7 +286,7 @@ export function PlayerRegistrationPage() {
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={(e) => handleImageUpload('photo_url', e.target.files?.[0])}
+                  onChange={(e) => handleImageUpload('photo_url', e.target.files?.[0], e)}
                 />
               </label>
             </div>
@@ -511,7 +513,7 @@ export function PlayerRegistrationPage() {
                     type="file"
                     accept="image/*"
                     className="hidden"
-                    onChange={(e) => handleImageUpload('payment_screenshot_url', e.target.files?.[0])}
+                    onChange={(e) => handleImageUpload('payment_screenshot_url', e.target.files?.[0], e)}
                   />
                 </label>
               </div>
@@ -540,6 +542,20 @@ export function PlayerRegistrationPage() {
           </form>
         )}
       </main>
+
+      <ImageCropModal
+        file={cropJob?.file}
+        defaultAspect={cropJob?.aspect || '4:5'}
+        title={cropJob?.title || 'Adjust Image'}
+        onCancel={() => setCropJob(null)}
+        onConfirm={(dataUrl) => {
+          if (cropJob?.field) {
+            setForm((prev) => ({ ...prev, [cropJob.field]: dataUrl }));
+            setSubmitError('');
+          }
+          setCropJob(null);
+        }}
+      />
     </div>
   );
 }
