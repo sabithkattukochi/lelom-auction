@@ -546,6 +546,15 @@ export function AuctioneerConsole() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {user?.isSuperAdmin && (
+              <Link
+                to="/super-admin"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-black uppercase text-rose-300 hover:bg-rose-500/25"
+                title="Back to Super Admin Console"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" /> Super Admin
+              </Link>
+            )}
             <button
               onClick={() => setSoundOn((s) => !s)}
               className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:text-amber-400 cursor-pointer"

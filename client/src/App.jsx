@@ -6,12 +6,14 @@ import { ProjectorView } from './pages/ProjectorView.jsx';
 import { PlayerRegistrationPage } from './pages/PlayerRegistrationPage.jsx';
 import { JoinPanelPage } from './pages/JoinPanelPage.jsx';
 import { TeamPaddlePage } from './pages/TeamPaddlePage.jsx';
+import { SuperAdminPage } from './pages/SuperAdminPage.jsx';
 
 export default function App() {
   return (
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<HomePortal />} />
+        <Route path="/super-admin" element={<SuperAdminPage />} />
         <Route path="/t/:code" element={<TournamentViewPage />} />
         <Route path="/public/mobile/:code" element={<TournamentViewPage />} />
         <Route path="/t/:code/register" element={<PlayerRegistrationPage />} />

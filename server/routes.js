@@ -25,6 +25,7 @@ import {
   generateOtpCode,
   hashOtp,
   hashPassword,
+  isSuperAdminSession,
   normalizeEmail,
   normalizePhone,
   signToken,
@@ -167,7 +168,36 @@ export function createApiRouter({ broadcastTournament }) {
     return String(req.query?.shareKey || req.query?.key || req.headers['x-share-key'] || '').trim();
   }
 
+  async function resolveSuperAdmin(req) {
+    const rawToken = getRequestBearerToken(req);
+    const payload = rawToken ? verifyToken(rawToken) : null;
+    if (!payload || payload.loginMethod !== 'phone') return null;
+    const dbUser = await queryOne('SELECT id, name, phone, email, created_at FROM users WHERE id = ?', [payload.id]);
+    if (!isSuperAdminSession(dbUser, payload)) return null;
+    const superUser = { ...dbUser, isSuperAdmin: true };
+    req._authUser = superUser;
+    return superUser;
+  }
+
+  async function requireSuperAdmin(req, res) {
+    const admin = await resolveSuperAdmin(req);
+    if (!admin) {
+      res.status(403).json({
+        error: 'Super Admin access denied. Sign in with the authorized developer phone number.',
+      });
+      return null;
+    }
+    return admin;
+  }
+
+  async function isCreatorOrSuperAdmin(tournament, req) {
+    const user = extractBearerUser(req);
+    if (isTournamentCreator(tournament, user)) return true;
+    return Boolean(await resolveSuperAdmin(req));
+  }
+
   async function isTournamentOrganizer(tournament, req) {
+    if (await resolveSuperAdmin(req)) return true;
     const rawToken = getRequestBearerToken(req);
     const user = rawToken ? verifyToken(rawToken) : extractBearerUser(req);
     if (!user) return false;
@@ -379,13 +409,14 @@ export function createApiRouter({ broadcastTournament }) {
       [user.id, cleanEmail]
     );
 
-    const token = signToken({ id: user.id, name: user.name, phone: user.phone, email: user.email });
-    res.status(201).json({ token, user });
+    const token = signToken({ id: user.id, name: user.name, phone: user.phone, email: user.email, loginMethod: 'email_otp' });
+    res.status(201).json({ token, user: { ...user, isSuperAdmin: false } });
   });
 
   router.post('/auth/login', loginIpLimiter, loginAccountLimiter, async (req, res) => {
     const { phone, password } = req.body || {};
     const rawLogin = String(phone || '').trim();
+    const loginMethod = rawLogin.includes('@') ? 'email' : 'phone';
     const cleanPhone = normalizePhone(rawLogin);
     const cleanEmail = normalizeEmail(rawLogin);
     const rawPassword = String(password || '');
@@ -416,14 +447,23 @@ export function createApiRouter({ broadcastTournament }) {
       [userRow.id, normalizeEmail(userRow.email)]
     );
 
+    const tokenPayload = {
+      id: userRow.id,
+      name: userRow.name,
+      phone: userRow.phone,
+      email: userRow.email,
+      loginMethod,
+    };
+    const isSuperAdmin = isSuperAdminSession(userRow, tokenPayload);
     const user = {
       id: userRow.id,
       name: userRow.name,
       phone: userRow.phone,
       email: userRow.email,
       created_at: userRow.created_at,
+      isSuperAdmin,
     };
-    const token = signToken({ id: user.id, name: user.name, phone: user.phone, email: user.email });
+    const token = signToken(tokenPayload);
     res.json({ token, user });
   });
 
@@ -437,11 +477,17 @@ export function createApiRouter({ broadcastTournament }) {
   });
 
   router.get('/auth/me', async (req, res) => {
-    const payload = extractBearerUser(req);
+    const rawToken = getRequestBearerToken(req);
+    const payload = rawToken ? verifyToken(rawToken) : null;
     if (!payload) return res.status(401).json({ error: 'Not signed in.' });
     const user = await queryOne('SELECT id, name, phone, email, created_at FROM users WHERE id = ?', [payload.id]);
     if (!user) return res.status(401).json({ error: 'Session user not found.' });
-    res.json({ user });
+    res.json({
+      user: {
+        ...user,
+        isSuperAdmin: isSuperAdminSession(user, payload),
+      },
+    });
   });
 
   // ---------------- SERVER & TOURNAMENTS ----------------
@@ -588,12 +634,11 @@ export function createApiRouter({ broadcastTournament }) {
     if (access.isOrganizer && !t.share_access_token) {
       await execute('UPDATE tournaments SET share_access_token = ? WHERE id = ?', [generateInviteToken(), t.id]);
     }
-    const user = extractBearerUser(req);
     const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: access.isOrganizer });
     res.json({
       ...snap,
       isOrganizer: access.isOrganizer,
-      isCreator: isTournamentCreator(t, user),
+      isCreator: await isCreatorOrSuperAdmin(t, req),
     });
   });
 
@@ -746,8 +791,7 @@ export function createApiRouter({ broadcastTournament }) {
   router.delete('/tournaments/:code', async (req, res) => {
     const t = await requireTournament(req, res);
     if (!t) return;
-    const user = extractBearerUser(req);
-    if (!isTournamentCreator(t, user)) {
+    if (!(await isCreatorOrSuperAdmin(t, req))) {
       return res.status(403).json({ error: 'Only the tournament creator can delete this tournament.' });
     }
     await execute('DELETE FROM tournaments WHERE id = ?', [t.id]);
@@ -790,10 +834,10 @@ export function createApiRouter({ broadcastTournament }) {
   router.post('/tournaments/:code/panel/members', async (req, res) => {
     const t = await requireTournament(req, res);
     if (!t) return;
-    const user = extractBearerUser(req);
-    if (!isTournamentCreator(t, user)) {
+    if (!(await isCreatorOrSuperAdmin(t, req))) {
       return res.status(403).json({ error: 'Only the tournament organiser can add permitted panel users.' });
     }
+    const user = req._authUser || extractBearerUser(req);
 
     const { name, phone, email } = req.body || {};
     const cleanPhone = normalizePhone(phone);
@@ -829,8 +873,7 @@ export function createApiRouter({ broadcastTournament }) {
   router.delete('/tournaments/:code/panel/members/:memberId', async (req, res) => {
     const t = await requireTournament(req, res);
     if (!t) return;
-    const user = extractBearerUser(req);
-    if (!isTournamentCreator(t, user)) {
+    if (!(await isCreatorOrSuperAdmin(t, req))) {
       return res.status(403).json({ error: 'Only the tournament creator can remove panel members.' });
     }
     const member = await queryOne('SELECT * FROM tournament_organizers WHERE id = ? AND tournament_id = ?', [
@@ -848,8 +891,7 @@ export function createApiRouter({ broadcastTournament }) {
   router.post('/tournaments/:code/panel/regenerate-invite', async (req, res) => {
     const t = await requireTournament(req, res);
     if (!t) return;
-    const user = extractBearerUser(req);
-    if (!isTournamentCreator(t, user)) {
+    if (!(await isCreatorOrSuperAdmin(t, req))) {
       return res.status(403).json({ error: 'Only the creator can rotate the invite link.' });
     }
     const nextToken = generateInviteToken();
@@ -1881,6 +1923,180 @@ export function createApiRouter({ broadcastTournament }) {
     });
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  // ---------------- DEVELOPER SUPER ADMIN CONSOLE ----------------
+  async function buildSuperAdminOverview(adminUser) {
+    const [allTournaments, allUsers] = await Promise.all([
+      queryAll('SELECT * FROM tournaments ORDER BY created_at DESC, id DESC'),
+      queryAll('SELECT id, name, phone, email, created_at FROM users ORDER BY id DESC'),
+    ]);
+
+    const userMap = new Map(allUsers.map((u) => [Number(u.id), u]));
+
+    const tournaments = await Promise.all(
+      allTournaments.map(async (t) => {
+        const [teamsRow, playersRow, pendingRow, soldRow, organizersRows] = await Promise.all([
+          queryOne('SELECT COUNT(*) AS c FROM teams WHERE tournament_id = ?', [t.id]),
+          queryOne('SELECT COUNT(*) AS c FROM players WHERE tournament_id = ?', [t.id]),
+          queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'PENDING'", [t.id]),
+          queryOne(
+            "SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'SOLD'",
+            [t.id]
+          ),
+          queryAll(
+            'SELECT id, user_id, name, phone, email, role, created_at FROM tournament_organizers WHERE tournament_id = ? ORDER BY id ASC',
+            [t.id]
+          ),
+        ]);
+
+        const owner = t.owner_user_id ? userMap.get(Number(t.owner_user_id)) || null : null;
+        return {
+          id: t.id,
+          code: t.code,
+          name: t.name,
+          sport: t.sport,
+          status: t.status,
+          visibility: normalizeVisibility(t.visibility),
+          venue: t.venue,
+          date_time: t.date_time,
+          created_at: t.created_at,
+          owner_user_id: t.owner_user_id,
+          share_access_token: t.share_access_token,
+          owner,
+          organizers: organizersRows,
+          teamsCount: Number(teamsRow?.c || 0),
+          playersCount: Number(playersRow?.c || 0),
+          pendingPlayersCount: Number(pendingRow?.c || 0),
+          soldPlayersCount: Number(soldRow?.c || 0),
+        };
+      })
+    );
+
+    return {
+      admin: adminUser,
+      stats: {
+        totalTournaments: tournaments.length,
+        liveTournaments: tournaments.filter((t) => t.status === 'LIVE').length,
+        totalUsers: allUsers.length,
+        totalPlayers: tournaments.reduce((sum, t) => sum + t.playersCount, 0),
+        totalTeams: tournaments.reduce((sum, t) => sum + t.teamsCount, 0),
+      },
+      tournaments,
+      users: allUsers,
+    };
+  }
+
+  router.get('/super-admin/overview', async (req, res) => {
+    const admin = await requireSuperAdmin(req, res);
+    if (!admin) return;
+    res.json(await buildSuperAdminOverview(admin));
+  });
+
+  router.post('/super-admin/tournaments/:code/claim-organizer', async (req, res) => {
+    const admin = await requireSuperAdmin(req, res);
+    if (!admin) return;
+    const t = await requireTournament(req, res);
+    if (!t) return;
+
+    const b = req.body || {};
+    const removeOldOrganizers = Boolean(b.removeOldOrganizers);
+
+    let targetUser = admin;
+    if (b.targetUserId) {
+      targetUser = await queryOne('SELECT id, name, phone, email FROM users WHERE id = ?', [Number(b.targetUserId)]);
+      if (!targetUser) return res.status(404).json({ error: 'Selected target user was not found.' });
+    } else if (b.targetPhone || b.targetEmail) {
+      const cleanPhone = normalizePhone(b.targetPhone);
+      const cleanEmail = normalizeEmail(b.targetEmail);
+      targetUser = cleanPhone
+        ? await queryOne('SELECT id, name, phone, email FROM users WHERE phone = ?', [cleanPhone])
+        : await queryOne('SELECT id, name, phone, email FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
+      if (!targetUser) {
+        return res.status(404).json({ error: 'Target organiser account not found. Ask them to sign up first or claim for yourself.' });
+      }
+    }
+
+    await execute('UPDATE tournaments SET owner_user_id = ? WHERE id = ?', [targetUser.id, t.id]);
+
+    if (removeOldOrganizers) {
+      await execute('DELETE FROM tournament_organizers WHERE tournament_id = ?', [t.id]);
+    } else {
+      await execute("UPDATE tournament_organizers SET role = 'PANEL' WHERE tournament_id = ? AND role = 'CREATOR'", [t.id]);
+    }
+
+    const cleanTargetPhone = normalizePhone(targetUser.phone);
+    const cleanTargetEmail = normalizeEmail(targetUser.email);
+    const existingOrg = await queryOne(
+      "SELECT id FROM tournament_organizers WHERE tournament_id = ? AND (user_id = ? OR (phone != '' AND phone = ?) OR (email != '' AND LOWER(email) = LOWER(?)))",
+      [t.id, targetUser.id, cleanTargetPhone, cleanTargetEmail]
+    );
+    if (existingOrg) {
+      await execute(
+        "UPDATE tournament_organizers SET user_id = ?, name = ?, phone = ?, email = ?, role = 'CREATOR' WHERE id = ?",
+        [targetUser.id, targetUser.name, cleanTargetPhone, cleanTargetEmail, existingOrg.id]
+      );
+    } else {
+      await execute(
+        "INSERT INTO tournament_organizers (tournament_id, user_id, name, phone, email, role) VALUES (?, ?, ?, ?, ?, 'CREATOR')",
+        [t.id, targetUser.id, targetUser.name, cleanTargetPhone, cleanTargetEmail]
+      );
+    }
+
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: admin,
+      action: 'SUPER_ADMIN_TRANSFER_ORGANIZER',
+      details: `Super Admin (${admin.phone}) assigned ${targetUser.name} (${targetUser.phone}) as CREATOR${removeOldOrganizers ? ' (removed prior panel members)' : ''}`,
+    });
+    await emitSnapshot(t.code);
+
+    res.json({
+      ok: true,
+      snapshot: await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }),
+      overview: await buildSuperAdminOverview(admin),
+    });
+  });
+
+  router.delete('/super-admin/tournaments/:code/organizers/:memberId', async (req, res) => {
+    const admin = await requireSuperAdmin(req, res);
+    if (!admin) return;
+    const t = await requireTournament(req, res);
+    if (!t) return;
+
+    const member = await queryOne('SELECT * FROM tournament_organizers WHERE id = ? AND tournament_id = ?', [
+      req.params.memberId,
+      t.id,
+    ]);
+    if (!member) return res.status(404).json({ error: 'Organiser entry not found.' });
+    await execute('DELETE FROM tournament_organizers WHERE id = ?', [member.id]);
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: admin,
+      action: 'SUPER_ADMIN_REMOVE_ORGANIZER',
+      details: `Super Admin (${admin.phone}) removed ${member.name} (${member.role}) from panel`,
+    });
+    res.json(await buildSuperAdminOverview(admin));
+  });
+
+  router.patch('/super-admin/tournaments/:code/visibility', async (req, res) => {
+    const admin = await requireSuperAdmin(req, res);
+    if (!admin) return;
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    const vis = normalizeVisibility(req.body?.visibility);
+    await execute('UPDATE tournaments SET visibility = ? WHERE id = ?', [vis, t.id]);
+    await emitSnapshot(t.code);
+    res.json(await buildSuperAdminOverview(admin));
+  });
+
+  router.delete('/super-admin/tournaments/:code', async (req, res) => {
+    const admin = await requireSuperAdmin(req, res);
+    if (!admin) return;
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    await execute('DELETE FROM tournaments WHERE id = ?', [t.id]);
+    res.json(await buildSuperAdminOverview(admin));
   });
 
   return router;

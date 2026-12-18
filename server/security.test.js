@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRateLimiter, escapeHtml, isAllowedCorsOrigin, sanitizeImageUrl } from './security.js';
 import { canAccessTournamentViewer, normalizeVisibility } from './db.js';
+import { isSuperAdminPhone, isSuperAdminSession } from './auth.js';
 
 test('escapeHtml neutralizes HTML injection characters', () => {
   assert.equal(
@@ -71,4 +72,23 @@ test('isAllowedCorsOrigin allows LELOM and localhost origins and blocks unrelate
   assert.equal(isAllowedCorsOrigin('https://lelom-auction.vercel.app', { headers: {} }), true);
   assert.equal(isAllowedCorsOrigin('http://localhost:5173', { headers: {} }), true);
   assert.equal(isAllowedCorsOrigin('https://evil-site.example.com', { headers: { host: 'lelom-auction.vercel.app' } }), false);
+});
+
+test('Super Admin requires configured SUPER_ADMIN_PHONES and phone loginMethod', () => {
+  const prev = process.env.SUPER_ADMIN_PHONES;
+  try {
+    process.env.SUPER_ADMIN_PHONES = '';
+    assert.equal(isSuperAdminPhone('+919999000011'), false);
+
+    process.env.SUPER_ADMIN_PHONES = '+919999000011, +918888000022';
+    assert.equal(isSuperAdminPhone('+91 99990 00011'), true);
+    assert.equal(isSuperAdminPhone('+917777000033'), false);
+
+    const dbUser = { id: 42, phone: '+919999000011', email: 'dev@example.com' };
+    assert.equal(isSuperAdminSession(dbUser, { id: 42, loginMethod: 'phone' }), true);
+    assert.equal(isSuperAdminSession(dbUser, { id: 42, loginMethod: 'email' }), false);
+    assert.equal(isSuperAdminSession(dbUser, { id: 99, loginMethod: 'phone' }), false);
+  } finally {
+    process.env.SUPER_ADMIN_PHONES = prev;
+  }
 });

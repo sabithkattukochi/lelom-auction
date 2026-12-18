@@ -33,6 +33,26 @@ export function normalizeEmail(value) {
   return String(value || '').trim().toLowerCase();
 }
 
+export function getSuperAdminPhones() {
+  return String(process.env.SUPER_ADMIN_PHONES || '')
+    .split(',')
+    .map((p) => normalizePhone(p))
+    .filter((p) => p.length >= 7);
+}
+
+export function isSuperAdminPhone(phone) {
+  const clean = normalizePhone(phone);
+  if (!clean || clean.length < 7) return false;
+  return getSuperAdminPhones().includes(clean);
+}
+
+export function isSuperAdminSession(dbUser, tokenPayload) {
+  if (!dbUser || !tokenPayload) return false;
+  if (tokenPayload.loginMethod !== 'phone') return false;
+  if (Number(dbUser.id) !== Number(tokenPayload.id)) return false;
+  return isSuperAdminPhone(dbUser.phone);
+}
+
 export function signToken(payload) {
   const body = Buffer.from(
     JSON.stringify({

@@ -20,9 +20,10 @@ import {
   Globe,
   Link2,
   Lock,
+  ShieldCheck,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
-import { clearAuthSession, getStoredUser } from '../lib/auth.js';
+import { clearAuthSession, getAuthToken, getStoredUser } from '../lib/auth.js';
 import { formatMoney, fromDatetimeLocalValue, SPORTS_LIST } from '../lib/format.js';
 import { AuthModal } from '../components/AuthModal.jsx';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
@@ -95,6 +96,16 @@ export function HomePortal() {
 
   useEffect(() => {
     loadData();
+    if (getAuthToken()) {
+      apiRequest('/auth/me')
+        .then((res) => {
+          if (res?.user) {
+            setUser(res.user);
+            localStorage.setItem('lelom_auth_user', JSON.stringify(res.user));
+          }
+        })
+        .catch(() => {});
+    }
     const onAuthChanged = () => {
       setUser(getStoredUser());
       loadData();
@@ -195,6 +206,14 @@ export function HomePortal() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            {user?.isSuperAdmin && (
+              <Link
+                to="/super-admin"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-black uppercase text-rose-300 hover:bg-rose-500/25"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" /> Super Admin
+              </Link>
+            )}
             {user ? (
               <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#131722] px-3 py-1.5 text-xs">
                 <div className="hidden sm:block text-right">
@@ -888,6 +907,13 @@ export function HomePortal() {
         tournament={shareTournament}
         onClose={() => setShareTournament(null)}
       />
+
+      <footer className="mx-auto mt-14 max-w-6xl border-t border-slate-900 px-4 pt-6 flex items-center justify-between text-[11px] text-slate-600">
+        <span>LELOM Sports Auction Platform</span>
+        <Link to="/super-admin" className="hover:text-amber-400 transition">
+          Developer Super Admin Console
+        </Link>
+      </footer>
     </div>
   );
 }
