@@ -42,10 +42,19 @@ import {
   Share2,
   Globe,
   Link2,
+  Unlock,
+  CalendarClock,
 } from 'lucide-react';
 import { apiRequest, useTournamentLive } from '../lib/api.js';
 import { getStoredUser } from '../lib/auth.js';
-import { formatMoney, getCategoriesForSport, JERSEY_SIZES, SPORTS_LIST } from '../lib/format.js';
+import {
+  formatMoney,
+  fromDatetimeLocalValue,
+  getCategoriesForSport,
+  JERSEY_SIZES,
+  SPORTS_LIST,
+  toDatetimeLocalValue,
+} from '../lib/format.js';
 import {
   downloadAllTeamsCsv,
   downloadAllTeamsExcel,
@@ -206,6 +215,11 @@ export function AuctioneerConsole() {
         shot_clock_seconds: Number(tournament.shot_clock_seconds) || 0,
         paddle_mode: Boolean(tournament.paddle_mode),
         visibility: tournament.visibility || 'PUBLIC',
+        registration_locked: Boolean(tournament.registration_locked),
+        registration_deadline: toDatetimeLocalValue(tournament.registration_deadline),
+        registration_lock_on_max:
+          tournament.registration_lock_on_max === undefined ? true : Boolean(tournament.registration_lock_on_max),
+        registration_cap_basis: tournament.registration_cap_basis || 'REGISTERED',
       });
     }
   }, [tournament, infoForm]);
@@ -409,7 +423,10 @@ export function AuctioneerConsole() {
     e.preventDefault();
     setInfoSaved(false);
     try {
-      await apiCall('', 'PATCH', infoForm);
+      await apiCall('', 'PATCH', {
+        ...infoForm,
+        registration_deadline: fromDatetimeLocalValue(infoForm.registration_deadline),
+      });
       setInfoSaved(true);
       setTimeout(() => setInfoSaved(false), 3000);
     } catch {
@@ -1065,6 +1082,72 @@ export function AuctioneerConsole() {
         {/* TAB 2: PLAYERS MODULE (APPROVE / REJECT / ADD / EDIT / DELETE / BULK / RETAIN) */}
         {tab === 'PLAYERS' && (
           <div className="space-y-4">
+            {/* Quick Registration Lock & Status Bar */}
+            {tournament.registrationStatus && (
+              <div
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs ${
+                  tournament.registrationStatus.isOpen
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-100'
+                    : 'border-rose-500/40 bg-rose-500/15 text-rose-100'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {tournament.registrationStatus.isOpen ? (
+                    <Unlock className="h-4 w-4 text-emerald-400 shrink-0" />
+                  ) : (
+                    <Lock className="h-4 w-4 text-rose-400 shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-black uppercase tracking-wider">
+                      {tournament.registrationStatus.isOpen ? 'Player Registrations Open' : 'Player Registrations Locked'}
+                    </div>
+                    <div className="text-[11px] opacity-85 truncate">
+                      {tournament.registrationStatus.isOpen
+                        ? `${tournament.registrationStatus.usedCount}/${tournament.registrationStatus.maxPlayers} spots used (${tournament.registrationStatus.remainingSlots} left)${
+                            tournament.registration_deadline
+                              ? ` • Closes ${new Date(tournament.registration_deadline).toLocaleString()}`
+                              : ''
+                          }`
+                        : tournament.registrationStatus.message}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      const nextLocked = !Boolean(tournament.registration_locked);
+                      await apiCall('', 'PATCH', { registration_locked: nextLocked });
+                      setInfoForm((f) => (f ? { ...f, registration_locked: nextLocked } : f));
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black uppercase cursor-pointer ${
+                      tournament.registration_locked
+                        ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                        : 'bg-rose-600 text-white hover:bg-rose-500'
+                    }`}
+                  >
+                    {tournament.registration_locked ? (
+                      <>
+                        <Unlock className="h-3.5 w-3.5" /> Unlock Registrations
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="h-3.5 w-3.5" /> Lock Manually
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('INFO')}
+                    className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] font-bold text-slate-200 hover:border-amber-400 cursor-pointer"
+                  >
+                    Lock Rules
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-2xl border border-slate-800 bg-[#131722] p-3 text-xs">
               <div>
                 <div className="text-[10px] font-bold uppercase text-slate-400">Payment Proofs</div>
@@ -2209,6 +2292,73 @@ export function AuctioneerConsole() {
                   <input value={infoForm.upi_id} onChange={(e) => setInfoForm({ ...infoForm, upi_id: e.target.value })} placeholder="UPI ID" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
                   <input value={infoForm.upi_payee_name} onChange={(e) => setInfoForm({ ...infoForm, upi_payee_name: e.target.value })} placeholder="Payee Name" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
                 </div>
+              </div>
+
+              {/* Player Registration Lock & Auto-Close Conditions */}
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase text-white">
+                  <CalendarClock className="h-4 w-4 text-amber-400" /> Player Registration Lock &amp; Limits
+                </div>
+
+                <label className="flex items-center justify-between gap-3 cursor-pointer rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+                  <div>
+                    <div className="text-xs font-extrabold text-white">Lock Registrations Manually</div>
+                    <div className="text-[11px] text-slate-400">Immediately disable new public player signups regardless of date or slots</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(infoForm.registration_locked)}
+                    onChange={(e) => setInfoForm({ ...infoForm, registration_locked: e.target.checked })}
+                    className="h-5 w-5 accent-rose-500 cursor-pointer shrink-0"
+                  />
+                </label>
+
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-bold uppercase text-slate-400">Registration Last Date &amp; Time</label>
+                      {infoForm.registration_deadline && (
+                        <button
+                          type="button"
+                          onClick={() => setInfoForm({ ...infoForm, registration_deadline: '' })}
+                          className="text-[10px] text-amber-400 underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="datetime-local"
+                      value={infoForm.registration_deadline || ''}
+                      onChange={(e) => setInfoForm({ ...infoForm, registration_deadline: e.target.value })}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Count Max Limit Based On</label>
+                    <select
+                      value={infoForm.registration_cap_basis || 'REGISTERED'}
+                      onChange={(e) => setInfoForm({ ...infoForm, registration_cap_basis: e.target.value })}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                    >
+                      <option value="REGISTERED">Total Registered (Pending + Approved)</option>
+                      <option value="APPROVED">Approved Players Only</option>
+                    </select>
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between gap-3 cursor-pointer pt-1">
+                  <div>
+                    <div className="text-xs font-extrabold text-white">Auto-Lock When Maximum Players ({infoForm.max_players}) Completed</div>
+                    <div className="text-[11px] text-slate-400">Automatically close registration form once capacity is reached</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(infoForm.registration_lock_on_max)}
+                    onChange={(e) => setInfoForm({ ...infoForm, registration_lock_on_max: e.target.checked })}
+                    className="h-5 w-5 accent-amber-400 cursor-pointer shrink-0"
+                  />
+                </label>
               </div>
 
               {infoSaved && (

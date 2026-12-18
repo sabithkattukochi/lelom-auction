@@ -34,3 +34,18 @@ export const JERSEY_SIZES = ['Small', 'Medium', 'Large', 'XL', 'XXL', 'XXXL'];
 export function getCategoriesForSport(sport) {
   return SPORT_CATEGORIES[String(sport || 'cricket').toLowerCase()] || SPORT_CATEGORIES.cricket;
 }
+
+export function toDatetimeLocalValue(raw) {
+  if (!raw) return '';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function fromDatetimeLocalValue(localVal) {
+  const s = String(localVal || '').trim();
+  if (!s) return '';
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString();
+}

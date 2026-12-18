@@ -69,6 +69,62 @@ export function findPlayerConflicts(players) {
   return { duplicatePhones, duplicateJerseys };
 }
 
+/**
+ * Evaluate whether new player registrations are open or locked due to
+ * manual lock, passed deadline, or reached maximum player capacity.
+ */
+export function evaluateRegistrationStatus(tournament, { activeCount = 0, approvedCount = 0, now = Date.now() } = {}) {
+  const manualLocked = Boolean(tournament?.registration_locked);
+  const lockOnMax =
+    tournament?.registration_lock_on_max === undefined ? true : Boolean(Number(tournament.registration_lock_on_max));
+  const capBasis =
+    String(tournament?.registration_cap_basis || 'REGISTERED').toUpperCase() === 'APPROVED'
+      ? 'APPROVED'
+      : 'REGISTERED';
+  const maxPlayers = Math.max(1, Number(tournament?.max_players) || 120);
+  const usedCount = capBasis === 'APPROVED' ? Number(approvedCount) || 0 : Number(activeCount) || 0;
+  const remainingSlots = Math.max(0, maxPlayers - usedCount);
+
+  const rawDeadline = String(tournament?.registration_deadline || '').trim();
+  const parsedDeadline = rawDeadline ? Date.parse(rawDeadline) : NaN;
+  const deadlineMs = Number.isFinite(parsedDeadline) ? parsedDeadline : null;
+  const deadlineExpired = Boolean(deadlineMs !== null && now > deadlineMs);
+  const capReached = Boolean(lockOnMax && usedCount >= maxPlayers);
+
+  let isOpen = true;
+  let reason = null;
+  let message = 'Player registrations are open.';
+
+  if (manualLocked) {
+    isOpen = false;
+    reason = 'MANUAL';
+    message = 'Player registrations have been locked by the organiser.';
+  } else if (deadlineExpired) {
+    isOpen = false;
+    reason = 'DEADLINE';
+    message = 'Player registration last date and time has passed.';
+  } else if (capReached) {
+    isOpen = false;
+    reason = 'MAX_PLAYERS';
+    message = `Registrations closed — maximum player limit (${maxPlayers}) reached.`;
+  }
+
+  return {
+    isOpen,
+    reason,
+    message,
+    manualLocked,
+    lockOnMax,
+    capBasis,
+    deadline: rawDeadline || '',
+    deadlineExpired,
+    capReached,
+    maxPlayers,
+    usedCount,
+    remainingSlots,
+  };
+}
+
 export function getBidIncrementForAmount(tournament, currentBid) {
   if (tournament.increment_rules_json) {
     try {

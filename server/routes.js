@@ -17,7 +17,7 @@ import {
   recordAuditLog,
 } from './db.js';
 import { registerSseClient } from './wsHub.js';
-import { computeNextBidAmount, validateBidAttempt } from './auctionEngine.js';
+import { computeNextBidAmount, evaluateRegistrationStatus, validateBidAttempt } from './auctionEngine.js';
 import {
   extractBearerUser,
   generateInviteToken,
@@ -500,6 +500,11 @@ export function createApiRouter({ broadcastTournament }) {
     const paddleMode = b.paddle_mode ? 1 : 0;
     const visibility = normalizeVisibility(b.visibility);
     const shareAccessToken = generateInviteToken();
+    const regLocked = b.registration_locked ? 1 : 0;
+    const regDeadline = String(b.registration_deadline || '').trim();
+    const regLockOnMax = b.registration_lock_on_max === false || b.registration_lock_on_max === 0 ? 0 : 1;
+    const regCapBasis =
+      String(b.registration_cap_basis || 'REGISTERED').toUpperCase() === 'APPROVED' ? 'APPROVED' : 'REGISTERED';
 
     const created = await insertRow(
       `
@@ -511,8 +516,9 @@ export function createApiRouter({ broadcastTournament }) {
         upi_id, upi_payee_name, upi_phone, upi_qr_url,
         auctioneer_name, auctioneer_image_url, sponsors_json, sponsor_config_json, prize_pool, match_format, helpline, avail_mode,
         shot_clock_seconds, paddle_mode, visibility, share_access_token,
+        registration_locked, registration_deadline, registration_lock_on_max, registration_cap_basis,
         owner_user_id, panel_invite_token
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       [
         code,
@@ -552,6 +558,10 @@ export function createApiRouter({ broadcastTournament }) {
         paddleMode,
         visibility,
         shareAccessToken,
+        regLocked,
+        regDeadline,
+        regLockOnMax,
+        regCapBasis,
         user.id,
         inviteToken,
       ]
@@ -626,6 +636,26 @@ export function createApiRouter({ broadcastTournament }) {
     const nextPaddleMode = b.paddle_mode !== undefined ? (b.paddle_mode ? 1 : 0) : Number(t.paddle_mode) || 0;
     const nextVisibility = b.visibility !== undefined ? normalizeVisibility(b.visibility) : normalizeVisibility(t.visibility);
     const nextShareToken = b.regenerate_share_token ? generateInviteToken() : t.share_access_token || generateInviteToken();
+    const nextRegLocked =
+      b.registration_locked !== undefined ? (b.registration_locked ? 1 : 0) : Number(t.registration_locked) || 0;
+    const nextRegDeadline =
+      b.registration_deadline !== undefined ? String(b.registration_deadline || '').trim() : String(t.registration_deadline || '');
+    const nextRegLockOnMax =
+      b.registration_lock_on_max !== undefined
+        ? b.registration_lock_on_max
+          ? 1
+          : 0
+        : t.registration_lock_on_max === undefined
+        ? 1
+        : Number(t.registration_lock_on_max);
+    const nextRegCapBasis =
+      b.registration_cap_basis !== undefined
+        ? String(b.registration_cap_basis).toUpperCase() === 'APPROVED'
+          ? 'APPROVED'
+          : 'REGISTERED'
+        : String(t.registration_cap_basis || 'REGISTERED').toUpperCase() === 'APPROVED'
+        ? 'APPROVED'
+        : 'REGISTERED';
 
     await execute(
       `
@@ -637,7 +667,8 @@ export function createApiRouter({ broadcastTournament }) {
         upi_id = ?, upi_payee_name = ?, upi_phone = ?, upi_qr_url = ?,
         auctioneer_name = ?, auctioneer_image_url = ?, sponsors_json = ?, sponsor_config_json = ?,
         prize_pool = ?, match_format = ?, helpline = ?, avail_mode = ?,
-        shot_clock_seconds = ?, paddle_mode = ?, visibility = ?, share_access_token = ?
+        shot_clock_seconds = ?, paddle_mode = ?, visibility = ?, share_access_token = ?,
+        registration_locked = ?, registration_deadline = ?, registration_lock_on_max = ?, registration_cap_basis = ?
       WHERE id = ?
     `,
       [
@@ -677,6 +708,10 @@ export function createApiRouter({ broadcastTournament }) {
         nextPaddleMode,
         nextVisibility,
         nextShareToken,
+        nextRegLocked,
+        nextRegDeadline,
+        nextRegLockOnMax,
+        nextRegCapBasis,
         t.id,
       ]
     );
@@ -1035,13 +1070,16 @@ export function createApiRouter({ broadcastTournament }) {
       return res.status(400).json({ error: 'Payment screenshot is required for this tournament.' });
     }
 
-    const activeRow = await queryOne(
-      "SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status != 'REJECTED'",
-      [t.id]
-    );
+    const [activeRow, approvedRow] = await Promise.all([
+      queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status != 'REJECTED'", [t.id]),
+      queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED'", [t.id]),
+    ]);
     const activeCount = Number(activeRow?.c || 0);
-    if (activeCount >= Number(t.max_players || 120)) {
-      return res.status(400).json({ error: `Tournament maximum players (${t.max_players}) limit reached.` });
+    const approvedCount = Number(approvedRow?.c || 0);
+    const regStatus = evaluateRegistrationStatus(t, { activeCount, approvedCount });
+    if (!regStatus.isOpen) {
+      const codeStatus = regStatus.reason === 'MANUAL' || regStatus.reason === 'DEADLINE' ? 403 : 400;
+      return res.status(codeStatus).json({ error: regStatus.message, registrationStatus: regStatus });
     }
 
     const maxLotRow = await queryOne('SELECT COALESCE(MAX(lot_number), 0) AS max_lot FROM players WHERE tournament_id = ?', [

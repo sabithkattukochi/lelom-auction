@@ -146,6 +146,7 @@ export function TournamentViewPage() {
   }
 
   const sponsors = tournament.sponsors || [];
+  const regOpen = tournament.registrationStatus?.isOpen !== false;
 
   return (
     <div className="min-h-screen bg-[#0b0d12] text-slate-100 pb-24">
@@ -179,12 +180,18 @@ export function TournamentViewPage() {
             >
               <Share2 className="h-3.5 w-3.5" /> Share
             </button>
-            <Link
-              to={withShareKey(`/t/${tournament.code}/register`)}
-              className="rounded-lg bg-amber-400 px-2.5 py-1.5 text-[11px] font-black text-slate-950 hover:bg-amber-300"
-            >
-              + Player Reg
-            </Link>
+            {regOpen ? (
+              <Link
+                to={withShareKey(`/t/${tournament.code}/register`)}
+                className="rounded-lg bg-amber-400 px-2.5 py-1.5 text-[11px] font-black text-slate-950 hover:bg-amber-300"
+              >
+                + Player Reg
+              </Link>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-[10px] font-extrabold text-rose-300">
+                <Lock className="h-3 w-3" /> Reg Closed
+              </span>
+            )}
             <Link
               to={withShareKey(`/t/${tournament.code}/projector`)}
               className="rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-300 hover:text-amber-400"
@@ -383,12 +390,14 @@ export function TournamentViewPage() {
                     The organising panel will bring the next player onto the block shortly.
                   </p>
                   <div className="pt-2 flex justify-center gap-2">
-                    <Link
-                      to={withShareKey(`/t/${tournament.code}/register`)}
-                      className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950"
-                    >
-                      + Register Player
-                    </Link>
+                    {regOpen && (
+                      <Link
+                        to={withShareKey(`/t/${tournament.code}/register`)}
+                        className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950"
+                      >
+                        + Register Player
+                      </Link>
+                    )}
                     {isOrganizer && (
                       <Link
                         to={`/t/${tournament.code}/console`}
@@ -484,12 +493,18 @@ export function TournamentViewPage() {
             <SponsorDisplay tournament={tournament} placement="PLAYERS" variant="strip" />
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-2xl font-black uppercase text-white">Players</h2>
-              <Link
-                to={withShareKey(`/t/${tournament.code}/register`)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
-              >
-                <UserPlus className="h-3.5 w-3.5" /> Register New Player
-              </Link>
+              {regOpen ? (
+                <Link
+                  to={withShareKey(`/t/${tournament.code}/register`)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
+                >
+                  <UserPlus className="h-3.5 w-3.5" /> Register New Player
+                </Link>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-300">
+                  <Lock className="h-3.5 w-3.5" /> Registrations Closed
+                </span>
+              )}
             </div>
 
             {/* Most Expensive Player Highlight */}
@@ -753,12 +768,18 @@ export function TournamentViewPage() {
               >
                 <Share2 className="h-4 w-4" /> Share Link / QR
               </button>
-              <Link
-                to={withShareKey(`/t/${tournament.code}/register`)}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3.5 text-xs sm:text-sm font-black uppercase text-slate-950 hover:bg-amber-300"
-              >
-                <UserPlus className="h-4 w-4" /> Register Player
-              </Link>
+              {regOpen ? (
+                <Link
+                  to={withShareKey(`/t/${tournament.code}/register`)}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3.5 text-xs sm:text-sm font-black uppercase text-slate-950 hover:bg-amber-300"
+                >
+                  <UserPlus className="h-4 w-4" /> Register Player
+                </Link>
+              ) : (
+                <div className="inline-flex items-center justify-center gap-2 rounded-2xl border border-rose-500/35 bg-rose-500/15 py-3.5 text-xs sm:text-sm font-bold uppercase text-rose-300">
+                  <Lock className="h-4 w-4" /> Registrations Closed
+                </div>
+              )}
               {isOrganizer && (
                 <Link
                   to={`/t/${tournament.code}/console`}

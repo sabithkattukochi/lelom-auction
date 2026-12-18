@@ -6,6 +6,7 @@ import {
   validateBidAttempt,
   getBidIncrementForAmount,
   findPlayerConflicts,
+  evaluateRegistrationStatus,
 } from './auctionEngine.js';
 
 const baseTournament = {
@@ -104,4 +105,40 @@ test('computeTeamFinancials builds roleBreakdown and findPlayerConflicts flags d
   assert.equal(conflicts.duplicatePhones.has('9999999999'), false);
   assert.equal(conflicts.duplicateJerseys.has('7'), true);
   assert.equal(conflicts.duplicateJerseys.has('NIL'), false);
+});
+
+test('evaluateRegistrationStatus enforces manual lock, deadline, and max player limit', () => {
+  const open = evaluateRegistrationStatus(
+    { max_players: 10, registration_locked: 0, registration_lock_on_max: 1 },
+    { activeCount: 4, approvedCount: 2, now: 1000 }
+  );
+  assert.equal(open.isOpen, true);
+  assert.equal(open.remainingSlots, 6);
+
+  const manual = evaluateRegistrationStatus(
+    { max_players: 10, registration_locked: 1 },
+    { activeCount: 1, now: 1000 }
+  );
+  assert.equal(manual.isOpen, false);
+  assert.equal(manual.reason, 'MANUAL');
+
+  const pastDeadline = evaluateRegistrationStatus(
+    { max_players: 10, registration_deadline: '2026-01-01T00:00:00.000Z' },
+    { activeCount: 1, now: Date.parse('2026-01-01T00:00:01.000Z') }
+  );
+  assert.equal(pastDeadline.isOpen, false);
+  assert.equal(pastDeadline.reason, 'DEADLINE');
+
+  const capped = evaluateRegistrationStatus(
+    { max_players: 5, registration_lock_on_max: 1, registration_cap_basis: 'APPROVED' },
+    { activeCount: 5, approvedCount: 4, now: 1000 }
+  );
+  assert.equal(capped.isOpen, true);
+
+  const cappedApproved = evaluateRegistrationStatus(
+    { max_players: 5, registration_lock_on_max: 1, registration_cap_basis: 'APPROVED' },
+    { activeCount: 6, approvedCount: 5, now: 1000 }
+  );
+  assert.equal(cappedApproved.isOpen, false);
+  assert.equal(cappedApproved.reason, 'MAX_PLAYERS');
 });

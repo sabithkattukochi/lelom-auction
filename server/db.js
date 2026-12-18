@@ -4,7 +4,12 @@ import crypto from 'node:crypto';
 import pg from 'pg';
 import { get, put } from '@vercel/blob';
 import { attachDatabasePool } from '@vercel/functions';
-import { computeTeamFinancials, findPlayerConflicts, getBidIncrementForAmount } from './auctionEngine.js';
+import {
+  computeTeamFinancials,
+  evaluateRegistrationStatus,
+  findPlayerConflicts,
+  getBidIncrementForAmount,
+} from './auctionEngine.js';
 
 const { Pool, Client } = pg;
 
@@ -104,6 +109,10 @@ const PG_SCHEMA_SQL = `
     panel_invite_token TEXT NOT NULL,
     visibility TEXT NOT NULL DEFAULT 'PUBLIC',
     share_access_token TEXT DEFAULT '',
+    registration_locked INTEGER NOT NULL DEFAULT 0,
+    registration_deadline TEXT DEFAULT '',
+    registration_lock_on_max INTEGER NOT NULL DEFAULT 1,
+    registration_cap_basis TEXT NOT NULL DEFAULT 'REGISTERED',
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
     leading_team_id INTEGER DEFAULT NULL,
@@ -203,6 +212,10 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS sponsor_config_json TEXT DEFAULT '{"mode":"STATIC","placements":["INFO"]}';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'PUBLIC';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS share_access_token TEXT DEFAULT '';
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_locked INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_deadline TEXT DEFAULT '';
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_lock_on_max INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_cap_basis TEXT NOT NULL DEFAULT 'REGISTERED';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS is_retained INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT DEFAULT '';
 `;
@@ -271,6 +284,10 @@ const SQLITE_SCHEMA_SQL = `
     panel_invite_token TEXT NOT NULL,
     visibility TEXT NOT NULL DEFAULT 'PUBLIC',
     share_access_token TEXT DEFAULT '',
+    registration_locked INTEGER NOT NULL DEFAULT 0,
+    registration_deadline TEXT DEFAULT '',
+    registration_lock_on_max INTEGER NOT NULL DEFAULT 1,
+    registration_cap_basis TEXT NOT NULL DEFAULT 'REGISTERED',
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
     leading_team_id INTEGER DEFAULT NULL,
@@ -388,6 +405,10 @@ function openSqliteAt(dbPath) {
   ensureColumn('tournaments', 'sponsor_config_json', "TEXT DEFAULT '{\"mode\":\"STATIC\",\"placements\":[\"INFO\"]}'");
   ensureColumn('tournaments', 'visibility', "TEXT NOT NULL DEFAULT 'PUBLIC'");
   ensureColumn('tournaments', 'share_access_token', "TEXT DEFAULT ''");
+  ensureColumn('tournaments', 'registration_locked', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('tournaments', 'registration_deadline', "TEXT DEFAULT ''");
+  ensureColumn('tournaments', 'registration_lock_on_max', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('tournaments', 'registration_cap_basis', "TEXT NOT NULL DEFAULT 'REGISTERED'");
   ensureColumn('players', 'is_retained', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('users', 'password_hash', "TEXT DEFAULT ''");
   sqliteDb = db;
@@ -690,8 +711,9 @@ export async function listTournaments(viewerUser = null) {
         return null;
       }
 
-      const [teamsRow, approvedRow, pendingRow, soldRow] = await Promise.all([
+      const [teamsRow, activeRegRow, approvedRow, pendingRow, soldRow] = await Promise.all([
         queryOne('SELECT COUNT(*) AS c FROM teams WHERE tournament_id = ?', [t.id]),
+        queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status != 'REJECTED'", [t.id]),
         queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED'", [t.id]),
         canManage
           ? queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'PENDING'", [t.id])
@@ -702,18 +724,23 @@ export async function listTournaments(viewerUser = null) {
         ),
       ]);
 
+      const activeCount = Number(activeRegRow?.c || 0);
+      const approvedCount = Number(approvedRow?.c || 0);
+      const registrationStatus = evaluateRegistrationStatus(t, { activeCount, approvedCount });
+
       const { panel_invite_token: _tok, share_access_token, ...safe } = t;
       return {
         ...safe,
         visibility,
         ...(canManage ? { share_access_token } : {}),
         canManage,
+        registrationStatus,
         sponsors: parseJsonSafe(t.sponsors_json, []),
         sponsor_config: normalizeSponsorConfig(t.sponsor_config_json),
         auction_sets: parseJsonSafe(t.auction_sets_json, []),
         increment_rules: parseJsonSafe(t.increment_rules_json, []),
         teamsCount: Number(teamsRow?.c || 0),
-        approvedPlayersCount: Number(approvedRow?.c || 0),
+        approvedPlayersCount: approvedCount,
         pendingPlayersCount: Number(pendingRow?.c || 0),
         soldCount: Number(soldRow?.c || 0),
       };
@@ -949,12 +976,27 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     ? rawPaddleRequests.filter((r) => !activePlayer || Number(r.playerId) === Number(activePlayer.id))
     : [];
 
+  const activeNonRejectedCount = allPlayers.filter((p) => p.approval_status !== 'REJECTED').length;
+  const registrationStatus = evaluateRegistrationStatus(tournament, {
+    activeCount: activeNonRejectedCount,
+    approvedCount: approvedList.length,
+  });
+
   return {
     tournament: {
       ...safeTournament,
       visibility: normalizeVisibility(tournament.visibility),
       organiser_whatsapp: organiserWhatsapp,
       ...(includeOrganizerPrivate ? { panel_invite_token, share_access_token } : {}),
+      registrationStatus,
+      registration_locked: Boolean(tournament.registration_locked),
+      registration_lock_on_max:
+        tournament.registration_lock_on_max === undefined ? true : Boolean(Number(tournament.registration_lock_on_max)),
+      registration_deadline: tournament.registration_deadline || '',
+      registration_cap_basis:
+        String(tournament.registration_cap_basis || 'REGISTERED').toUpperCase() === 'APPROVED'
+          ? 'APPROVED'
+          : 'REGISTERED',
       sponsors: parseJsonSafe(tournament.sponsors_json, []),
       sponsor_config: normalizeSponsorConfig(tournament.sponsor_config_json),
       auction_sets: parseJsonSafe(tournament.auction_sets_json, []),

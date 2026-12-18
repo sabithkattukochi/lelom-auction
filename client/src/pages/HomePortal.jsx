@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { clearAuthSession, getStoredUser } from '../lib/auth.js';
-import { formatMoney, SPORTS_LIST } from '../lib/format.js';
+import { formatMoney, fromDatetimeLocalValue, SPORTS_LIST } from '../lib/format.js';
 import { AuthModal } from '../components/AuthModal.jsx';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
@@ -72,6 +72,8 @@ export function HomePortal() {
     helpline: '',
     avail_mode: 'NEXT',
     visibility: 'PUBLIC',
+    registration_deadline: '',
+    registration_lock_on_max: true,
     coOrganizers: [],
   });
   const [coOrgDraft, setCoOrgDraft] = useState({ name: '', phone: '', email: '' });
@@ -136,7 +138,10 @@ export function HomePortal() {
     try {
       const res = await apiRequest('/tournaments', {
         method: 'POST',
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          ...form,
+          registration_deadline: fromDatetimeLocalValue(form.registration_deadline),
+        }),
       });
       for (const co of form.coOrganizers) {
         await apiRequest(`/tournaments/${res.tournament.code}/panel/members`, {
@@ -421,13 +426,19 @@ export function HomePortal() {
                         <Info className="h-3.5 w-3.5" />
                         Open Tournament
                       </Link>
-                      <Link
-                        to={`/t/${t.code}/register`}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2.5 text-xs font-extrabold text-emerald-300 hover:bg-emerald-500/25 transition"
-                      >
-                        <UserPlus className="h-3.5 w-3.5" />
-                        Register Player
-                      </Link>
+                      {t.registrationStatus?.isOpen === false ? (
+                        <span className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-bold text-rose-300">
+                          <Lock className="h-3.5 w-3.5" /> Reg Closed
+                        </span>
+                      ) : (
+                        <Link
+                          to={`/t/${t.code}/register`}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2.5 text-xs font-extrabold text-emerald-300 hover:bg-emerald-500/25 transition"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" />
+                          Register Player
+                        </Link>
+                      )}
                     </div>
 
                     <div className={`grid gap-2 ${t.canManage ? 'grid-cols-3' : 'grid-cols-2'}`}>
@@ -758,6 +769,31 @@ export function HomePortal() {
                       </button>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Player Registration Deadline & Auto-Lock */}
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
+                <div className="text-xs font-extrabold uppercase text-white">Player Registration Lock Rules (Optional)</div>
+                <div className="grid sm:grid-cols-2 gap-3 items-center">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Registration Last Date &amp; Time</label>
+                    <input
+                      type="datetime-local"
+                      value={form.registration_deadline}
+                      onChange={(e) => setForm({ ...form, registration_deadline: e.target.value })}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                  <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3 cursor-pointer">
+                    <span className="text-xs font-bold text-slate-200">Auto-lock at Max Players ({form.max_players})</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.registration_lock_on_max)}
+                      onChange={(e) => setForm({ ...form, registration_lock_on_max: e.target.checked })}
+                      className="h-4 w-4 accent-amber-400 cursor-pointer"
+                    />
+                  </label>
                 </div>
               </div>
 

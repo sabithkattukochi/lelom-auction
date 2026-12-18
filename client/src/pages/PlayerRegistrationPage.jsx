@@ -14,6 +14,7 @@ import {
   User,
   MessageCircle,
   Download,
+  Lock,
 } from 'lucide-react';
 import { apiRequest, useTournamentLive, withShareKey } from '../lib/api.js';
 import { formatMoney, getCategoriesForSport, JERSEY_SIZES } from '../lib/format.js';
@@ -147,6 +148,39 @@ export function PlayerRegistrationPage() {
     );
   }
 
+  const regStatus = tournament.registrationStatus;
+  if (regStatus && !regStatus.isOpen) {
+    return (
+      <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-3xl border border-rose-500/40 bg-[#131722] p-7 text-center shadow-2xl space-y-4">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-rose-500/15 text-rose-400">
+            <Lock className="h-8 w-8" />
+          </div>
+          <h2 className="font-display text-3xl font-black uppercase text-white">Registrations Closed</h2>
+          <p className="text-sm text-slate-300">{regStatus.message}</p>
+          {tournament.organiser_whatsapp && (
+            <a
+              href={`https://wa.me/${tournament.organiser_whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(
+                `Hi, asking about player registration for ${tournament.name} (${tournament.code}).`
+              )}`}
+              target="_blank"
+              rel="noreferrer"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-xs font-black uppercase text-slate-950 hover:bg-emerald-400"
+            >
+              <MessageCircle className="h-4 w-4" /> Contact Organiser on WhatsApp
+            </a>
+          )}
+          <Link
+            to={withShareKey(`/t/${tournament.code}`)}
+            className="block rounded-xl border border-slate-700 py-2.5 text-xs font-bold text-slate-300 hover:bg-slate-800"
+          >
+            Back to Tournament
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   if (submitted) {
     return (
       <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center p-4">
@@ -251,6 +285,16 @@ export function PlayerRegistrationPage() {
       </header>
 
       <main className="mx-auto max-w-xl px-4 pt-5">
+        {regStatus?.isOpen && (regStatus.deadline || regStatus.remainingSlots <= 20) && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-2.5 text-xs text-amber-200">
+            <span>
+              <strong>{regStatus.remainingSlots}</strong> of {regStatus.maxPlayers} registration spots remaining
+            </span>
+            {regStatus.deadline && (
+              <span className="font-bold">Closes: {new Date(regStatus.deadline).toLocaleString()}</span>
+            )}
+          </div>
+        )}
         <SponsorDisplay tournament={tournament} placement="REGISTRATION" variant="strip" className="mb-4" />
         {tournament.banner_url && (
           <div className="relative mb-5 aspect-[16/9] overflow-hidden rounded-2xl border border-slate-800 bg-[#090b10]">
