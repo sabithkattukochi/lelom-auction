@@ -76,6 +76,7 @@ import { BulkImportModal } from '../components/BulkImportModal.jsx';
 import { RetainPlayerModal } from '../components/RetainPlayerModal.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
 import { SPONSOR_PLACEMENTS } from '../components/SponsorDisplay.jsx';
+import { GroupDrawPanel } from '../components/GroupDrawPanel.jsx';
 
 const emptyTeamForm = {
   id: null,
@@ -1776,7 +1777,8 @@ export function AuctioneerConsole() {
         {/* TAB 4: TOURNAMENT INFO & ORGANISING PANEL */}
         {tab === 'INFO' && infoForm && (
           <div className="grid gap-6 lg:grid-cols-12">
-            <form onSubmit={handleSaveInfo} className="lg:col-span-8 rounded-3xl border border-slate-800 bg-[#131722] p-6 space-y-5">
+            <div className="lg:col-span-8 space-y-6">
+            <form onSubmit={handleSaveInfo} className="rounded-3xl border border-slate-800 bg-[#131722] p-6 space-y-5">
               <h3 className="font-display text-2xl font-black uppercase text-white">Tournament Info &amp; Rules</h3>
 
               <div className="grid sm:grid-cols-2 gap-3">
@@ -2371,6 +2373,16 @@ export function AuctioneerConsole() {
                 Save Tournament Info
               </button>
             </form>
+
+            <GroupDrawPanel
+              tournament={tournament}
+              teams={teams}
+              canManage={isOrganizer}
+              busy={busy}
+              soundOn={soundOn}
+              onApiCall={apiCall}
+            />
+            </div>
 
             {/* Right: Organising Panel & Invite Link */}
             <aside className="lg:col-span-4 space-y-4">

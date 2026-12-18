@@ -113,6 +113,7 @@ const PG_SCHEMA_SQL = `
     registration_deadline TEXT DEFAULT '',
     registration_lock_on_max INTEGER NOT NULL DEFAULT 1,
     registration_cap_basis TEXT NOT NULL DEFAULT 'REGISTERED',
+    groups_data_json TEXT DEFAULT NULL,
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
     leading_team_id INTEGER DEFAULT NULL,
@@ -216,6 +217,7 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_deadline TEXT DEFAULT '';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_lock_on_max INTEGER NOT NULL DEFAULT 1;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_cap_basis TEXT NOT NULL DEFAULT 'REGISTERED';
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS groups_data_json TEXT DEFAULT NULL;
   ALTER TABLE players ADD COLUMN IF NOT EXISTS is_retained INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT DEFAULT '';
 `;
@@ -288,6 +290,7 @@ const SQLITE_SCHEMA_SQL = `
     registration_deadline TEXT DEFAULT '',
     registration_lock_on_max INTEGER NOT NULL DEFAULT 1,
     registration_cap_basis TEXT NOT NULL DEFAULT 'REGISTERED',
+    groups_data_json TEXT DEFAULT NULL,
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
     leading_team_id INTEGER DEFAULT NULL,
@@ -409,6 +412,7 @@ function openSqliteAt(dbPath) {
   ensureColumn('tournaments', 'registration_deadline', "TEXT DEFAULT ''");
   ensureColumn('tournaments', 'registration_lock_on_max', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('tournaments', 'registration_cap_basis', "TEXT NOT NULL DEFAULT 'REGISTERED'");
+  ensureColumn('tournaments', 'groups_data_json', 'TEXT DEFAULT NULL');
   ensureColumn('players', 'is_retained', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('users', 'password_hash', "TEXT DEFAULT ''");
   sqliteDb = db;
@@ -997,6 +1001,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
         String(tournament.registration_cap_basis || 'REGISTERED').toUpperCase() === 'APPROVED'
           ? 'APPROVED'
           : 'REGISTERED',
+      groups_data: parseJsonSafe(tournament.groups_data_json, null),
       sponsors: parseJsonSafe(tournament.sponsors_json, []),
       sponsor_config: normalizeSponsorConfig(tournament.sponsor_config_json),
       auction_sets: parseJsonSafe(tournament.auction_sets_json, []),

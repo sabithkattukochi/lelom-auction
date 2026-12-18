@@ -50,6 +50,7 @@ import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
+import { GroupDrawPanel } from '../components/GroupDrawPanel.jsx';
 
 export function TournamentViewPage() {
   const { code } = useParams();
@@ -846,6 +847,9 @@ export function TournamentViewPage() {
                 </div>
               </div>
             )}
+
+            {/* Groups & First Matches */}
+            <GroupDrawPanel tournament={tournament} teams={teams} readOnly />
 
             {/* Sponsors */}
             <SponsorDisplay tournament={tournament} placement="INFO" variant="grid" />

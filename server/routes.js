@@ -18,6 +18,7 @@ import {
 } from './db.js';
 import { registerSseClient } from './wsHub.js';
 import { computeNextBidAmount, evaluateRegistrationStatus, validateBidAttempt } from './auctionEngine.js';
+import { drawFirstMatchesPerGroup, generateTournamentGroups } from './groupEngine.js';
 import {
   extractBearerUser,
   generateInviteToken,
@@ -1734,6 +1735,149 @@ export function createApiRouter({ broadcastTournament }) {
       user: req._authUser,
       action: 'REQUEUE_UNSOLD',
       details: 'Moved all UNSOLD players back into auction queue',
+    });
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  // ---------------- GROUPS & FIRST MATCH DRAW ----------------
+  router.post('/tournaments/:code/groups/generate', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const b = req.body || {};
+    const numGroups = Math.max(2, Number(b.numGroups) || 2);
+    const minPerGroup = Math.max(1, Number(b.minPerGroup) || 1);
+    const maxPerGroup = Math.max(minPerGroup, Number(b.maxPerGroup) || 16);
+    const mode = String(b.mode || 'RANDOM').toUpperCase() === 'DRAW' ? 'DRAW' : 'RANDOM';
+    const constraints = Array.isArray(b.constraints) ? b.constraints : [];
+
+    const dbTeams = await queryAll('SELECT * FROM teams WHERE tournament_id = ? ORDER BY id ASC', [t.id]);
+    let pool = [];
+    if (Array.isArray(b.selectedTeamIds) && b.selectedTeamIds.length > 0) {
+      const idSet = new Set(b.selectedTeamIds.map((id) => String(id)));
+      pool = dbTeams.filter((tm) => idSet.has(String(tm.id)));
+    } else {
+      pool = [...dbTeams];
+    }
+
+    const requestedCount = b.targetTeamCount ? Math.max(2, Math.floor(Number(b.targetTeamCount))) : pool.length;
+    if (requestedCount < pool.length) {
+      pool = pool.slice(0, requestedCount);
+    } else if (requestedCount > pool.length) {
+      for (let i = pool.length + 1; i <= requestedCount; i++) {
+        pool.push({
+          id: `slot-${i}`,
+          name: `Team ${i}`,
+          short_name: `T${i}`,
+          color: '#64748b',
+          logo_url: '',
+          isPlaceholder: true,
+        });
+      }
+    }
+
+    const result = generateTournamentGroups({
+      teams: pool,
+      numGroups,
+      minPerGroup,
+      maxPerGroup,
+      constraints,
+      mode,
+    });
+
+    if (!result.ok) {
+      return res.status(400).json({ error: result.error });
+    }
+
+    const groupsData = {
+      config: {
+        numGroups,
+        minPerGroup,
+        maxPerGroup,
+        targetTeamCount: pool.length,
+        constraints,
+        mode: result.mode,
+      },
+      groups: result.groups,
+      firstMatchDraw: null,
+      generatedAt: new Date().toISOString(),
+    };
+
+    await execute('UPDATE tournaments SET groups_data_json = ? WHERE id = ?', [JSON.stringify(groupsData), t.id]);
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'GENERATE_GROUPS',
+      details: `Formed ${result.groups.length} groups (${pool.length} teams, mode: ${result.mode})`,
+    });
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.post('/tournaments/:code/groups/draw-matches', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    let groupsData = null;
+    try {
+      groupsData = t.groups_data_json ? JSON.parse(t.groups_data_json) : null;
+    } catch {
+      groupsData = null;
+    }
+    if (!groupsData?.groups?.length) {
+      return res.status(400).json({ error: 'Please form tournament groups first before drawing first matches.' });
+    }
+
+    const b = req.body || {};
+    const excludedTeamIds = Array.isArray(b.excludedTeamIds) ? b.excludedTeamIds : [];
+    const pairAllRound1 = Boolean(b.pairAllRound1);
+    const mode = String(b.mode || 'DRAW').toUpperCase() === 'RANDOM' ? 'RANDOM' : 'DRAW';
+
+    const drawRes = drawFirstMatchesPerGroup({
+      groups: groupsData.groups,
+      excludedTeamIds,
+      pairAllRound1,
+      mode,
+    });
+    if (!drawRes.ok) {
+      return res.status(400).json({ error: drawRes.error });
+    }
+
+    const nextGroupsData = {
+      ...groupsData,
+      firstMatchDraw: {
+        mode: drawRes.mode,
+        excludedTeamIds: drawRes.excludedTeamIds,
+        pairAllRound1: drawRes.pairAllRound1,
+        matches: drawRes.matches,
+        drawnAt: new Date().toISOString(),
+      },
+    };
+
+    await execute('UPDATE tournaments SET groups_data_json = ? WHERE id = ?', [JSON.stringify(nextGroupsData), t.id]);
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'DRAW_FIRST_MATCHES',
+      details: `Drew ${drawRes.matches.length} match(es) across groups (${drawRes.excludedTeamIds.length} excluded)`,
+    });
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.delete('/tournaments/:code/groups', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+    await execute('UPDATE tournaments SET groups_data_json = NULL WHERE id = ?', [t.id]);
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'CLEAR_GROUPS',
+      details: 'Cleared formed tournament groups & match draw',
     });
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
