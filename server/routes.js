@@ -26,6 +26,7 @@ import {
   hashOtp,
   hashPassword,
   isSuperAdminSession,
+  isSuperAdminSignupAllowed,
   normalizeEmail,
   normalizePhone,
   signToken,
@@ -310,6 +311,11 @@ export function createApiRouter({ broadcastTournament }) {
     if (existingEmail) {
       return res.status(409).json({ error: 'This email address is already registered. Please log in.' });
     }
+    if (!isSuperAdminSignupAllowed(cleanPhone, cleanEmail)) {
+      return res.status(403).json({
+        error: 'This phone number is reserved for the Super Admin. Sign up using the developer Gmail configured on the server.',
+      });
+    }
 
     if (!isEmailOtpConfigured()) {
       return res.status(503).json({
@@ -391,6 +397,11 @@ export function createApiRouter({ broadcastTournament }) {
     const existingEmail = await queryOne('SELECT id FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
     if (existingEmail) {
       return res.status(409).json({ error: 'This email address is already registered. Please log in.' });
+    }
+    if (!isSuperAdminSignupAllowed(cleanPhone, cleanEmail)) {
+      return res.status(403).json({
+        error: 'This phone number is reserved for the Super Admin. Sign up using the developer Gmail configured on the server.',
+      });
     }
 
     await execute('UPDATE auth_otps SET used = 1 WHERE id = ?', [otpRecord.id]);

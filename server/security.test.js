@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRateLimiter, escapeHtml, isAllowedCorsOrigin, sanitizeImageUrl } from './security.js';
 import { canAccessTournamentViewer, normalizeVisibility } from './db.js';
-import { isSuperAdminPhone, isSuperAdminSession } from './auth.js';
+import { isSuperAdminPhone, isSuperAdminSession, isSuperAdminSignupAllowed } from './auth.js';
 
 test('escapeHtml neutralizes HTML injection characters', () => {
   assert.equal(
@@ -88,7 +88,13 @@ test('Super Admin requires configured SUPER_ADMIN_PHONES and phone loginMethod',
     assert.equal(isSuperAdminSession(dbUser, { id: 42, loginMethod: 'phone' }), true);
     assert.equal(isSuperAdminSession(dbUser, { id: 42, loginMethod: 'email' }), false);
     assert.equal(isSuperAdminSession(dbUser, { id: 99, loginMethod: 'phone' }), false);
+
+    process.env.SMTP_USER = 'owner@gmail.com';
+    assert.equal(isSuperAdminSignupAllowed('+919999000011', 'stranger@gmail.com'), false);
+    assert.equal(isSuperAdminSignupAllowed('+919999000011', 'owner@gmail.com'), true);
+    assert.equal(isSuperAdminSignupAllowed('+917777000033', 'stranger@gmail.com'), true);
   } finally {
     process.env.SUPER_ADMIN_PHONES = prev;
+    delete process.env.SMTP_USER;
   }
 });

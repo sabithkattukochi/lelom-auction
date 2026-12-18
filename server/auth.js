@@ -46,6 +46,17 @@ export function isSuperAdminPhone(phone) {
   return getSuperAdminPhones().includes(clean);
 }
 
+export function isSuperAdminSignupAllowed(phone, email) {
+  if (!isSuperAdminPhone(phone)) return true;
+  const rawAllowed = process.env.SUPER_ADMIN_EMAILS || process.env.SMTP_USER || '';
+  const allowed = rawAllowed
+    .split(',')
+    .map((e) => normalizeEmail(e))
+    .filter(Boolean);
+  if (allowed.length === 0) return false;
+  return allowed.includes(normalizeEmail(email));
+}
+
 export function isSuperAdminSession(dbUser, tokenPayload) {
   if (!dbUser || !tokenPayload) return false;
   if (tokenPayload.loginMethod !== 'phone') return false;
