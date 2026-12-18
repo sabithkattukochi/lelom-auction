@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { MapPin, Zap, Maximize2, Minimize2, ArrowLeft, Volume2, VolumeX, Wifi, Shirt, Trophy, Flame, Hand } from 'lucide-react';
-import { useTournamentLive } from '../lib/api.js';
+import { useTournamentLive, withShareKey } from '../lib/api.js';
 import { formatMoney } from '../lib/format.js';
 import { playBidBeep, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
@@ -75,7 +75,7 @@ export function ProjectorView() {
 
       <header className="flex items-center justify-between gap-4 border-b border-slate-800/80 pb-3">
         <div className="flex items-center gap-3 min-w-0">
-          <Link to={`/t/${tournament.code}/console`} className="rounded-xl border border-slate-800 bg-slate-900/80 p-2 text-slate-400 hover:text-white">
+          <Link to={withShareKey(`/t/${tournament.code}`)} className="rounded-xl border border-slate-800 bg-slate-900/80 p-2 text-slate-400 hover:text-white">
             <ArrowLeft className="h-4 w-4" />
           </Link>
           {tournament.logo_url ? (

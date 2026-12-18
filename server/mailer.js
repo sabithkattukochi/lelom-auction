@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { escapeHtml } from './security.js';
 
 function getSmtpConfig() {
   const user = String(process.env.SMTP_USER || '').trim();
@@ -38,6 +39,8 @@ export async function sendEmailOtp({ to, name, otp }) {
   });
 
   const safeName = String(name || 'Organiser').trim();
+  const safeHtmlName = escapeHtml(safeName);
+  const safeHtmlOtp = escapeHtml(otp);
   await transporter.sendMail({
     from: cfg.from,
     to,
@@ -46,10 +49,10 @@ export async function sendEmailOtp({ to, name, otp }) {
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; background: #0b0d12; color: #f8fafc; padding: 28px; border-radius: 16px; border: 1px solid #1e293b;">
         <div style="font-size: 20px; font-weight: 900; color: #facc15; letter-spacing: 1px; text-transform: uppercase;">LELOM AUCTION</div>
-        <p style="margin-top: 16px; font-size: 14px; color: #cbd5e1;">Hi <strong>${safeName}</strong>,</p>
+        <p style="margin-top: 16px; font-size: 14px; color: #cbd5e1;">Hi <strong>${safeHtmlName}</strong>,</p>
         <p style="font-size: 14px; color: #cbd5e1;">Use this 6-digit code to verify your email and complete your organiser sign up:</p>
         <div style="margin: 22px 0; padding: 16px; text-align: center; background: #131722; border: 1px solid #facc15; border-radius: 12px; font-size: 32px; font-weight: 900; letter-spacing: 8px; color: #facc15;">
-          ${otp}
+          ${safeHtmlOtp}
         </div>
         <p style="font-size: 12px; color: #94a3b8;">This OTP expires in 10 minutes. If you didn't request this, you can safely ignore this email.</p>
       </div>

@@ -40,6 +40,8 @@ import {
   Flame,
   ImageDown,
   Share2,
+  Globe,
+  Link2,
 } from 'lucide-react';
 import { apiRequest, useTournamentLive } from '../lib/api.js';
 import { getStoredUser } from '../lib/auth.js';
@@ -203,6 +205,7 @@ export function AuctioneerConsole() {
         avail_mode: tournament.avail_mode || 'NEXT',
         shot_clock_seconds: Number(tournament.shot_clock_seconds) || 0,
         paddle_mode: Boolean(tournament.paddle_mode),
+        visibility: tournament.visibility || 'PUBLIC',
       });
     }
   }, [tournament, infoForm]);
@@ -1779,6 +1782,61 @@ export function AuctioneerConsole() {
                 </div>
               </div>
 
+              {/* Tournament Visibility & Privacy */}
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+                <div className="text-xs font-extrabold uppercase text-white">Who Can View This Tournament / Auction?</div>
+                <div className="grid sm:grid-cols-3 gap-2">
+                  {[
+                    { key: 'PUBLIC', label: 'Public (Anyone)', desc: 'Listed on Home; anyone can view', icon: Globe },
+                    { key: 'UNLISTED', label: 'Only With Shareable Link', desc: 'Hidden from Home; requires secret key link', icon: Link2 },
+                    { key: 'PRIVATE', label: 'Private (Only Me)', desc: 'Blocked for viewers; organiser panel only', icon: Lock },
+                  ].map(({ key, label, desc, icon: Icon }) => {
+                    const active = (infoForm.visibility || 'PUBLIC') === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setInfoForm({ ...infoForm, visibility: key })}
+                        className={`rounded-xl border p-3 text-left transition cursor-pointer ${
+                          active
+                            ? 'border-amber-400 bg-amber-400/15 text-amber-200'
+                            : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 text-xs font-black uppercase">
+                          <Icon className="h-3.5 w-3.5 text-amber-400 shrink-0" /> {label}
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-1">{desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+                {(infoForm.visibility === 'UNLISTED' || tournament.visibility === 'UNLISTED') && tournament.share_access_token && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-black/40 p-2.5 text-xs">
+                    <div className="min-w-0 flex-1 truncate font-mono text-[11px] text-amber-200">
+                      {`${window.location.origin}/t/${tournament.code}?key=${tournament.share_access_token}`}
+                    </div>
+                    <div className="flex gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setShowShare(true)}
+                        className="rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-black text-slate-950 cursor-pointer"
+                      >
+                        Share / QR
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => apiCall('/regenerate-share-link', 'POST')}
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-slate-300 hover:text-white cursor-pointer"
+                      >
+                        Rotate Link
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Shot Clock & Digital Team Paddle */}
               <div className="grid sm:grid-cols-2 gap-3">
                 <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2">
@@ -2169,7 +2227,7 @@ export function AuctioneerConsole() {
               <div className="rounded-3xl border border-slate-800 bg-[#131722] p-5 space-y-3">
                 <h3 className="font-display text-xl font-black uppercase text-white">Organising Panel</h3>
                 <p className="text-xs text-slate-400">
-                  Share this invite link to add co-organisers to the panel, or add them directly by phone number.
+                  Share the Panel Invite Link below to add co-organisers, or add them by their verified account email.
                 </p>
 
                 {isCreator && inviteUrl && (
@@ -2202,14 +2260,14 @@ export function AuctioneerConsole() {
                 {isCreator && (
                   <div className="space-y-2 pt-2 border-t border-slate-800">
                     <div className="text-xs font-bold uppercase text-slate-400">Add Member Manually</div>
-                    <input value={newCoOrg.name} onChange={(e) => setNewCoOrg({ ...newCoOrg, name: e.target.value })} placeholder="Name" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
-                    <input value={newCoOrg.phone} onChange={(e) => setNewCoOrg({ ...newCoOrg, phone: e.target.value })} placeholder="Phone Number" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
-                    <input value={newCoOrg.email} onChange={(e) => setNewCoOrg({ ...newCoOrg, email: e.target.value })} placeholder="Email (optional)" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                    <input value={newCoOrg.name} onChange={(e) => setNewCoOrg({ ...newCoOrg, name: e.target.value })} placeholder="Name *" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                    <input value={newCoOrg.phone} onChange={(e) => setNewCoOrg({ ...newCoOrg, phone: e.target.value })} placeholder="Phone Number (optional)" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                    <input type="email" value={newCoOrg.email} onChange={(e) => setNewCoOrg({ ...newCoOrg, email: e.target.value })} placeholder="Verified Email Address *" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
                     <button
                       type="button"
                       disabled={busy}
                       onClick={async () => {
-                        if (!newCoOrg.name.trim() || !newCoOrg.phone.trim()) return;
+                        if (!newCoOrg.name.trim() || !newCoOrg.email.trim()) return;
                         await apiCall('/panel/members', 'POST', newCoOrg);
                         setNewCoOrg({ name: '', phone: '', email: '' });
                       }}

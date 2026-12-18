@@ -15,7 +15,7 @@ import {
   MessageCircle,
   Download,
 } from 'lucide-react';
-import { apiRequest, useTournamentLive } from '../lib/api.js';
+import { apiRequest, useTournamentLive, withShareKey } from '../lib/api.js';
 import { formatMoney, getCategoriesForSport, JERSEY_SIZES } from '../lib/format.js';
 import { downloadPlayerCardImage } from '../lib/exportSquad.js';
 import { generateUpiQrSvg } from '../lib/image.js';
@@ -180,7 +180,7 @@ export function PlayerRegistrationPage() {
             >
               <Download className="h-4 w-4" /> Download Player Auction Card
             </button>
-            <Link to={`/t/${tournament.code}`} className="rounded-xl bg-amber-400 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300">
+            <Link to={withShareKey(`/t/${tournament.code}`)} className="rounded-xl bg-amber-400 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300">
               View Tournament
             </Link>
             <button
@@ -214,7 +214,7 @@ export function PlayerRegistrationPage() {
       <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#0b0d12]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-xl items-center justify-between px-4 py-3">
           <div className="flex items-center gap-3 min-w-0">
-            <Link to={`/t/${tournament.code}`} className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:text-white">
+            <Link to={withShareKey(`/t/${tournament.code}`)} className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:text-white">
               <ArrowLeft className="h-4 w-4" />
             </Link>
             <div className="min-w-0">

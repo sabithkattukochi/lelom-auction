@@ -1,13 +1,31 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { getAuthToken } from './auth.js';
 
+export function getShareKeyFromUrl() {
+  if (typeof window === 'undefined') return '';
+  try {
+    return new URLSearchParams(window.location.search).get('key') || '';
+  } catch {
+    return '';
+  }
+}
+
+export function withShareKey(path, explicitKey = '') {
+  const key = explicitKey || getShareKeyFromUrl();
+  if (!key) return path;
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}key=${encodeURIComponent(key)}`;
+}
+
 export async function apiRequest(path, options = {}) {
   const token = getAuthToken();
+  const shareKey = getShareKeyFromUrl();
   const res = await fetch(`/api${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(shareKey ? { 'x-share-key': shareKey } : {}),
       ...(options.headers || {}),
     },
   });
@@ -81,7 +99,13 @@ export function useTournamentLive(code) {
       if (closed) return;
       if (!sse && typeof EventSource !== 'undefined') {
         try {
-          sse = new EventSource(`/api/tournaments/${encodeURIComponent(code)}/stream`);
+          const authToken = getAuthToken();
+          const shareKey = getShareKeyFromUrl();
+          const qs = new URLSearchParams();
+          if (authToken) qs.set('token', authToken);
+          if (shareKey) qs.set('shareKey', shareKey);
+          const streamUrl = `/api/tournaments/${encodeURIComponent(code)}/stream${qs.toString() ? `?${qs.toString()}` : ''}`;
+          sse = new EventSource(streamUrl);
           sse.addEventListener('snapshot', (event) => {
             try {
               const data = JSON.parse(event.data);
@@ -113,7 +137,12 @@ export function useTournamentLive(code) {
     function connectWs() {
       if (closed) return;
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${proto}//${window.location.host}/ws?code=${encodeURIComponent(code)}`;
+      const qs = new URLSearchParams({ code });
+      const authToken = getAuthToken();
+      const shareKey = getShareKeyFromUrl();
+      if (authToken) qs.set('token', authToken);
+      if (shareKey) qs.set('shareKey', shareKey);
+      const wsUrl = `${proto}//${window.location.host}/ws?${qs.toString()}`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 

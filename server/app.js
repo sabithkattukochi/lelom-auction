@@ -4,10 +4,22 @@ import express from 'express';
 import cors from 'cors';
 import { createApiRouter } from './routes.js';
 import { syncDbOnRequest } from './db.js';
+import { isAllowedCorsOrigin, securityHeadersMiddleware } from './security.js';
 
 export function createApp({ broadcastTournament = () => {}, serveStatic = true } = {}) {
   const app = express();
-  app.use(cors());
+  app.use(securityHeadersMiddleware);
+  app.use((req, res, next) => {
+    cors({
+      origin(origin, cb) {
+        if (isAllowedCorsOrigin(origin, req)) return cb(null, true);
+        const err = new Error('Cross-origin request blocked by CORS policy.');
+        err.status = 403;
+        return cb(err);
+      },
+      credentials: false,
+    })(req, res, next);
+  });
   app.use(express.json({ limit: '15mb' }));
 
   app.use('/api', async (req, res, next) => {

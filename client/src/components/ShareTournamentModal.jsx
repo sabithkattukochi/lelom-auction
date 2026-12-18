@@ -11,17 +11,24 @@ import {
   UserPlus,
   Monitor,
   QrCode,
+  Globe,
+  Link2,
+  Lock,
 } from 'lucide-react';
+import { getShareKeyFromUrl } from '../lib/api.js';
 
 export function ShareTournamentModal({ tournament, onClose }) {
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
 
   const code = tournament?.code || '';
+  const visibility = String(tournament?.visibility || 'PUBLIC').toUpperCase();
+  const shareKey = tournament?.share_access_token || getShareKeyFromUrl();
+  const keyParam = visibility === 'UNLISTED' && shareKey ? `?key=${encodeURIComponent(shareKey)}` : '';
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const viewerUrl = code ? `${origin}/t/${code}` : '';
-  const registerUrl = code ? `${origin}/t/${code}/register` : '';
-  const projectorUrl = code ? `${origin}/t/${code}/projector` : '';
+  const viewerUrl = code ? `${origin}/t/${code}${keyParam}` : '';
+  const registerUrl = code ? `${origin}/t/${code}/register${keyParam}` : '';
+  const projectorUrl = code ? `${origin}/t/${code}/projector${keyParam}` : '';
 
   useEffect(() => {
     let cancelled = false;
@@ -101,6 +108,21 @@ export function ShareTournamentModal({ tournament, onClose }) {
             <h3 className="font-display text-2xl font-black uppercase text-white truncate mt-0.5">
               {tournament.name}
             </h3>
+            <div className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-slate-300">
+              {visibility === 'PRIVATE' ? (
+                <>
+                  <Lock className="h-3 w-3 text-rose-400" /> Private (Organiser Only)
+                </>
+              ) : visibility === 'UNLISTED' ? (
+                <>
+                  <Link2 className="h-3 w-3 text-amber-400" /> Only With Shareable Link
+                </>
+              ) : (
+                <>
+                  <Globe className="h-3 w-3 text-emerald-400" /> Public (Anyone)
+                </>
+              )}
+            </div>
           </div>
           <button
             type="button"
@@ -112,6 +134,11 @@ export function ShareTournamentModal({ tournament, onClose }) {
         </div>
 
         {/* Viewer URL Box */}
+        {visibility === 'PRIVATE' && (
+          <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200">
+            <strong>Private Mode is Active:</strong> Only signed-in organising panel members can open this tournament. Switch visibility to <em>Public</em> or <em>Only with Shareable Link</em> in Tournament Info so viewers can watch.
+          </div>
+        )}
         <div className="rounded-2xl border border-amber-400/40 bg-[#0d1018] p-3.5 space-y-2.5">
           <div className="flex items-center justify-between text-[11px] font-bold uppercase text-amber-300">
             <span>Public Viewer Link</span>

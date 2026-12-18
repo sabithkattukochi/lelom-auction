@@ -1,5 +1,12 @@
 import { WebSocketServer } from 'ws';
-import { getTournamentSnapshot, startPgListener } from './db.js';
+import {
+  canAccessTournamentViewer,
+  getTournamentByCode,
+  getTournamentSnapshot,
+  isUserTournamentOrganizer,
+  startPgListener,
+} from './db.js';
+import { verifyToken } from './auth.js';
 
 /** @type {Map<string, Set<import('ws').WebSocket>>} */
 const wsRooms = new Map();
@@ -7,13 +14,31 @@ const wsRooms = new Map();
 /** @type {Map<string, Set<import('node:http').ServerResponse>>} */
 const sseRooms = new Map();
 
-async function subscribeWsClient(ws, code) {
+async function clientHasRealtimeAccess(t, authInfo) {
+  if (!t) return false;
+  const user = authInfo?.token ? verifyToken(authInfo.token) : null;
+  const isOrganizer = user ? await isUserTournamentOrganizer(t, user) : false;
+  return canAccessTournamentViewer(t, { isOrganizer, shareKey: authInfo?.shareKey || '' });
+}
+
+async function subscribeWsClient(ws, code, authInfo = {}) {
   const roomKey = String(code || '').toUpperCase();
   if (!roomKey) return;
+
+  const t = await getTournamentByCode(roomKey);
+  if (!t || !(await clientHasRealtimeAccess(t, authInfo))) {
+    if (ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: 'ERROR', error: 'Access restricted for this tournament.' }));
+      ws.close(1008, 'Access restricted');
+    }
+    return;
+  }
+
   if (ws._roomKey && wsRooms.has(ws._roomKey)) {
     wsRooms.get(ws._roomKey).delete(ws);
   }
   ws._roomKey = roomKey;
+  ws._authInfo = { token: authInfo.token || '', shareKey: authInfo.shareKey || '' };
   if (!wsRooms.has(roomKey)) wsRooms.set(roomKey, new Set());
   wsRooms.get(roomKey).add(ws);
 
@@ -23,8 +48,9 @@ async function subscribeWsClient(ws, code) {
   }
 }
 
-export function registerSseClient(code, res) {
+export function registerSseClient(code, res, authInfo = {}) {
   const roomKey = String(code || '').toUpperCase();
+  res._authInfo = { token: authInfo.token || '', shareKey: authInfo.shareKey || '' };
   if (!sseRooms.has(roomKey)) sseRooms.set(roomKey, new Set());
   sseRooms.get(roomKey).add(res);
   return () => {
@@ -36,22 +62,44 @@ export function registerSseClient(code, res) {
   };
 }
 
-export function broadcastTournament(code, snapshot) {
+export async function broadcastTournament(code, snapshot) {
   const roomKey = String(code || '').toUpperCase();
   const wsClients = wsRooms.get(roomKey);
+  const sseClients = sseRooms.get(roomKey);
+  if ((!wsClients || wsClients.size === 0) && (!sseClients || sseClients.size === 0)) return;
+
+  const isPublic = String(snapshot?.tournament?.visibility || 'PUBLIC').toUpperCase() === 'PUBLIC';
+  const tournamentRow = isPublic ? null : await getTournamentByCode(roomKey);
+
   if (wsClients && wsClients.size > 0) {
     const payload = JSON.stringify({ type: 'SNAPSHOT', data: snapshot });
-    for (const client of wsClients) {
-      if (client.readyState === 1) {
-        client.send(payload);
+    for (const client of [...wsClients]) {
+      if (client.readyState !== 1) continue;
+      if (!isPublic && !(await clientHasRealtimeAccess(tournamentRow, client._authInfo))) {
+        wsClients.delete(client);
+        try {
+          client.close(1008, 'Access revoked');
+        } catch {
+          // ignore
+        }
+        continue;
       }
+      client.send(payload);
     }
   }
 
-  const sseClients = sseRooms.get(roomKey);
   if (sseClients && sseClients.size > 0) {
     const ssePayload = `event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`;
-    for (const res of sseClients) {
+    for (const res of [...sseClients]) {
+      if (!isPublic && !(await clientHasRealtimeAccess(tournamentRow, res._authInfo))) {
+        sseClients.delete(res);
+        try {
+          res.end();
+        } catch {
+          // ignore
+        }
+        continue;
+      }
       try {
         res.write(ssePayload);
       } catch {
@@ -75,13 +123,20 @@ export function attachRealtimeServer(server) {
 
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const initialCode = url.searchParams.get('code');
-    if (initialCode) subscribeWsClient(ws, initialCode).catch(() => {});
+    const initialAuth = {
+      token: url.searchParams.get('token') || '',
+      shareKey: url.searchParams.get('shareKey') || '',
+    };
+    if (initialCode) subscribeWsClient(ws, initialCode, initialAuth).catch(() => {});
 
     ws.on('message', (raw) => {
       try {
         const msg = JSON.parse(String(raw));
         if (msg.type === 'SUBSCRIBE' && msg.code) {
-          subscribeWsClient(ws, msg.code).catch(() => {});
+          subscribeWsClient(ws, msg.code, {
+            token: msg.token || initialAuth.token,
+            shareKey: msg.shareKey || initialAuth.shareKey,
+          }).catch(() => {});
         } else if (msg.type === 'PING') {
           if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'PONG' }));
         }

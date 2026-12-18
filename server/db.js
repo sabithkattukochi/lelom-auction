@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import pg from 'pg';
 import { get, put } from '@vercel/blob';
 import { attachDatabasePool } from '@vercel/functions';
@@ -101,6 +102,8 @@ const PG_SCHEMA_SQL = `
     paddle_requests_json TEXT DEFAULT '[]',
     owner_user_id INTEGER NOT NULL,
     panel_invite_token TEXT NOT NULL,
+    visibility TEXT NOT NULL DEFAULT 'PUBLIC',
+    share_access_token TEXT DEFAULT '',
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
     leading_team_id INTEGER DEFAULT NULL,
@@ -198,6 +201,8 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS paddle_requests_json TEXT DEFAULT '[]';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS set_base_prices_json TEXT DEFAULT '{}';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS sponsor_config_json TEXT DEFAULT '{"mode":"STATIC","placements":["INFO"]}';
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'PUBLIC';
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS share_access_token TEXT DEFAULT '';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS is_retained INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT DEFAULT '';
 `;
@@ -264,6 +269,8 @@ const SQLITE_SCHEMA_SQL = `
     paddle_requests_json TEXT DEFAULT '[]',
     owner_user_id INTEGER NOT NULL,
     panel_invite_token TEXT NOT NULL,
+    visibility TEXT NOT NULL DEFAULT 'PUBLIC',
+    share_access_token TEXT DEFAULT '',
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
     leading_team_id INTEGER DEFAULT NULL,
@@ -379,6 +386,8 @@ function openSqliteAt(dbPath) {
   ensureColumn('tournaments', 'paddle_requests_json', "TEXT DEFAULT '[]'");
   ensureColumn('tournaments', 'set_base_prices_json', "TEXT DEFAULT '{}'");
   ensureColumn('tournaments', 'sponsor_config_json', "TEXT DEFAULT '{\"mode\":\"STATIC\",\"placements\":[\"INFO\"]}'");
+  ensureColumn('tournaments', 'visibility', "TEXT NOT NULL DEFAULT 'PUBLIC'");
+  ensureColumn('tournaments', 'share_access_token', "TEXT DEFAULT ''");
   ensureColumn('players', 'is_retained', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('users', 'password_hash', "TEXT DEFAULT ''");
   sqliteDb = db;
@@ -625,21 +634,60 @@ function normalizeSponsorConfig(raw) {
   return { mode, placements };
 }
 
+export function normalizeVisibility(raw) {
+  const v = String(raw || 'PUBLIC').toUpperCase();
+  if (v === 'UNLISTED' || v === 'PRIVATE' || v === 'PUBLIC') return v;
+  return 'PUBLIC';
+}
+
+function timingSafeTextEqual(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export async function isUserTournamentOrganizer(tournament, user) {
+  if (!tournament || !user) return false;
+  if (Number(tournament.owner_user_id) === Number(user.id)) return true;
+  const cleanEmail = String(user.email || '').trim().toLowerCase();
+  const panelMember = await queryOne(
+    "SELECT id FROM tournament_organizers WHERE tournament_id = ? AND (user_id = ? OR (email != '' AND LOWER(email) = LOWER(?)))",
+    [tournament.id, user.id, cleanEmail]
+  );
+  return Boolean(panelMember);
+}
+
+export function canAccessTournamentViewer(tournament, { isOrganizer = false, shareKey = '' } = {}) {
+  if (!tournament) return false;
+  if (isOrganizer) return true;
+  const vis = normalizeVisibility(tournament.visibility);
+  if (vis === 'PUBLIC') return true;
+  if (vis === 'UNLISTED') {
+    return timingSafeTextEqual(shareKey, tournament.share_access_token);
+  }
+  return false;
+}
+
 export async function listTournaments(viewerUser = null) {
   const rows = await queryAll('SELECT * FROM tournaments ORDER BY created_at DESC, id DESC');
   const viewerId = viewerUser ? Number(viewerUser.id) : null;
-  const viewerPhone = viewerUser?.phone ? String(viewerUser.phone).replace(/[\s\-()]/g, '') : '';
   const viewerEmail = viewerUser?.email ? String(viewerUser.email).trim().toLowerCase() : '';
 
-  return Promise.all(
+  const mapped = await Promise.all(
     rows.map(async (t) => {
       let canManage = Boolean(viewerId && Number(t.owner_user_id) === viewerId);
       if (!canManage && viewerId) {
         const panelRow = await queryOne(
-          "SELECT id FROM tournament_organizers WHERE tournament_id = ? AND (user_id = ? OR (phone != '' AND phone = ?) OR (email != '' AND LOWER(email) = LOWER(?)))",
-          [t.id, viewerId, viewerPhone, viewerEmail]
+          "SELECT id FROM tournament_organizers WHERE tournament_id = ? AND (user_id = ? OR (email != '' AND LOWER(email) = LOWER(?)))",
+          [t.id, viewerId, viewerEmail]
         );
         canManage = Boolean(panelRow);
+      }
+
+      const visibility = normalizeVisibility(t.visibility);
+      if (!canManage && visibility !== 'PUBLIC') {
+        return null;
       }
 
       const [teamsRow, approvedRow, pendingRow, soldRow] = await Promise.all([
@@ -654,9 +702,11 @@ export async function listTournaments(viewerUser = null) {
         ),
       ]);
 
-      const { panel_invite_token: _tok, ...safe } = t;
+      const { panel_invite_token: _tok, share_access_token, ...safe } = t;
       return {
         ...safe,
+        visibility,
+        ...(canManage ? { share_access_token } : {}),
         canManage,
         sponsors: parseJsonSafe(t.sponsors_json, []),
         sponsor_config: normalizeSponsorConfig(t.sponsor_config_json),
@@ -669,6 +719,8 @@ export async function listTournaments(viewerUser = null) {
       };
     })
   );
+
+  return mapped.filter(Boolean);
 }
 
 export async function getTournamentByCode(code) {
@@ -891,7 +943,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
   };
 
   const organiserWhatsapp = tournament.helpline || tournament.upi_phone || creator?.phone || '';
-  const { panel_invite_token, ...safeTournament } = tournament;
+  const { panel_invite_token, share_access_token, ...safeTournament } = tournament;
   const rawPaddleRequests = parseJsonSafe(tournament.paddle_requests_json, []);
   const paddleRequests = Array.isArray(rawPaddleRequests)
     ? rawPaddleRequests.filter((r) => !activePlayer || Number(r.playerId) === Number(activePlayer.id))
@@ -900,8 +952,9 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
   return {
     tournament: {
       ...safeTournament,
+      visibility: normalizeVisibility(tournament.visibility),
       organiser_whatsapp: organiserWhatsapp,
-      ...(includeOrganizerPrivate ? { panel_invite_token } : {}),
+      ...(includeOrganizerPrivate ? { panel_invite_token, share_access_token } : {}),
       sponsors: parseJsonSafe(tournament.sponsors_json, []),
       sponsor_config: normalizeSponsorConfig(tournament.sponsor_config_json),
       auction_sets: parseJsonSafe(tournament.auction_sets_json, []),

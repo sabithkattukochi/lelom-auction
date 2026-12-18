@@ -29,9 +29,12 @@ import {
   Flame,
   Trophy,
   Share2,
+  Lock,
+  LogIn,
 } from 'lucide-react';
-import { useTournamentLive } from '../lib/api.js';
+import { useTournamentLive, withShareKey } from '../lib/api.js';
 import { formatMoney, formatNumber } from '../lib/format.js';
+import { AuthModal } from '../components/AuthModal.jsx';
 import {
   downloadAllTeamsCsv,
   downloadAllTeamsExcel,
@@ -50,7 +53,7 @@ import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
 
 export function TournamentViewPage() {
   const { code } = useParams();
-  const { snapshot, loading, error, connected } = useTournamentLive(code);
+  const { snapshot, loading, error, connected, refresh } = useTournamentLive(code);
 
   const [tab, setTab] = useState('LIVE'); // LIVE | PLAYERS | TEAMS | INFO
   const [auctionFilter, setAuctionFilter] = useState('ALL'); // ALL | SOLD | UNSOLD | YET_TO_CALL
@@ -62,6 +65,7 @@ export function TournamentViewPage() {
   const [selectedTeamId, setSelectedTeamId] = useState(null);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
   const [showShare, setShowShare] = useState(false);
+  const [showAuth, setShowAuth] = useState(false);
 
   const tournament = snapshot?.tournament;
   const teams = snapshot?.teams || [];
@@ -118,10 +122,25 @@ export function TournamentViewPage() {
   if (error || !tournament) {
     return (
       <div className="min-h-screen bg-[#0b0d12] flex flex-col items-center justify-center p-6 text-center">
-        <div className="text-rose-400 font-bold text-lg">{error || 'Tournament not found'}</div>
-        <Link to="/" className="mt-4 rounded-xl bg-amber-400 px-4 py-2 text-sm font-bold text-slate-950">
-          Back to Home
-        </Link>
+        <AuthModal open={showAuth} onClose={() => setShowAuth(false)} onSuccess={() => refresh()} />
+        <div className="w-full max-w-sm rounded-3xl border border-slate-800 bg-[#131722] p-6 space-y-4 shadow-2xl">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-400">
+            <Lock className="h-6 w-6" />
+          </div>
+          <div className="text-rose-300 font-bold text-sm">{error || 'Tournament not found'}</div>
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => setShowAuth(true)}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-black uppercase text-slate-950 cursor-pointer"
+            >
+              <LogIn className="h-4 w-4" /> Login as Organiser
+            </button>
+            <Link to="/" className="rounded-xl border border-slate-700 px-4 py-2 text-xs font-bold text-slate-300 hover:text-white">
+              Back to Home
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
@@ -161,13 +180,13 @@ export function TournamentViewPage() {
               <Share2 className="h-3.5 w-3.5" /> Share
             </button>
             <Link
-              to={`/t/${tournament.code}/register`}
+              to={withShareKey(`/t/${tournament.code}/register`)}
               className="rounded-lg bg-amber-400 px-2.5 py-1.5 text-[11px] font-black text-slate-950 hover:bg-amber-300"
             >
               + Player Reg
             </Link>
             <Link
-              to={`/t/${tournament.code}/projector`}
+              to={withShareKey(`/t/${tournament.code}/projector`)}
               className="rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-300 hover:text-amber-400"
               title="Projector Screen"
             >
@@ -365,7 +384,7 @@ export function TournamentViewPage() {
                   </p>
                   <div className="pt-2 flex justify-center gap-2">
                     <Link
-                      to={`/t/${tournament.code}/register`}
+                      to={withShareKey(`/t/${tournament.code}/register`)}
                       className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950"
                     >
                       + Register Player
@@ -466,7 +485,7 @@ export function TournamentViewPage() {
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-2xl font-black uppercase text-white">Players</h2>
               <Link
-                to={`/t/${tournament.code}/register`}
+                to={withShareKey(`/t/${tournament.code}/register`)}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
               >
                 <UserPlus className="h-3.5 w-3.5" /> Register New Player
@@ -735,7 +754,7 @@ export function TournamentViewPage() {
                 <Share2 className="h-4 w-4" /> Share Link / QR
               </button>
               <Link
-                to={`/t/${tournament.code}/register`}
+                to={withShareKey(`/t/${tournament.code}/register`)}
                 className="inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3.5 text-xs sm:text-sm font-black uppercase text-slate-950 hover:bg-amber-300"
               >
                 <UserPlus className="h-4 w-4" /> Register Player

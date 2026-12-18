@@ -17,6 +17,9 @@ import {
   Info,
   Wifi,
   Share2,
+  Globe,
+  Link2,
+  Lock,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { clearAuthSession, getStoredUser } from '../lib/auth.js';
@@ -68,6 +71,7 @@ export function HomePortal() {
     match_format: '',
     helpline: '',
     avail_mode: 'NEXT',
+    visibility: 'PUBLIC',
     coOrganizers: [],
   });
   const [coOrgDraft, setCoOrgDraft] = useState({ name: '', phone: '', email: '' });
@@ -330,6 +334,12 @@ export function HomePortal() {
                         <span className="rounded-full bg-black/70 backdrop-blur px-2.5 py-0.5 font-mono text-[11px] font-bold text-slate-200">
                           {t.code}
                         </span>
+                        {t.visibility && t.visibility !== 'PUBLIC' && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-900/90 border border-slate-700 px-2 py-0.5 text-[10px] font-extrabold uppercase text-amber-300 backdrop-blur">
+                            {t.visibility === 'PRIVATE' ? <Lock className="h-2.5 w-2.5 text-rose-400" /> : <Link2 className="h-2.5 w-2.5 text-amber-400" />}
+                            {t.visibility === 'PRIVATE' ? 'Private' : 'Link Only'}
+                          </span>
+                        )}
                       </div>
 
                       <span
@@ -722,6 +732,35 @@ export function HomePortal() {
                 </div>
               </div>
 
+              {/* Who Can View This Tournament / Auction */}
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
+                <div className="text-xs font-extrabold uppercase text-white">Who Can View This Tournament / Auction?</div>
+                <div className="grid sm:grid-cols-3 gap-2">
+                  {[
+                    { key: 'PUBLIC', label: 'Public (Anyone)', desc: 'Shown on Home page for everyone', icon: Globe },
+                    { key: 'UNLISTED', label: 'Shareable Link Only', desc: 'Hidden from Home; needs secret link', icon: Link2 },
+                    { key: 'PRIVATE', label: 'Private (Only Me)', desc: 'Only you & organising panel', icon: Lock },
+                  ].map(({ key, label, desc, icon: Icon }) => {
+                    const active = (form.visibility || 'PUBLIC') === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setForm({ ...form, visibility: key })}
+                        className={`rounded-xl border p-3 text-left transition cursor-pointer ${
+                          active ? 'border-amber-400 bg-amber-400/15 text-amber-200' : 'border-slate-700 bg-slate-900 text-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 text-xs font-black uppercase">
+                          <Icon className="h-3.5 w-3.5 text-amber-400 shrink-0" /> {label}
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-1">{desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Add Co-organisers to Organising Panel */}
               <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
                 <div className="text-xs font-extrabold uppercase text-white">Organising Panel Members (Optional — Invite Link generated after creation)</div>
@@ -729,25 +768,26 @@ export function HomePortal() {
                   <input
                     value={coOrgDraft.name}
                     onChange={(e) => setCoOrgDraft({ ...coOrgDraft, name: e.target.value })}
-                    placeholder="Name"
+                    placeholder="Name *"
                     className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
                   />
                   <input
                     value={coOrgDraft.phone}
                     onChange={(e) => setCoOrgDraft({ ...coOrgDraft, phone: e.target.value })}
-                    placeholder="Phone"
+                    placeholder="Phone (optional)"
                     className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
                   />
                   <input
+                    type="email"
                     value={coOrgDraft.email}
                     onChange={(e) => setCoOrgDraft({ ...coOrgDraft, email: e.target.value })}
-                    placeholder="Email (optional)"
+                    placeholder="Verified Email *"
                     className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
                   />
                   <button
                     type="button"
                     onClick={() => {
-                      if (!coOrgDraft.name.trim() || !coOrgDraft.phone.trim()) return;
+                      if (!coOrgDraft.name.trim() || !coOrgDraft.email.trim()) return;
                       setForm((f) => ({ ...f, coOrganizers: [...f.coOrganizers, coOrgDraft] }));
                       setCoOrgDraft({ name: '', phone: '', email: '' });
                     }}

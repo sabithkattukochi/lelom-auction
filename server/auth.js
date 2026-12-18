@@ -17,7 +17,10 @@ if (!AUTH_SECRET) {
       fs.writeFileSync(secretFile, AUTH_SECRET, 'utf8');
     }
   } catch {
-    AUTH_SECRET = process.env.VERCEL_PROJECT_ID || crypto.randomBytes(32).toString('hex');
+    if (process.env.VERCEL) {
+      console.warn('[LELOM Auth Warning] AUTH_SECRET environment variable is not set; using ephemeral key.');
+    }
+    AUTH_SECRET = crypto.randomBytes(32).toString('hex');
   }
 }
 

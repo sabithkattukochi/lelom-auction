@@ -74,8 +74,8 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'login' }) {
       setError('Valid email address is required for OTP verification.');
       return;
     }
-    if (password.length < 4) {
-      setError('Password / PIN must be at least 4 characters.');
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters.');
       return;
     }
     setBusy(true);
@@ -267,10 +267,10 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'login' }) {
                 <input
                   required
                   type={showPassword ? 'text' : 'password'}
-                  minLength={4}
+                  minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Min 4 characters"
+                  placeholder="Min 8 characters"
                   className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-10 py-2.5 text-white focus:border-amber-400 focus:outline-none"
                 />
                 <button

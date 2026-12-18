@@ -1,13 +1,16 @@
 import express from 'express';
 import os from 'node:os';
 import {
+  canAccessTournamentViewer,
   execute,
   getTournamentByCode,
   getTournamentSnapshot,
   hasBlobStorage,
   insertRow,
   isPostgres,
+  isUserTournamentOrganizer,
   listTournaments,
+  normalizeVisibility,
   notifyTournamentUpdate,
   queryAll,
   queryOne,
@@ -26,8 +29,20 @@ import {
   signToken,
   verifyOtpHash,
   verifyPassword,
+  verifyToken,
 } from './auth.js';
 import { isEmailOtpConfigured, sendEmailOtp } from './mailer.js';
+import { createRateLimiter, getClientIp, sanitizeImageUrl } from './security.js';
+
+function sanitizeSponsorsArray(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList.map((sp) => ({
+    ...sp,
+    name: String(sp?.name || '').trim(),
+    tier: String(sp?.tier || 'SPONSOR').trim(),
+    logo_url: sanitizeImageUrl(sp?.logo_url || ''),
+  }));
+}
 
 function sanitizeSlug(code) {
   return String(code || '')
@@ -82,6 +97,49 @@ function computeNextDeadline(tournament) {
 export function createApiRouter({ broadcastTournament }) {
   const router = express.Router();
 
+  const otpEmailIpLimiter = createRateLimiter({
+    windowMs: 10 * 60 * 1000,
+    max: 25,
+    keyGenerator: (req) => `otp-ip:${getClientIp(req)}`,
+    message: 'Too many OTP requests from this network. Please wait a few minutes.',
+  });
+  const otpEmailTargetLimiter = createRateLimiter({
+    windowMs: 10 * 60 * 1000,
+    max: 5,
+    keyGenerator: (req) => `otp-email:${normalizeEmail(req.body?.email) || getClientIp(req)}`,
+    message: 'Too many OTP requests for this email. Please wait 10 minutes.',
+  });
+  const loginAccountLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    keyGenerator: (req) => `login:${getClientIp(req)}:${String(req.body?.phone || '').trim().toLowerCase()}`,
+    message: 'Too many login attempts for this account. Please try again in 15 minutes.',
+  });
+  const loginIpLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 60,
+    keyGenerator: (req) => `login-ip:${getClientIp(req)}`,
+    message: 'Too many login requests. Please wait a few minutes.',
+  });
+  const signupLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 15,
+    keyGenerator: (req) => `signup:${getClientIp(req)}`,
+    message: 'Too many signup attempts. Please try again shortly.',
+  });
+  const registerPlayerLimiter = createRateLimiter({
+    windowMs: 10 * 60 * 1000,
+    max: 25,
+    keyGenerator: (req) => `reg:${getClientIp(req)}:${String(req.params.code || '').toUpperCase()}`,
+    message: 'Too many registration submissions. Please wait a few minutes.',
+  });
+  const paddleRaiseLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 30,
+    keyGenerator: (req) => `paddle:${getClientIp(req)}:${req.params.teamId}`,
+    message: 'Paddle requests slowed down. Please wait a moment.',
+  });
+
   async function requireTournament(req, res) {
     const t = await getTournamentByCode(req.params.code);
     if (!t) {
@@ -95,19 +153,25 @@ export function createApiRouter({ broadcastTournament }) {
     return Boolean(user && Number(tournament.owner_user_id) === Number(user.id));
   }
 
+  function getRequestBearerToken(req) {
+    const auth = req.headers.authorization || '';
+    if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
+    if (typeof req.query?.token === 'string' && req.query.token.trim()) {
+      return req.query.token.trim();
+    }
+    return '';
+  }
+
+  function getRequestShareKey(req) {
+    return String(req.query?.shareKey || req.query?.key || req.headers['x-share-key'] || '').trim();
+  }
+
   async function isTournamentOrganizer(tournament, req) {
-    const user = extractBearerUser(req);
+    const rawToken = getRequestBearerToken(req);
+    const user = rawToken ? verifyToken(rawToken) : extractBearerUser(req);
     if (!user) return false;
     req._authUser = user;
-    if (isTournamentCreator(tournament, user)) return true;
-
-    const cleanPhone = normalizePhone(user.phone);
-    const cleanEmail = normalizeEmail(user.email);
-    const panelMember = await queryOne(
-      "SELECT id FROM tournament_organizers WHERE tournament_id = ? AND (user_id = ? OR (phone != '' AND phone = ?) OR (email != '' AND LOWER(email) = LOWER(?)))",
-      [tournament.id, user.id, cleanPhone, cleanEmail]
-    );
-    return Boolean(panelMember);
+    return isUserTournamentOrganizer(tournament, user);
   }
 
   async function requireOrganizer(tournament, req, res) {
@@ -118,10 +182,25 @@ export function createApiRouter({ broadcastTournament }) {
     return true;
   }
 
+  async function requireViewerAccess(tournament, req, res) {
+    const isOrganizer = await isTournamentOrganizer(tournament, req);
+    const shareKey = getRequestShareKey(req);
+    if (canAccessTournamentViewer(tournament, { isOrganizer, shareKey })) {
+      return { isOrganizer };
+    }
+    const vis = normalizeVisibility(tournament.visibility);
+    const msg =
+      vis === 'PRIVATE'
+        ? 'This tournament is Private (Organiser Only). Sign in with an authorised organiser account to view.'
+        : 'This tournament can only be opened with its shareable link or organiser account.';
+    res.status(403).json({ error: msg, visibility: vis, requiresAccess: true });
+    return null;
+  }
+
   async function emitSnapshot(code) {
     const publicSnap = await getTournamentSnapshot(code, { includeOrganizerPrivate: false });
     if (publicSnap) {
-      broadcastTournament(publicSnap.tournament.code, publicSnap);
+      await broadcastTournament(publicSnap.tournament.code, publicSnap);
       await notifyTournamentUpdate(publicSnap.tournament.code);
     }
     return publicSnap;
@@ -139,6 +218,8 @@ export function createApiRouter({ broadcastTournament }) {
   router.get('/tournaments/:code/stream', async (req, res) => {
     const t = await requireTournament(req, res);
     if (!t) return;
+    const access = await requireViewerAccess(t, req, res);
+    if (!access) return;
 
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -150,7 +231,10 @@ export function createApiRouter({ broadcastTournament }) {
       res.write(`event: snapshot\ndata: ${JSON.stringify(snap)}\n\n`);
     }
 
-    const cleanup = registerSseClient(t.code, res);
+    const cleanup = registerSseClient(t.code, res, {
+      token: getRequestBearerToken(req),
+      shareKey: getRequestShareKey(req),
+    });
     // Close cleanly before Vercel 300s serverless timeout; EventSource reconnects automatically
     const maxLifeTimer = setTimeout(() => {
       cleanup();
@@ -169,7 +253,7 @@ export function createApiRouter({ broadcastTournament }) {
   });
 
   // ---------------- EMAIL OTP SIGNUP + PHONE/EMAIL PASSWORD LOGIN ----------------
-  router.post('/auth/request-email-otp', async (req, res) => {
+  router.post('/auth/request-email-otp', otpEmailIpLimiter, otpEmailTargetLimiter, async (req, res) => {
     const { name, phone, email, password } = req.body || {};
     const cleanName = String(name || '').trim();
     const cleanPhone = normalizePhone(phone);
@@ -183,8 +267,8 @@ export function createApiRouter({ broadcastTournament }) {
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return res.status(400).json({ error: 'Please enter a valid email address for OTP verification.' });
     }
-    if (rawPassword.length < 4) {
-      return res.status(400).json({ error: 'Password / PIN must be at least 4 characters.' });
+    if (rawPassword.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
     }
 
     const existingPhone = await queryOne('SELECT id FROM users WHERE phone = ?', [cleanPhone]);
@@ -226,7 +310,7 @@ export function createApiRouter({ broadcastTournament }) {
     res.json({ ok: true, expiresInSeconds: 600 });
   });
 
-  router.post('/auth/signup', async (req, res) => {
+  router.post('/auth/signup', signupLimiter, async (req, res) => {
     const { name, phone, email, password, otp } = req.body || {};
     const cleanName = String(name || '').trim();
     const cleanPhone = normalizePhone(phone);
@@ -241,8 +325,8 @@ export function createApiRouter({ broadcastTournament }) {
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return res.status(400).json({ error: 'Valid email address is required.' });
     }
-    if (rawPassword.length < 4) {
-      return res.status(400).json({ error: 'Password / PIN must be at least 4 characters.' });
+    if (rawPassword.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters.' });
     }
     if (cleanOtp.length !== 6) {
       return res.status(400).json({ error: 'Please enter the 6-digit Email OTP.' });
@@ -289,16 +373,16 @@ export function createApiRouter({ broadcastTournament }) {
       inserted.lastInsertRowid,
     ]);
 
-    await execute('UPDATE tournament_organizers SET user_id = ? WHERE phone = ? AND user_id IS NULL', [
-      user.id,
-      cleanPhone,
-    ]);
+    await execute(
+      "UPDATE tournament_organizers SET user_id = ? WHERE email != '' AND LOWER(email) = LOWER(?) AND user_id IS NULL",
+      [user.id, cleanEmail]
+    );
 
     const token = signToken({ id: user.id, name: user.name, phone: user.phone, email: user.email });
     res.status(201).json({ token, user });
   });
 
-  router.post('/auth/login', async (req, res) => {
+  router.post('/auth/login', loginIpLimiter, loginAccountLimiter, async (req, res) => {
     const { phone, password } = req.body || {};
     const rawLogin = String(phone || '').trim();
     const cleanPhone = normalizePhone(rawLogin);
@@ -326,10 +410,10 @@ export function createApiRouter({ broadcastTournament }) {
       return res.status(401).json({ error: 'Incorrect credentials or password / PIN.' });
     }
 
-    await execute('UPDATE tournament_organizers SET user_id = ? WHERE phone = ? AND user_id IS NULL', [
-      userRow.id,
-      normalizePhone(userRow.phone),
-    ]);
+    await execute(
+      "UPDATE tournament_organizers SET user_id = ? WHERE email != '' AND LOWER(email) = LOWER(?) AND user_id IS NULL",
+      [userRow.id, normalizeEmail(userRow.email)]
+    );
 
     const user = {
       id: userRow.id,
@@ -342,115 +426,13 @@ export function createApiRouter({ broadcastTournament }) {
     res.json({ token, user });
   });
 
-  // Legacy webhook OTP routes (never return devOtp to client)
-  router.post('/auth/request-otp', async (req, res) => {
-    const { phone, mode = 'login', name } = req.body || {};
-    const cleanPhone = normalizePhone(phone);
-    if (!cleanPhone || cleanPhone.length < 7) {
-      return res.status(400).json({ error: 'Please enter a valid phone number.' });
-    }
-
-    const existing = await queryOne('SELECT id, name FROM users WHERE phone = ?', [cleanPhone]);
-    if (mode === 'signup') {
-      if (!String(name || '').trim()) {
-        return res.status(400).json({ error: 'Full name is required to sign up.' });
-      }
-      if (existing) {
-        return res.status(409).json({ error: 'This phone number is already registered. Please log in with OTP.' });
-      }
-    } else if (mode === 'login' && !existing) {
-      return res.status(404).json({ error: 'Phone number not found. Please sign up first.' });
-    }
-
-    const otp = generateOtpCode();
-    const otpHash = hashOtp(cleanPhone, otp);
-    const expiresAt = Date.now() + 5 * 60 * 1000;
-
-    await execute('UPDATE auth_otps SET used = 1 WHERE phone = ? AND used = 0', [cleanPhone]);
-    await execute('INSERT INTO auth_otps (phone, otp_hash, expires_at) VALUES (?, ?, ?)', [
-      cleanPhone,
-      otpHash,
-      expiresAt,
-    ]);
-
-    let deliveredExternally = false;
-    if (process.env.OTP_WEBHOOK_URL) {
-      try {
-        await fetch(process.env.OTP_WEBHOOK_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ phone: cleanPhone, otp }),
-        });
-        deliveredExternally = true;
-      } catch (err) {
-        console.error('Failed to deliver OTP via webhook:', err.message);
-      }
-    }
-
-    res.json({
-      ok: true,
-      expiresInSeconds: 300,
-    });
+  // Disabled legacy phone OTP routes (Email OTP is strictly required)
+  router.post('/auth/request-otp', (_req, res) => {
+    res.status(410).json({ error: 'Legacy phone OTP is disabled. Please sign up using verified Email OTP.' });
   });
 
-  router.post('/auth/verify-otp', async (req, res) => {
-    const { phone, otp, name, email } = req.body || {};
-    const cleanPhone = normalizePhone(phone);
-    if (!cleanPhone) return res.status(400).json({ error: 'Phone number is required.' });
-    if (!otp || String(otp).trim().length !== 6) {
-      return res.status(400).json({ error: 'Please enter the 6-digit OTP.' });
-    }
-
-    const otpRecord = await queryOne(
-      'SELECT * FROM auth_otps WHERE phone = ? AND used = 0 ORDER BY id DESC LIMIT 1',
-      [cleanPhone]
-    );
-    if (!otpRecord) {
-      return res.status(400).json({ error: 'No active OTP found. Please request a new OTP.' });
-    }
-    if (Number(otpRecord.expires_at) < Date.now()) {
-      await execute('UPDATE auth_otps SET used = 1 WHERE id = ?', [otpRecord.id]);
-      return res.status(400).json({ error: 'OTP expired. Please request a new OTP.' });
-    }
-    if (Number(otpRecord.attempts) >= 5) {
-      await execute('UPDATE auth_otps SET used = 1 WHERE id = ?', [otpRecord.id]);
-      return res.status(429).json({ error: 'Too many invalid attempts. Request a new OTP.' });
-    }
-    if (!verifyOtpHash(cleanPhone, otp, otpRecord.otp_hash)) {
-      await execute('UPDATE auth_otps SET attempts = attempts + 1 WHERE id = ?', [otpRecord.id]);
-      return res.status(400).json({ error: 'Invalid OTP code.' });
-    }
-
-    await execute('UPDATE auth_otps SET used = 1 WHERE id = ?', [otpRecord.id]);
-
-    let user = await queryOne('SELECT * FROM users WHERE phone = ?', [cleanPhone]);
-    if (!user) {
-      const cleanName = String(name || '').trim();
-      if (!cleanName) return res.status(400).json({ error: 'Name is required to complete signup.' });
-      const cleanEmail = normalizeEmail(email);
-      const inserted = await insertRow('INSERT INTO users (name, phone, email) VALUES (?, ?, ?)', [
-        cleanName,
-        cleanPhone,
-        cleanEmail,
-      ]);
-      user = await queryOne('SELECT * FROM users WHERE id = ?', [inserted.lastInsertRowid]);
-    }
-
-    // Link any pending panel invitations matching this phone
-    await execute('UPDATE tournament_organizers SET user_id = ? WHERE phone = ? AND user_id IS NULL', [
-      user.id,
-      cleanPhone,
-    ]);
-
-    const safeUser = {
-      id: user.id,
-      name: user.name,
-      phone: user.phone,
-      email: user.email,
-      created_at: user.created_at,
-    };
-    const token = signToken({ id: safeUser.id, name: safeUser.name, phone: safeUser.phone, email: safeUser.email });
-    res.json({ token, user: safeUser });
+  router.post('/auth/verify-otp', (_req, res) => {
+    res.status(410).json({ error: 'Legacy phone OTP is disabled. Please log in or sign up with Email OTP.' });
   });
 
   router.get('/auth/me', async (req, res) => {
@@ -498,7 +480,7 @@ export function createApiRouter({ broadcastTournament }) {
     const minSquad = Math.min(maxSquad, Math.max(1, Number(b.min_squad_size) || maxSquad));
     const paymentRequired = b.payment_required === false || b.payment_required === 0 ? 0 : 1;
     const regFee = Math.max(0, Number(b.registration_fee) || 0);
-    const sponsorsJson = JSON.stringify(Array.isArray(b.sponsors) ? b.sponsors : []);
+    const sponsorsJson = JSON.stringify(sanitizeSponsorsArray(b.sponsors));
     const sponsorConfigJson = JSON.stringify(
       b.sponsor_config && typeof b.sponsor_config === 'object'
         ? {
@@ -516,6 +498,8 @@ export function createApiRouter({ broadcastTournament }) {
       : 'NEXT';
     const shotClockSeconds = Math.max(0, Math.min(180, Number(b.shot_clock_seconds) || 0));
     const paddleMode = b.paddle_mode ? 1 : 0;
+    const visibility = normalizeVisibility(b.visibility);
+    const shareAccessToken = generateInviteToken();
 
     const created = await insertRow(
       `
@@ -526,9 +510,9 @@ export function createApiRouter({ broadcastTournament }) {
         logo_url, banner_url, payment_required, registration_fee,
         upi_id, upi_payee_name, upi_phone, upi_qr_url,
         auctioneer_name, auctioneer_image_url, sponsors_json, sponsor_config_json, prize_pool, match_format, helpline, avail_mode,
-        shot_clock_seconds, paddle_mode,
+        shot_clock_seconds, paddle_mode, visibility, share_access_token,
         owner_user_id, panel_invite_token
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       [
         code,
@@ -548,16 +532,16 @@ export function createApiRouter({ broadcastTournament }) {
         setBasePricesJson,
         minSquad,
         maxSquad,
-        String(b.logo_url || ''),
-        String(b.banner_url || ''),
+        sanitizeImageUrl(b.logo_url || ''),
+        sanitizeImageUrl(b.banner_url || ''),
         paymentRequired,
         regFee,
         String(b.upi_id || ''),
         String(b.upi_payee_name || ''),
         String(b.upi_phone || ''),
-        String(b.upi_qr_url || ''),
+        sanitizeImageUrl(b.upi_qr_url || ''),
         String(b.auctioneer_name || ''),
-        String(b.auctioneer_image_url || ''),
+        sanitizeImageUrl(b.auctioneer_image_url || ''),
         sponsorsJson,
         sponsorConfigJson,
         String(b.prize_pool || ''),
@@ -566,6 +550,8 @@ export function createApiRouter({ broadcastTournament }) {
         availMode,
         shotClockSeconds,
         paddleMode,
+        visibility,
+        shareAccessToken,
         user.id,
         inviteToken,
       ]
@@ -585,12 +571,17 @@ export function createApiRouter({ broadcastTournament }) {
   router.get('/tournaments/:code', async (req, res) => {
     const t = await requireTournament(req, res);
     if (!t) return;
+    const access = await requireViewerAccess(t, req, res);
+    if (!access) return;
+
+    if (access.isOrganizer && !t.share_access_token) {
+      await execute('UPDATE tournaments SET share_access_token = ? WHERE id = ?', [generateInviteToken(), t.id]);
+    }
     const user = extractBearerUser(req);
-    const organizer = await isTournamentOrganizer(t, req);
-    const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: organizer });
+    const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: access.isOrganizer });
     res.json({
       ...snap,
-      isOrganizer: organizer,
+      isOrganizer: access.isOrganizer,
       isCreator: isTournamentCreator(t, user),
     });
   });
@@ -607,7 +598,7 @@ export function createApiRouter({ broadcastTournament }) {
         ? Math.min(maxSquad, Math.max(1, Number(b.min_squad_size)))
         : maxSquad;
 
-    const sponsorsJson = Array.isArray(b.sponsors) ? JSON.stringify(b.sponsors) : t.sponsors_json;
+    const sponsorsJson = Array.isArray(b.sponsors) ? JSON.stringify(sanitizeSponsorsArray(b.sponsors)) : t.sponsors_json;
     const sponsorConfigJson =
       b.sponsor_config && typeof b.sponsor_config === 'object'
         ? JSON.stringify({
@@ -633,6 +624,8 @@ export function createApiRouter({ broadcastTournament }) {
         ? Math.max(0, Math.min(180, Number(b.shot_clock_seconds) || 0))
         : Number(t.shot_clock_seconds) || 0;
     const nextPaddleMode = b.paddle_mode !== undefined ? (b.paddle_mode ? 1 : 0) : Number(t.paddle_mode) || 0;
+    const nextVisibility = b.visibility !== undefined ? normalizeVisibility(b.visibility) : normalizeVisibility(t.visibility);
+    const nextShareToken = b.regenerate_share_token ? generateInviteToken() : t.share_access_token || generateInviteToken();
 
     await execute(
       `
@@ -644,7 +637,7 @@ export function createApiRouter({ broadcastTournament }) {
         upi_id = ?, upi_payee_name = ?, upi_phone = ?, upi_qr_url = ?,
         auctioneer_name = ?, auctioneer_image_url = ?, sponsors_json = ?, sponsor_config_json = ?,
         prize_pool = ?, match_format = ?, helpline = ?, avail_mode = ?,
-        shot_clock_seconds = ?, paddle_mode = ?
+        shot_clock_seconds = ?, paddle_mode = ?, visibility = ?, share_access_token = ?
       WHERE id = ?
     `,
       [
@@ -664,16 +657,16 @@ export function createApiRouter({ broadcastTournament }) {
         setBasePricesJson,
         minSquad,
         maxSquad,
-        b.logo_url !== undefined ? String(b.logo_url) : t.logo_url,
-        b.banner_url !== undefined ? String(b.banner_url) : t.banner_url,
+        b.logo_url !== undefined ? sanitizeImageUrl(b.logo_url) : t.logo_url,
+        b.banner_url !== undefined ? sanitizeImageUrl(b.banner_url) : t.banner_url,
         b.payment_required !== undefined ? (b.payment_required ? 1 : 0) : t.payment_required,
         b.registration_fee !== undefined ? Math.max(0, Number(b.registration_fee)) : t.registration_fee,
         b.upi_id !== undefined ? String(b.upi_id) : t.upi_id,
         b.upi_payee_name !== undefined ? String(b.upi_payee_name) : t.upi_payee_name,
         b.upi_phone !== undefined ? String(b.upi_phone) : t.upi_phone,
-        b.upi_qr_url !== undefined ? String(b.upi_qr_url) : t.upi_qr_url,
+        b.upi_qr_url !== undefined ? sanitizeImageUrl(b.upi_qr_url) : t.upi_qr_url,
         b.auctioneer_name !== undefined ? String(b.auctioneer_name) : t.auctioneer_name,
-        b.auctioneer_image_url !== undefined ? String(b.auctioneer_image_url) : t.auctioneer_image_url,
+        b.auctioneer_image_url !== undefined ? sanitizeImageUrl(b.auctioneer_image_url) : t.auctioneer_image_url,
         sponsorsJson,
         sponsorConfigJson,
         b.prize_pool !== undefined ? String(b.prize_pool) : t.prize_pool,
@@ -682,6 +675,8 @@ export function createApiRouter({ broadcastTournament }) {
         nextAvailMode,
         nextShotClock,
         nextPaddleMode,
+        nextVisibility,
+        nextShareToken,
         t.id,
       ]
     );
@@ -690,7 +685,23 @@ export function createApiRouter({ broadcastTournament }) {
       tournamentId: t.id,
       user: req._authUser,
       action: 'UPDATE_TOURNAMENT',
-      details: `Updated tournament info & rules`,
+      details: `Updated tournament info & rules (Visibility: ${nextVisibility})`,
+    });
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
+  router.post('/tournaments/:code/regenerate-share-link', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+    const nextToken = generateInviteToken();
+    await execute('UPDATE tournaments SET share_access_token = ? WHERE id = ?', [nextToken, t.id]);
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: req._authUser,
+      action: 'ROTATE_SHARE_LINK',
+      details: 'Rotated shareable viewer access key',
     });
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
@@ -751,24 +762,31 @@ export function createApiRouter({ broadcastTournament }) {
     const { name, phone, email } = req.body || {};
     const cleanPhone = normalizePhone(phone);
     const cleanName = String(name || '').trim();
-    if (!cleanName || !cleanPhone) {
-      return res.status(400).json({ error: 'Co-organiser name and phone number are required.' });
+    const cleanEmail = normalizeEmail(email);
+    if (!cleanName || !cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Co-organiser name and verified email address are required (or use the Panel Invite Link).' });
     }
 
-    const existing = await queryOne('SELECT id FROM tournament_organizers WHERE tournament_id = ? AND phone = ?', [
-      t.id,
-      cleanPhone,
-    ]);
+    const existing = await queryOne(
+      'SELECT id FROM tournament_organizers WHERE tournament_id = ? AND LOWER(email) = LOWER(?)',
+      [t.id, cleanEmail]
+    );
     if (existing) {
-      return res.status(409).json({ error: 'This phone number is already in the organising panel.' });
+      return res.status(409).json({ error: 'This email address is already in the organising panel.' });
     }
 
-    const matchedUser = await queryOne('SELECT id FROM users WHERE phone = ?', [cleanPhone]);
+    const matchedUser = await queryOne('SELECT id FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
     await execute(
       "INSERT INTO tournament_organizers (tournament_id, user_id, name, phone, email, role) VALUES (?, ?, ?, ?, ?, 'PANEL')",
-      [t.id, matchedUser ? matchedUser.id : null, cleanName, cleanPhone, normalizeEmail(email)]
+      [t.id, matchedUser ? matchedUser.id : null, cleanName, cleanPhone, cleanEmail]
     );
 
+    await recordAuditLog({
+      tournamentId: t.id,
+      user,
+      action: 'ADD_PANEL_MEMBER',
+      details: `Added co-organiser ${cleanName} (${cleanEmail})`,
+    });
     res.status(201).json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
   });
 
@@ -835,15 +853,15 @@ export function createApiRouter({ broadcastTournament }) {
         name,
         shortName,
         String(b.color || '#eab308'),
-        String(b.logo_url || ''),
+        sanitizeImageUrl(b.logo_url || ''),
         String(b.owner_name || ''),
-        String(b.owner_image_url || ''),
+        sanitizeImageUrl(b.owner_image_url || ''),
         String(b.co_owner_name || ''),
-        String(b.co_owner_image_url || ''),
+        sanitizeImageUrl(b.co_owner_image_url || ''),
         String(b.sponsor_name || ''),
-        String(b.sponsor_logo_url || ''),
+        sanitizeImageUrl(b.sponsor_logo_url || ''),
         String(b.icon_name || ''),
-        String(b.icon_image_url || ''),
+        sanitizeImageUrl(b.icon_image_url || ''),
         String(b.icon_role || ''),
         paddleToken,
         budget,
@@ -877,15 +895,15 @@ export function createApiRouter({ broadcastTournament }) {
         b.name !== undefined ? String(b.name).trim() || team.name : team.name,
         b.short_name !== undefined ? String(b.short_name).toUpperCase() : team.short_name,
         b.color !== undefined ? String(b.color) : team.color,
-        b.logo_url !== undefined ? String(b.logo_url) : team.logo_url,
+        b.logo_url !== undefined ? sanitizeImageUrl(b.logo_url) : team.logo_url,
         b.owner_name !== undefined ? String(b.owner_name) : team.owner_name,
-        b.owner_image_url !== undefined ? String(b.owner_image_url) : team.owner_image_url,
+        b.owner_image_url !== undefined ? sanitizeImageUrl(b.owner_image_url) : team.owner_image_url,
         b.co_owner_name !== undefined ? String(b.co_owner_name) : team.co_owner_name,
-        b.co_owner_image_url !== undefined ? String(b.co_owner_image_url) : team.co_owner_image_url,
+        b.co_owner_image_url !== undefined ? sanitizeImageUrl(b.co_owner_image_url) : team.co_owner_image_url,
         b.sponsor_name !== undefined ? String(b.sponsor_name) : team.sponsor_name,
-        b.sponsor_logo_url !== undefined ? String(b.sponsor_logo_url) : team.sponsor_logo_url,
+        b.sponsor_logo_url !== undefined ? sanitizeImageUrl(b.sponsor_logo_url) : team.sponsor_logo_url,
         b.icon_name !== undefined ? String(b.icon_name) : team.icon_name,
-        b.icon_image_url !== undefined ? String(b.icon_image_url) : team.icon_image_url,
+        b.icon_image_url !== undefined ? sanitizeImageUrl(b.icon_image_url) : team.icon_image_url,
         b.icon_role !== undefined ? String(b.icon_role) : team.icon_role,
         nextPaddleToken,
         b.budget !== undefined ? Math.max(0, Number(b.budget)) : team.budget,
@@ -935,7 +953,7 @@ export function createApiRouter({ broadcastTournament }) {
     });
   });
 
-  router.post('/tournaments/:code/teams/:teamId/paddle-raise', async (req, res) => {
+  router.post('/tournaments/:code/teams/:teamId/paddle-raise', paddleRaiseLimiter, async (req, res) => {
     const t = await requireTournament(req, res);
     if (!t) return;
     const { paddleToken } = req.body || {};
@@ -985,12 +1003,13 @@ export function createApiRouter({ broadcastTournament }) {
   });
 
   // ---------------- PLAYERS MODULE (PUBLIC REGISTRATION + ORGANISER CRUD/APPROVAL) ----------------
-  router.post('/tournaments/:code/players/register', async (req, res) => {
+  router.post('/tournaments/:code/players/register', registerPlayerLimiter, async (req, res) => {
     const t = await requireTournament(req, res);
     if (!t) return;
+    if (!(await requireViewerAccess(t, req, res))) return;
 
     const b = req.body || {};
-    const photoUrl = String(b.photo_url || '').trim();
+    const photoUrl = sanitizeImageUrl(b.photo_url || '');
     const name = String(b.name || '').trim();
     const phone = normalizePhone(b.phone);
     const place = String(b.place || '').trim();
@@ -998,7 +1017,7 @@ export function createApiRouter({ broadcastTournament }) {
     const jerseySize = String(b.jersey_size || 'Medium').trim();
     const jerseyName = String(b.jersey_name || '').trim();
     const jerseyNumber = String(b.jersey_number || '').trim();
-    const paymentScreenshotUrl = String(b.payment_screenshot_url || '').trim();
+    const paymentScreenshotUrl = sanitizeImageUrl(b.payment_screenshot_url || '');
 
     if (!photoUrl) return res.status(400).json({ error: 'Player image is required.' });
     if (!name) return res.status(400).json({ error: 'Player name is required.' });
@@ -1107,7 +1126,7 @@ export function createApiRouter({ broadcastTournament }) {
         String(b.jersey_size || 'Medium'),
         String(b.jersey_name || '').toUpperCase(),
         String(b.jersey_number || ''),
-        String(b.photo_url || ''),
+        sanitizeImageUrl(b.photo_url || ''),
         auctionSet,
         basePrice,
         String(b.stats_text || ''),
@@ -1149,7 +1168,7 @@ export function createApiRouter({ broadcastTournament }) {
       const auctionSet = String(row?.auction_set || '').trim();
       const setFallback = getSetBasePrice(t, auctionSet, t.base_bid);
       const basePrice = row?.base_price && Number(row.base_price) >= 50 ? Math.floor(Number(row.base_price)) : setFallback;
-      const photoUrl = String(row?.photo_url || '').trim() || makeDefaultAvatarSvg(name);
+      const photoUrl = sanitizeImageUrl(row?.photo_url || '') || makeDefaultAvatarSvg(name);
       const validSizes = ['Small', 'Medium', 'Large', 'XL', 'XXL', 'XXXL'];
       const rawSize = String(row?.jersey_size || 'Medium').trim();
       const jerseySize = validSizes.find((s) => s.toLowerCase() === rawSize.toLowerCase()) || 'Medium';
@@ -1283,7 +1302,7 @@ export function createApiRouter({ broadcastTournament }) {
         b.jersey_size !== undefined ? String(b.jersey_size) : p.jersey_size,
         b.jersey_name !== undefined ? String(b.jersey_name).toUpperCase() : p.jersey_name,
         b.jersey_number !== undefined ? String(b.jersey_number) : p.jersey_number,
-        b.photo_url !== undefined ? String(b.photo_url) : p.photo_url,
+        b.photo_url !== undefined ? sanitizeImageUrl(b.photo_url) : p.photo_url,
         b.auction_set !== undefined ? String(b.auction_set) : p.auction_set,
         b.base_price !== undefined ? Math.max(50, Number(b.base_price)) : p.base_price,
         nextApproval,

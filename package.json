@@ -8,7 +8,7 @@
     "dev": "node server/index.js",
     "start": "node server/index.js",
     "build": "npm --prefix client run build",
-    "test": "node --test server/auctionEngine.test.js"
+    "test": "node --test server/auctionEngine.test.js server/security.test.js"
   },
   "dependencies": {
     "@vercel/blob": "^2.9.0",
