@@ -112,6 +112,15 @@ export function createApiRouter({ broadcastTournament }) {
     keyGenerator: (req) => `otp-email:${normalizeEmail(req.body?.email) || getClientIp(req)}`,
     message: 'Too many OTP requests for this email. Please wait 10 minutes.',
   });
+  const resetOtpTargetLimiter = createRateLimiter({
+    windowMs: 10 * 60 * 1000,
+    max: 5,
+    keyGenerator: (req) => {
+      const id = String(req.body?.identifier || req.body?.phone || '').trim().toLowerCase();
+      return `reset-otp:${id || getClientIp(req)}`;
+    },
+    message: 'Too many password reset OTP requests. Please wait 10 minutes.',
+  });
   const loginAccountLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
     max: 10,
@@ -424,12 +433,37 @@ export function createApiRouter({ broadcastTournament }) {
     res.status(201).json({ token, user: { ...user, isSuperAdmin: false } });
   });
 
+  async function findUserByLoginInput(rawInput) {
+    const raw = String(rawInput || '').trim();
+    if (!raw) return null;
+    if (raw.includes('@')) {
+      return queryOne('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [normalizeEmail(raw)]);
+    }
+    const cleanPhone = normalizePhone(raw);
+    if (!cleanPhone) return null;
+    const exact = await queryOne('SELECT * FROM users WHERE phone = ?', [cleanPhone]);
+    if (exact) return exact;
+    if (/^\d{10}$/.test(cleanPhone)) {
+      return queryOne('SELECT * FROM users WHERE phone = ?', [`+91${cleanPhone}`]);
+    }
+    if (/^\+91\d{10}$/.test(cleanPhone)) {
+      return queryOne('SELECT * FROM users WHERE phone = ?', [cleanPhone.slice(3)]);
+    }
+    return null;
+  }
+
+  function maskEmail(email) {
+    const clean = normalizeEmail(email);
+    const [local, domain] = clean.split('@');
+    if (!local || !domain) return '***';
+    const shown = local.length <= 2 ? local[0] : `${local.slice(0, 2)}***${local.slice(-1)}`;
+    return `${shown}@${domain}`;
+  }
+
   router.post('/auth/login', loginIpLimiter, loginAccountLimiter, async (req, res) => {
     const { phone, password } = req.body || {};
     const rawLogin = String(phone || '').trim();
     const loginMethod = rawLogin.includes('@') ? 'email' : 'phone';
-    const cleanPhone = normalizePhone(rawLogin);
-    const cleanEmail = normalizeEmail(rawLogin);
     const rawPassword = String(password || '');
 
     if (!rawLogin) {
@@ -439,9 +473,7 @@ export function createApiRouter({ broadcastTournament }) {
       return res.status(400).json({ error: 'Password / PIN is required.' });
     }
 
-    const userRow = rawLogin.includes('@')
-      ? await queryOne('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail])
-      : await queryOne('SELECT * FROM users WHERE phone = ?', [cleanPhone]);
+    const userRow = await findUserByLoginInput(rawLogin);
 
     if (!userRow) {
       return res.status(404).json({ error: 'Account not found. Please sign up first.' });
@@ -476,6 +508,113 @@ export function createApiRouter({ broadcastTournament }) {
     };
     const token = signToken(tokenPayload);
     res.json({ token, user });
+  });
+
+  router.post('/auth/forgot-password/request-otp', otpEmailIpLimiter, resetOtpTargetLimiter, async (req, res) => {
+    const rawInput = String(req.body?.identifier || req.body?.phone || req.body?.email || '').trim();
+    if (!rawInput) {
+      return res.status(400).json({ error: 'Please enter your registered phone number or email.' });
+    }
+
+    const userRow = await findUserByLoginInput(rawInput);
+    if (!userRow) {
+      return res.status(404).json({ error: 'No account found with that phone number or email.' });
+    }
+
+    const cleanEmail = normalizeEmail(userRow.email);
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'No verified email address is linked to this account for OTP reset.' });
+    }
+
+    if (!isEmailOtpConfigured()) {
+      return res.status(503).json({
+        error: 'Email OTP delivery is not configured on the server yet.',
+      });
+    }
+
+    const otp = generateOtpCode();
+    const otpHash = hashOtp(cleanEmail, otp);
+    const expiresAt = Date.now() + 10 * 60 * 1000;
+    const otpKey = `reset:${cleanEmail}`;
+
+    await execute('UPDATE auth_otps SET used = 1 WHERE phone = ? AND used = 0', [otpKey]);
+    await execute('INSERT INTO auth_otps (phone, otp_hash, expires_at) VALUES (?, ?, ?)', [
+      otpKey,
+      otpHash,
+      expiresAt,
+    ]);
+
+    try {
+      await sendEmailOtp({
+        to: cleanEmail,
+        name: userRow.name,
+        otp,
+        purpose: 'reset your LELOM account password',
+      });
+    } catch (err) {
+      console.error('[LELOM Password Reset Email Error]', err?.message || err);
+      return res.status(502).json({
+        error: `Failed to send reset OTP email: ${err?.message || 'Check Gmail SMTP credentials.'}`,
+      });
+    }
+
+    res.json({
+      ok: true,
+      maskedEmail: maskEmail(cleanEmail),
+      expiresInSeconds: 600,
+    });
+  });
+
+  router.post('/auth/forgot-password/reset', signupLimiter, async (req, res) => {
+    const rawInput = String(req.body?.identifier || req.body?.phone || req.body?.email || '').trim();
+    const cleanOtp = String(req.body?.otp || '').trim();
+    const newPassword = String(req.body?.newPassword || req.body?.password || '');
+
+    if (!rawInput) {
+      return res.status(400).json({ error: 'Phone number or email is required.' });
+    }
+    if (cleanOtp.length !== 6) {
+      return res.status(400).json({ error: 'Please enter the 6-digit Email OTP.' });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+    }
+
+    const userRow = await findUserByLoginInput(rawInput);
+    if (!userRow) {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+
+    const cleanEmail = normalizeEmail(userRow.email);
+    const otpKey = `reset:${cleanEmail}`;
+    const otpRecord = await queryOne(
+      'SELECT * FROM auth_otps WHERE phone = ? AND used = 0 ORDER BY id DESC LIMIT 1',
+      [otpKey]
+    );
+    if (!otpRecord) {
+      return res.status(400).json({ error: 'No active reset OTP found. Please request a new OTP.' });
+    }
+    if (Number(otpRecord.expires_at) < Date.now()) {
+      await execute('UPDATE auth_otps SET used = 1 WHERE id = ?', [otpRecord.id]);
+      return res.status(400).json({ error: 'Reset OTP expired. Please request a new OTP.' });
+    }
+    if (Number(otpRecord.attempts) >= 5) {
+      await execute('UPDATE auth_otps SET used = 1 WHERE id = ?', [otpRecord.id]);
+      return res.status(429).json({ error: 'Too many invalid attempts. Please request a new OTP.' });
+    }
+    if (!verifyOtpHash(cleanEmail, cleanOtp, otpRecord.otp_hash)) {
+      await execute('UPDATE auth_otps SET attempts = attempts + 1 WHERE id = ?', [otpRecord.id]);
+      return res.status(400).json({ error: 'Invalid Email OTP code.' });
+    }
+
+    await execute('UPDATE auth_otps SET used = 1 WHERE id = ?', [otpRecord.id]);
+    const nextHash = hashPassword(newPassword);
+    await execute('UPDATE users SET password_hash = ? WHERE id = ?', [nextHash, userRow.id]);
+
+    res.json({
+      ok: true,
+      message: 'Password updated successfully. You can now log in with your new password.',
+    });
   });
 
   // Disabled legacy phone OTP routes (Email OTP is strictly required)

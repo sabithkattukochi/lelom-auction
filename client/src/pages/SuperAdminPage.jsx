@@ -8,6 +8,7 @@ import {
   EyeOff,
   Gavel,
   Globe,
+  KeyRound,
   Link2,
   Lock,
   LogOut,
@@ -43,13 +44,17 @@ export function SuperAdminPage() {
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState('TOURNAMENTS'); // TOURNAMENTS | USERS
 
-  // Dedicated Super Admin Phone Login state
+  // Dedicated Super Admin Phone Login & Forgot Password state
   const [phoneInput, setPhoneInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
   const [showSignupModal, setShowSignupModal] = useState(false);
+  const [forgotStep, setForgotStep] = useState(0); // 0 = login, 1 = request OTP, 2 = verify OTP + new pass
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetNewPass, setResetNewPass] = useState('');
+  const [resetMaskedEmail, setResetMaskedEmail] = useState('');
 
   // Per-tournament transfer target state
   const [transferTargets, setTransferTargets] = useState({});
@@ -123,6 +128,63 @@ export function SuperAdminPage() {
       setPasswordInput('');
     } catch (err) {
       setLoginError(err.message || 'Login failed.');
+    } finally {
+      setLoggingIn(false);
+    }
+  }
+
+  async function handleRequestResetOtp(e) {
+    e.preventDefault();
+    setLoginError('');
+    setNotice('');
+    const clean = phoneInput.trim();
+    if (!clean) {
+      setLoginError('Please enter your phone number.');
+      return;
+    }
+    setLoggingIn(true);
+    try {
+      const res = await apiRequest('/auth/forgot-password/request-otp', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: clean }),
+      });
+      setResetMaskedEmail(res.maskedEmail || 'your verified email');
+      setForgotStep(2);
+    } catch (err) {
+      setLoginError(err.message || 'Failed to send reset OTP.');
+    } finally {
+      setLoggingIn(false);
+    }
+  }
+
+  async function handleConfirmReset(e) {
+    e.preventDefault();
+    setLoginError('');
+    if (resetOtp.trim().length !== 6) {
+      setLoginError('Please enter the 6-digit Email OTP.');
+      return;
+    }
+    if (resetNewPass.length < 8) {
+      setLoginError('New password must be at least 8 characters.');
+      return;
+    }
+    setLoggingIn(true);
+    try {
+      const res = await apiRequest('/auth/forgot-password/reset', {
+        method: 'POST',
+        body: JSON.stringify({
+          identifier: phoneInput.trim(),
+          otp: resetOtp.trim(),
+          newPassword: resetNewPass,
+        }),
+      });
+      setForgotStep(0);
+      setResetOtp('');
+      setResetNewPass('');
+      setPasswordInput('');
+      setNotice(res.message || 'Password updated! Log in with your phone number and new password.');
+    } catch (err) {
+      setLoginError(err.message || 'Failed to reset password.');
     } finally {
       setLoggingIn(false);
     }
@@ -338,56 +400,171 @@ export function SuperAdminPage() {
               </div>
             )}
 
-            <form onSubmit={handlePhoneLogin} className="space-y-3 text-sm">
-              <div>
-                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
-                  Developer Phone Number *
-                </label>
-                <div className="relative">
-                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
-                  <input
-                    required
-                    type="tel"
-                    value={phoneInput}
-                    onChange={(e) => setPhoneInput(e.target.value)}
-                    placeholder="+919876543210"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-white focus:border-amber-400 focus:outline-none"
-                  />
+            {forgotStep === 0 ? (
+              <form onSubmit={handlePhoneLogin} className="space-y-3 text-sm">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
+                    Developer Phone Number *
+                  </label>
+                  <div className="relative">
+                    <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                    <input
+                      required
+                      type="tel"
+                      value={phoneInput}
+                      onChange={(e) => setPhoneInput(e.target.value)}
+                      placeholder="7907740075"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-white focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
-                  Account Password / PIN *
-                </label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
-                  <input
-                    required
-                    type={showPassword ? 'text' : 'password'}
-                    value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder="Enter your password"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-10 py-2.5 text-white focus:border-amber-400 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((s) => !s)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold uppercase text-slate-400">
+                      Account Password / PIN *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotStep(1);
+                        setLoginError('');
+                        setNotice('');
+                      }}
+                      className="text-xs font-bold text-amber-400 hover:underline cursor-pointer"
+                    >
+                      Forgot Password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                    <input
+                      required
+                      type={showPassword ? 'text' : 'password'}
+                      value={passwordInput}
+                      onChange={(e) => setPasswordInput(e.target.value)}
+                      placeholder="Enter your password"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-10 py-2.5 text-white focus:border-amber-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((s) => !s)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              <button
-                type="submit"
-                disabled={loggingIn}
-                className="w-full rounded-xl bg-amber-400 py-3 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
-              >
-                {loggingIn ? 'Verifying Phone Login...' : 'Login With Phone Number →'}
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  disabled={loggingIn}
+                  className="w-full rounded-xl bg-amber-400 py-3 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+                >
+                  {loggingIn ? 'Verifying Phone Login...' : 'Login With Phone Number →'}
+                </button>
+              </form>
+            ) : forgotStep === 1 ? (
+              <form onSubmit={handleRequestResetOtp} className="space-y-3 text-sm">
+                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-xs text-slate-300">
+                  Enter your phone number to receive a 6-digit password reset OTP on your account email.
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
+                    Developer Phone Number *
+                  </label>
+                  <div className="relative">
+                    <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                    <input
+                      required
+                      type="tel"
+                      value={phoneInput}
+                      onChange={(e) => setPhoneInput(e.target.value)}
+                      placeholder="7907740075"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-white focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={loggingIn}
+                  className="w-full rounded-xl bg-amber-400 py-3 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+                >
+                  {loggingIn ? 'Sending Reset OTP...' : 'Send Reset OTP to Email →'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotStep(0);
+                    setLoginError('');
+                  }}
+                  className="w-full text-xs font-bold text-slate-400 hover:text-white cursor-pointer"
+                >
+                  ← Back to Phone Login
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleConfirmReset} className="space-y-3 text-sm">
+                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-xs text-slate-300">
+                  Enter the 6-digit OTP sent to <strong className="text-amber-300">{resetMaskedEmail}</strong> and choose a new password.
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">6-Digit Email OTP *</label>
+                  <div className="relative">
+                    <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                    <input
+                      required
+                      autoFocus
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={resetOtp}
+                      onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="••••••"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-3 text-center text-xl font-mono tracking-[0.4em] text-white focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">New Password (min 8 chars) *</label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                    <input
+                      required
+                      type={showPassword ? 'text' : 'password'}
+                      minLength={8}
+                      value={resetNewPass}
+                      onChange={(e) => setResetNewPass(e.target.value)}
+                      placeholder="Min 8 characters"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-10 py-2.5 text-white focus:border-amber-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((s) => !s)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={loggingIn || resetOtp.length !== 6 || resetNewPass.length < 8}
+                  className="w-full rounded-xl bg-emerald-500 py-3 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-emerald-400 disabled:opacity-50 cursor-pointer"
+                >
+                  {loggingIn ? 'Updating...' : 'Reset Password →'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotStep(0);
+                    setLoginError('');
+                  }}
+                  className="w-full text-xs font-bold text-slate-400 hover:text-white cursor-pointer"
+                >
+                  ← Back to Phone Login
+                </button>
+              </form>
+            )}
 
             <div className="border-t border-slate-800 pt-3 text-center">
               <button
