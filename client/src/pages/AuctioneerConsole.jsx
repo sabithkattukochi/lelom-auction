@@ -79,6 +79,7 @@ import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
 import { SPONSOR_PLACEMENTS } from '../components/SponsorDisplay.jsx';
 import { GroupDrawPanel } from '../components/GroupDrawPanel.jsx';
 import { getNormalizedRegForm, RegistrationFormBuilder } from '../components/RegistrationFormBuilder.jsx';
+import { ColoredDateTimeInput } from '../components/ColoredDateTimeInput.jsx';
 
 const emptyTeamForm = {
   id: null,
@@ -150,6 +151,7 @@ export function AuctioneerConsole() {
   const [teamForm, setTeamForm] = useState(emptyTeamForm);
 
   // Tournament Info tab state
+  const [infoSection, setInfoSection] = useState('BASIC'); // BASIC | AUCTION | PLAYER_FORM | SPONSORS | PRIVACY | GROUPS
   const [infoForm, setInfoForm] = useState(null);
   const [newSponsor, setNewSponsor] = useState({ name: '', tier: 'TITLE SPONSOR', logo_url: '', placements: [] });
   const [editingSponsorIdx, setEditingSponsorIdx] = useState(null);
@@ -1822,617 +1824,746 @@ export function AuctioneerConsole() {
         {/* TAB 4: TOURNAMENT INFO & ORGANISING PANEL */}
         {tab === 'INFO' && infoForm && (
           <div className="grid gap-6 lg:grid-cols-12">
-            <div className="lg:col-span-8 space-y-6">
-            <form onSubmit={handleSaveInfo} className="rounded-3xl border border-slate-800 bg-[#131722] p-6 space-y-5">
-              <h3 className="font-display text-2xl font-black uppercase text-white">Tournament Info &amp; Rules</h3>
-
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Name</label>
-                  <input value={infoForm.name} onChange={(e) => setInfoForm({ ...infoForm, name: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Sport</label>
-                  <select value={infoForm.sport} onChange={(e) => setInfoForm({ ...infoForm, sport: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
-                    {SPORTS_LIST.map((sp) => <option key={sp.key} value={sp.key}>{sp.label}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Date &amp; Time</label>
-                  <input type="datetime-local" value={infoForm.date_time} onChange={(e) => setInfoForm({ ...infoForm, date_time: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Venue</label>
-                  <input value={infoForm.venue} onChange={(e) => setInfoForm({ ...infoForm, venue: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Organiser WhatsApp / Helpline Number</label>
-                  <input value={infoForm.helpline} onChange={(e) => setInfoForm({ ...infoForm, helpline: e.target.value })} placeholder="+91 9876543210 (used for WhatsApp support on Player Registration)" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
-                </div>
+            <div className="lg:col-span-8 space-y-5">
+              {/* Settings Category Tabs */}
+              <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-800 bg-[#131722] p-2">
+                {[
+                  { key: 'BASIC', label: 'Basic Info', icon: Settings },
+                  { key: 'AUCTION', label: 'Auction Settings', icon: Gavel },
+                  { key: 'PLAYER_FORM', label: 'Player Form Info', icon: IdCard },
+                  { key: 'SPONSORS', label: 'Sponsors Settings', icon: Sparkles },
+                  { key: 'PRIVACY', label: 'Privacy & Access', icon: Lock },
+                  { key: 'GROUPS', label: 'Groups & Match Draw', icon: Dices },
+                ].map(({ key, label, icon: Icon }) => {
+                  const active = infoSection === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setInfoSection(key)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black uppercase transition cursor-pointer ${
+                        active
+                          ? 'bg-amber-400 text-slate-950 shadow'
+                          : 'bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
 
-              <div className="grid sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Number of Teams</label>
-                  <input type="number" value={infoForm.max_teams} onChange={(e) => setInfoForm({ ...infoForm, max_teams: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Total Players Cap</label>
-                  <input type="number" value={infoForm.max_players} onChange={(e) => setInfoForm({ ...infoForm, max_players: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Auction Purse / Team</label>
-                  <input type="number" value={infoForm.budget_per_team} onChange={(e) => setInfoForm({ ...infoForm, budget_per_team: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Minimum Bid</label>
-                  <input type="number" value={infoForm.base_bid} onChange={(e) => setInfoForm({ ...infoForm, base_bid: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Increasing Bid</label>
-                  <input type="number" value={infoForm.bid_increment} onChange={(e) => setInfoForm({ ...infoForm, bid_increment: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Max Squad / Team</label>
-                  <input type="number" value={infoForm.max_squad_size} onChange={(e) => setInfoForm({ ...infoForm, max_squad_size: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
-                </div>
-              </div>
+              {infoSection === 'GROUPS' ? (
+                <GroupDrawPanel
+                  tournament={tournament}
+                  teams={teams}
+                  canManage={isOrganizer}
+                  busy={busy}
+                  soundOn={soundOn}
+                  onApiCall={apiCall}
+                />
+              ) : (
+                <form onSubmit={handleSaveInfo} className="rounded-3xl border border-slate-800 bg-[#131722] p-6 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-display text-2xl font-black uppercase text-white">
+                      {infoSection === 'BASIC' && 'Basic Tournament & Venue Info'}
+                      {infoSection === 'AUCTION' && 'Auction Rules & Stage Settings'}
+                      {infoSection === 'PLAYER_FORM' && 'Player Registration Form & Payment'}
+                      {infoSection === 'SPONSORS' && 'Tournament Sponsors Settings'}
+                      {infoSection === 'PRIVACY' && 'Tournament Privacy & Access'}
+                    </h3>
+                    <span className="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-[10px] font-bold uppercase text-slate-400">
+                      Save when done
+                    </span>
+                  </div>
 
-              {/* Next Player Avail / Reveal Mode */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
-                <div className="text-xs font-extrabold uppercase text-white">
-                  Next Player Mode (Auction Stage Reveal)
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[
-                    { key: 'NEXT', label: 'Sequential', sub: 'By serial lot #', icon: SkipForward },
-                    { key: 'RANDOM', label: 'Random', sub: 'Instant random pick', icon: Shuffle },
-                    { key: 'DRAW', label: 'Lucky Draw', sub: 'Draw popup reveal', icon: Dices },
-                    { key: 'CONFETTI', label: 'Confetti', sub: 'Confetti + reveal', icon: Sparkles },
-                  ].map(({ key, label, sub, icon: Icon }) => {
-                    const active = (infoForm.avail_mode || 'NEXT') === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => setInfoForm({ ...infoForm, avail_mode: key })}
-                        className={`rounded-xl border p-2.5 text-left transition cursor-pointer ${
-                          active
-                            ? 'border-amber-400 bg-amber-400/15 text-amber-300'
-                            : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 text-xs font-black uppercase">
-                          <Icon className="h-3.5 w-3.5" /> {label}
+                  {/* CATEGORY 1: BASIC INFO */}
+                  {infoSection === 'BASIC' && (
+                    <div className="space-y-4">
+                      <div className="grid sm:grid-cols-3 gap-3">
+                        <div className="sm:col-span-2">
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Name</label>
+                          <input value={infoForm.name} onChange={(e) => setInfoForm({ ...infoForm, name: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
                         </div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">{sub}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Tournament Visibility & Privacy */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-                <div className="text-xs font-extrabold uppercase text-white">Who Can View This Tournament / Auction?</div>
-                <div className="grid sm:grid-cols-3 gap-2">
-                  {[
-                    { key: 'PUBLIC', label: 'Public (Anyone)', desc: 'Listed on Home; anyone can view', icon: Globe },
-                    { key: 'UNLISTED', label: 'Only With Shareable Link', desc: 'Hidden from Home; requires secret key link', icon: Link2 },
-                    { key: 'PRIVATE', label: 'Private (Only Me)', desc: 'Blocked for viewers; organiser panel only', icon: Lock },
-                  ].map(({ key, label, desc, icon: Icon }) => {
-                    const active = (infoForm.visibility || 'PUBLIC') === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => setInfoForm({ ...infoForm, visibility: key })}
-                        className={`rounded-xl border p-3 text-left transition cursor-pointer ${
-                          active
-                            ? 'border-amber-400 bg-amber-400/15 text-amber-200'
-                            : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 text-xs font-black uppercase">
-                          <Icon className="h-3.5 w-3.5 text-amber-400 shrink-0" /> {label}
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Sport</label>
+                          <select value={infoForm.sport} onChange={(e) => setInfoForm({ ...infoForm, sport: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
+                            {SPORTS_LIST.map((sp) => <option key={sp.key} value={sp.key}>{sp.label}</option>)}
+                          </select>
                         </div>
-                        <div className="text-[10px] text-slate-400 mt-1">{desc}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-                {(infoForm.visibility === 'UNLISTED' || tournament.visibility === 'UNLISTED') && tournament.share_access_token && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-black/40 p-2.5 text-xs">
-                    <div className="min-w-0 flex-1 truncate font-mono text-[11px] text-amber-200">
-                      {`${window.location.origin}${buildTournamentPath(tournament, '', tournament.share_access_token)}`}
-                    </div>
-                    <div className="flex gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setShowShare(true)}
-                        className="rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-black text-slate-950 cursor-pointer"
-                      >
-                        Share / QR
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => apiCall('/regenerate-share-link', 'POST')}
-                        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-slate-300 hover:text-white cursor-pointer"
-                      >
-                        Rotate Link
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
+                      </div>
 
-              {/* Shot Clock & Digital Team Paddle */}
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase text-white">
-                    <Timer className="h-3.5 w-3.5 text-amber-400" /> Shot Clock Timer
-                  </div>
-                  <select
-                    value={infoForm.shot_clock_seconds || 0}
-                    onChange={(e) => setInfoForm({ ...infoForm, shot_clock_seconds: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                  >
-                    <option value={0}>Off (Manual Pacing)</option>
-                    <option value={15}>15 Seconds per Bid</option>
-                    <option value={20}>20 Seconds per Bid</option>
-                    <option value={30}>30 Seconds per Bid</option>
-                    <option value={45}>45 Seconds per Bid</option>
-                    <option value={60}>60 Seconds per Bid</option>
-                  </select>
-                </div>
+                      <ColoredDateTimeInput
+                        value={infoForm.date_time}
+                        onChange={(nextVal) => setInfoForm({ ...infoForm, date_time: nextVal })}
+                        dateLabel="Tournament Date"
+                        timeLabel="Tournament Time"
+                      />
 
-                <label className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 flex items-center justify-between gap-3 cursor-pointer">
-                  <div>
-                    <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase text-white">
-                      <Hand className="h-3.5 w-3.5 text-amber-400" /> Digital Team Paddle Mode
-                    </div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">
-                      Let team owners raise a digital paddle from their phone
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(infoForm.paddle_mode)}
-                    onChange={(e) => setInfoForm({ ...infoForm, paddle_mode: e.target.checked })}
-                    className="h-5 w-5 accent-amber-400 cursor-pointer shrink-0"
-                  />
-                </label>
-              </div>
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Venue</label>
+                          <input value={infoForm.venue} onChange={(e) => setInfoForm({ ...infoForm, venue: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Status</label>
+                          <select value={infoForm.status || 'UPCOMING'} onChange={(e) => setInfoForm({ ...infoForm, status: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
+                            <option value="UPCOMING">UPCOMING</option>
+                            <option value="LIVE">LIVE</option>
+                            <option value="COMPLETED">COMPLETED</option>
+                          </select>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Organiser WhatsApp / Helpline Number</label>
+                          <input value={infoForm.helpline} onChange={(e) => setInfoForm({ ...infoForm, helpline: e.target.value })} placeholder="+91 9876543210 (used for WhatsApp support on Player Registration)" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Prize Pool (Optional)</label>
+                          <input value={infoForm.prize_pool} onChange={(e) => setInfoForm({ ...infoForm, prize_pool: e.target.value })} placeholder="e.g. ₹2 Lakh Trophy" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Match Format (Optional)</label>
+                          <input value={infoForm.match_format} onChange={(e) => setInfoForm({ ...infoForm, match_format: e.target.value })} placeholder="e.g. 5 Overs / 7-a-side" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                        </div>
+                      </div>
 
-              {/* Logo, Banner & Auctioneer */}
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Logo</label>
-                  <div className="flex gap-2">
-                    <input value={infoForm.logo_url} onChange={(e) => setInfoForm({ ...infoForm, logo_url: e.target.value })} className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
-                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
-                      <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, logo_url: u })), { aspect: '1:1', title: 'Adjust Tournament Logo' }, e)} />
-                    </label>
-                  </div>
-                  {infoForm.logo_url && (
-                    <img src={infoForm.logo_url} alt="Logo preview" className="mt-2 h-14 w-14 rounded-xl border border-slate-700 bg-slate-950 object-contain p-1" />
-                  )}
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Banner</label>
-                  <div className="flex gap-2">
-                    <input value={infoForm.banner_url} onChange={(e) => setInfoForm({ ...infoForm, banner_url: e.target.value })} className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
-                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
-                      <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, banner_url: u })), { aspect: '16:9', title: 'Adjust Tournament Banner', maxOutputDim: 1200 }, e)} />
-                    </label>
-                  </div>
-                  {infoForm.banner_url && (
-                    <img src={infoForm.banner_url} alt="Banner preview" className="mt-2 aspect-[16/9] max-h-24 w-full rounded-xl border border-slate-700 bg-slate-950 object-contain" />
-                  )}
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Auctioneer Name</label>
-                  <input value={infoForm.auctioneer_name} onChange={(e) => setInfoForm({ ...infoForm, auctioneer_name: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Auctioneer Image</label>
-                  <div className="flex gap-2">
-                    <input value={infoForm.auctioneer_image_url} onChange={(e) => setInfoForm({ ...infoForm, auctioneer_image_url: e.target.value })} className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
-                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
-                      <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, auctioneer_image_url: u })), { aspect: '4:5', title: 'Adjust Auctioneer Photo' }, e)} />
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              {/* Auction Sets Builder */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
-                <div className="text-xs font-extrabold uppercase text-white">Auction Sets &amp; Optional Set Base Price</div>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    value={newSet}
-                    onChange={(e) => setNewSet(e.target.value)}
-                    placeholder="e.g. Marquee Set, Set A - Batters"
-                    className="flex-1 min-w-[160px] rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                  />
-                  <input
-                    type="number"
-                    min="50"
-                    value={newSetPrice}
-                    onChange={(e) => setNewSetPrice(e.target.value)}
-                    placeholder="Set Base Bid (optional)"
-                    className="w-40 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const trimmed = newSet.trim();
-                      if (!trimmed) return;
-                      const nextPrices = { ...(infoForm.set_base_prices || {}) };
-                      if (newSetPrice && Number(newSetPrice) >= 50) {
-                        nextPrices[trimmed] = Number(newSetPrice);
-                      }
-                      setInfoForm((s) => ({
-                        ...s,
-                        auction_sets: s.auction_sets?.includes(trimmed) ? s.auction_sets : [...(s.auction_sets || []), trimmed],
-                        set_base_prices: nextPrices,
-                      }));
-                      setNewSet('');
-                      setNewSetPrice('');
-                    }}
-                    className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 cursor-pointer"
-                  >
-                    + Add Set
-                  </button>
-                </div>
-                {(infoForm.auction_sets || []).length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {infoForm.auction_sets.map((setName, i) => {
-                      const customPrice = infoForm.set_base_prices?.[setName];
-                      return (
-                        <span key={i} className="inline-flex items-center gap-1.5 rounded-full bg-slate-800 px-3 py-1 text-xs">
-                          <span>{setName}</span>
-                          {customPrice && (
-                            <span className="text-[10px] font-bold text-amber-300">
-                              ({formatMoney(customPrice, infoForm.currency_symbol)})
-                            </span>
+                      {/* Logo & Banner */}
+                      <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Logo</label>
+                          <div className="flex gap-2">
+                            <input value={infoForm.logo_url} onChange={(e) => setInfoForm({ ...infoForm, logo_url: e.target.value })} className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                            <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
+                              <Upload className="h-3.5 w-3.5" />
+                              <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, logo_url: u })), { aspect: '1:1', title: 'Adjust Tournament Logo' }, e)} />
+                            </label>
+                          </div>
+                          {infoForm.logo_url && (
+                            <img src={infoForm.logo_url} alt="Logo preview" className="mt-2 h-14 w-14 rounded-xl border border-slate-700 bg-slate-950 object-contain p-1" />
                           )}
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Banner</label>
+                          <div className="flex gap-2">
+                            <input value={infoForm.banner_url} onChange={(e) => setInfoForm({ ...infoForm, banner_url: e.target.value })} className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                            <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
+                              <Upload className="h-3.5 w-3.5" />
+                              <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, banner_url: u })), { aspect: '16:9', title: 'Adjust Tournament Banner', maxOutputDim: 1200 }, e)} />
+                            </label>
+                          </div>
+                          {infoForm.banner_url && (
+                            <img src={infoForm.banner_url} alt="Banner preview" className="mt-2 aspect-[16/9] max-h-24 w-full rounded-xl border border-slate-700 bg-slate-950 object-contain" />
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* CATEGORY 2: AUCTION SETTINGS */}
+                  {infoSection === 'AUCTION' && (
+                    <div className="space-y-4">
+                      <div className="grid sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Number of Teams</label>
+                          <input type="number" value={infoForm.max_teams} onChange={(e) => setInfoForm({ ...infoForm, max_teams: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Max Squad / Team</label>
+                          <input type="number" value={infoForm.max_squad_size} onChange={(e) => setInfoForm({ ...infoForm, max_squad_size: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Currency Symbol</label>
+                          <input value={infoForm.currency_symbol} onChange={(e) => setInfoForm({ ...infoForm, currency_symbol: e.target.value })} placeholder="₹ or PTS" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Auction Purse / Team</label>
+                          <input type="number" value={infoForm.budget_per_team} onChange={(e) => setInfoForm({ ...infoForm, budget_per_team: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Minimum Bid</label>
+                          <input type="number" value={infoForm.base_bid} onChange={(e) => setInfoForm({ ...infoForm, base_bid: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Increasing Bid</label>
+                          <input type="number" value={infoForm.bid_increment} onChange={(e) => setInfoForm({ ...infoForm, bid_increment: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                        </div>
+                      </div>
+
+                      {/* Next Player Avail / Reveal Mode */}
+                      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
+                        <div className="text-xs font-extrabold uppercase text-white">
+                          Next Player Mode (Auction Stage Reveal)
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {[
+                            { key: 'NEXT', label: 'Sequential', sub: 'By serial lot #', icon: SkipForward },
+                            { key: 'RANDOM', label: 'Random', sub: 'Instant random pick', icon: Shuffle },
+                            { key: 'DRAW', label: 'Lucky Draw', sub: 'Draw popup reveal', icon: Dices },
+                            { key: 'CONFETTI', label: 'Confetti', sub: 'Confetti + reveal', icon: Sparkles },
+                          ].map(({ key, label, sub, icon: Icon }) => {
+                            const active = (infoForm.avail_mode || 'NEXT') === key;
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                onClick={() => setInfoForm({ ...infoForm, avail_mode: key })}
+                                className={`rounded-xl border p-2.5 text-left transition cursor-pointer ${
+                                  active
+                                    ? 'border-amber-400 bg-amber-400/15 text-amber-300'
+                                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                                }`}
+                              >
+                                <div className="flex items-center gap-1.5 text-xs font-black uppercase">
+                                  <Icon className="h-3.5 w-3.5" /> {label}
+                                </div>
+                                <div className="text-[10px] text-slate-400 mt-0.5">{sub}</div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Shot Clock & Digital Team Paddle */}
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2">
+                          <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase text-white">
+                            <Timer className="h-3.5 w-3.5 text-amber-400" /> Shot Clock Timer
+                          </div>
+                          <select
+                            value={infoForm.shot_clock_seconds || 0}
+                            onChange={(e) => setInfoForm({ ...infoForm, shot_clock_seconds: Number(e.target.value) })}
+                            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                          >
+                            <option value={0}>Off (Manual Pacing)</option>
+                            <option value={15}>15 Seconds per Bid</option>
+                            <option value={20}>20 Seconds per Bid</option>
+                            <option value={30}>30 Seconds per Bid</option>
+                            <option value={45}>45 Seconds per Bid</option>
+                            <option value={60}>60 Seconds per Bid</option>
+                          </select>
+                        </div>
+
+                        <label className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 flex items-center justify-between gap-3 cursor-pointer">
+                          <div>
+                            <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase text-white">
+                              <Hand className="h-3.5 w-3.5 text-amber-400" /> Digital Team Paddle Mode
+                            </div>
+                            <div className="text-[11px] text-slate-400 mt-0.5">
+                              Let team owners raise a digital paddle from their phone
+                            </div>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(infoForm.paddle_mode)}
+                            onChange={(e) => setInfoForm({ ...infoForm, paddle_mode: e.target.checked })}
+                            className="h-5 w-5 accent-amber-400 cursor-pointer shrink-0"
+                          />
+                        </label>
+                      </div>
+
+                      {/* Auctioneer Details */}
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Auctioneer Name</label>
+                          <input value={infoForm.auctioneer_name} onChange={(e) => setInfoForm({ ...infoForm, auctioneer_name: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Auctioneer Image</label>
+                          <div className="flex gap-2">
+                            <input value={infoForm.auctioneer_image_url} onChange={(e) => setInfoForm({ ...infoForm, auctioneer_image_url: e.target.value })} className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                            <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
+                              <Upload className="h-3.5 w-3.5" />
+                              <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, auctioneer_image_url: u })), { aspect: '4:5', title: 'Adjust Auctioneer Photo' }, e)} />
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Auction Sets Builder */}
+                      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
+                        <div className="text-xs font-extrabold uppercase text-white">Auction Sets &amp; Optional Set Base Price</div>
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            value={newSet}
+                            onChange={(e) => setNewSet(e.target.value)}
+                            placeholder="e.g. Marquee Set, Set A - Batters"
+                            className="flex-1 min-w-[160px] rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                          />
+                          <input
+                            type="number"
+                            min="50"
+                            value={newSetPrice}
+                            onChange={(e) => setNewSetPrice(e.target.value)}
+                            placeholder="Set Base Bid (optional)"
+                            className="w-40 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                          />
                           <button
                             type="button"
                             onClick={() => {
+                              const trimmed = newSet.trim();
+                              if (!trimmed) return;
                               const nextPrices = { ...(infoForm.set_base_prices || {}) };
-                              delete nextPrices[setName];
+                              if (newSetPrice && Number(newSetPrice) >= 50) {
+                                nextPrices[trimmed] = Number(newSetPrice);
+                              }
                               setInfoForm((s) => ({
                                 ...s,
-                                auction_sets: s.auction_sets.filter((_, idx) => idx !== i),
+                                auction_sets: s.auction_sets?.includes(trimmed) ? s.auction_sets : [...(s.auction_sets || []), trimmed],
                                 set_base_prices: nextPrices,
                               }));
+                              setNewSet('');
+                              setNewSetPrice('');
                             }}
-                            className="text-rose-400 cursor-pointer"
+                            className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 cursor-pointer"
                           >
-                            ×
+                            + Add Set
                           </button>
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Sponsors Builder & Custom Display Controls */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-extrabold uppercase text-white">Tournament Sponsors &amp; Display Settings</div>
-                  <div className="inline-flex rounded-xl border border-slate-700 bg-slate-950 p-0.5 text-[11px] font-extrabold">
-                    {[
-                      { key: 'STATIC', label: 'Static' },
-                      { key: 'DYNAMIC', label: 'Dynamic (Marquee / Spotlight)' },
-                    ].map((opt) => {
-                      const active = (infoForm.sponsor_config?.mode || 'STATIC') === opt.key;
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          onClick={() =>
-                            setInfoForm((s) => ({
-                              ...s,
-                              sponsor_config: { ...(s.sponsor_config || { placements: ['INFO'] }), mode: opt.key },
-                            }))
-                          }
-                          className={`rounded-lg px-3 py-1 cursor-pointer transition ${
-                            active ? 'bg-amber-400 text-slate-950' : 'text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Custom Placements */}
-                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-bold uppercase text-amber-300">Where to Show Sponsors (Custom Locations)</span>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setInfoForm((s) => ({
-                            ...s,
-                            sponsor_config: { ...(s.sponsor_config || { mode: 'STATIC' }), placements: SPONSOR_PLACEMENTS.map((p) => p.key) },
-                          }))
-                        }
-                        className="text-[10px] font-bold text-sky-300 hover:underline cursor-pointer"
-                      >
-                        Select All
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setInfoForm((s) => ({
-                            ...s,
-                            sponsor_config: { ...(s.sponsor_config || { mode: 'STATIC' }), placements: ['INFO'] },
-                          }))
-                        }
-                        className="text-[10px] font-bold text-slate-400 hover:underline cursor-pointer"
-                      >
-                        Only Info
-                      </button>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {SPONSOR_PLACEMENTS.map((pl) => {
-                      const selected = (infoForm.sponsor_config?.placements || []).includes(pl.key);
-                      return (
-                        <button
-                          key={pl.key}
-                          type="button"
-                          onClick={() => {
-                            const curr = infoForm.sponsor_config?.placements || [];
-                            const next = selected ? curr.filter((x) => x !== pl.key) : [...curr, pl.key];
-                            setInfoForm((s) => ({
-                              ...s,
-                              sponsor_config: { ...(s.sponsor_config || { mode: 'STATIC' }), placements: next },
-                            }));
-                          }}
-                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold border transition cursor-pointer ${
-                            selected
-                              ? 'border-amber-400 bg-amber-400/20 text-amber-200'
-                              : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          {selected ? '✓ ' : ''}
-                          {pl.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Add New Sponsor */}
-                <div className="grid sm:grid-cols-4 gap-2">
-                  <input value={newSponsor.name} onChange={(e) => setNewSponsor({ ...newSponsor, name: e.target.value })} placeholder="Sponsor Name" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
-                  <input value={newSponsor.tier} onChange={(e) => setNewSponsor({ ...newSponsor, tier: e.target.value })} placeholder="Tier" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
-                  <div className="flex gap-1">
-                    <input value={newSponsor.logo_url} onChange={(e) => setNewSponsor({ ...newSponsor, logo_url: e.target.value })} placeholder="Logo" className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white" />
-                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
-                      <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setNewSponsor((ns) => ({ ...ns, logo_url: u })), { aspect: '1:1', title: 'Adjust Sponsor Logo' }, e)} />
-                    </label>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!newSponsor.name.trim()) return;
-                      setInfoForm((s) => ({ ...s, sponsors: [...(s.sponsors || []), newSponsor] }));
-                      setNewSponsor({ name: '', tier: 'SPONSOR', logo_url: '', placements: [] });
-                    }}
-                    className="rounded-xl bg-amber-400 px-3 py-2 text-xs font-black text-slate-950 cursor-pointer"
-                  >
-                    + Add Sponsor
-                  </button>
-                </div>
-
-                {(infoForm.sponsors || []).length > 0 && (
-                  <div className="space-y-2">
-                    {infoForm.sponsors.map((sp, idx) => {
-                      const customList = Array.isArray(sp.placements) ? sp.placements : [];
-                      const isEditingPlaces = editingSponsorIdx === idx;
-                      return (
-                        <div key={idx} className="rounded-xl border border-slate-700 bg-slate-950 p-2.5 text-xs space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              {sp.logo_url && <img src={sp.logo_url} alt={sp.name} className="h-7 w-7 rounded object-contain bg-white p-0.5 shrink-0" />}
-                              <strong className="text-white truncate">{sp.name}</strong>
-                              <span className="text-amber-400 text-[11px] font-bold">{sp.tier}</span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setEditingSponsorIdx(isEditingPlaces ? null : idx)}
-                                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-bold text-sky-300 hover:border-sky-400 cursor-pointer"
-                              >
-                                {customList.length > 0 ? `Custom (${customList.length} places)` : 'Using Default Places'} ▾
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (editingSponsorIdx === idx) setEditingSponsorIdx(null);
-                                  setInfoForm((s) => ({ ...s, sponsors: s.sponsors.filter((_, i) => i !== idx) }));
-                                }}
-                                className="text-rose-400 font-bold px-1 cursor-pointer"
-                              >
-                                ×
-                              </button>
-                            </div>
-                          </div>
-                          {isEditingPlaces && (
-                            <div className="pt-2 border-t border-slate-800 space-y-1.5">
-                              <div className="flex items-center justify-between text-[10px] text-slate-400">
-                                <span>Override locations for {sp.name} (leave empty to use tournament default)</span>
-                                {customList.length > 0 && (
+                        </div>
+                        {(infoForm.auction_sets || []).length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {infoForm.auction_sets.map((setName, i) => {
+                              const customPrice = infoForm.set_base_prices?.[setName];
+                              return (
+                                <span key={i} className="inline-flex items-center gap-1.5 rounded-full bg-slate-800 px-3 py-1 text-xs">
+                                  <span>{setName}</span>
+                                  {customPrice && (
+                                    <span className="text-[10px] font-bold text-amber-300">
+                                      ({formatMoney(customPrice, infoForm.currency_symbol)})
+                                    </span>
+                                  )}
                                   <button
                                     type="button"
-                                    onClick={() =>
+                                    onClick={() => {
+                                      const nextPrices = { ...(infoForm.set_base_prices || {}) };
+                                      delete nextPrices[setName];
                                       setInfoForm((s) => ({
                                         ...s,
-                                        sponsors: s.sponsors.map((item, i) => (i === idx ? { ...item, placements: [] } : item)),
-                                      }))
-                                    }
-                                    className="text-amber-300 underline cursor-pointer"
+                                        auction_sets: s.auction_sets.filter((_, idx) => idx !== i),
+                                        set_base_prices: nextPrices,
+                                      }));
+                                    }}
+                                    className="text-rose-400 cursor-pointer"
                                   >
-                                    Reset to Default
+                                    ×
                                   </button>
-                                )}
-                              </div>
-                              <div className="flex flex-wrap gap-1.5">
-                                {SPONSOR_PLACEMENTS.map((pl) => {
-                                  const on = customList.includes(pl.key);
-                                  return (
-                                    <button
-                                      key={pl.key}
-                                      type="button"
-                                      onClick={() => {
-                                        const next = on ? customList.filter((x) => x !== pl.key) : [...customList, pl.key];
-                                        setInfoForm((s) => ({
-                                          ...s,
-                                          sponsors: s.sponsors.map((item, i) => (i === idx ? { ...item, placements: next } : item)),
-                                        }));
-                                      }}
-                                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold border cursor-pointer ${
-                                        on
-                                          ? 'border-sky-400 bg-sky-400/20 text-sky-200'
-                                          : 'border-slate-700 bg-slate-900 text-slate-400'
-                                      }`}
-                                    >
-                                      {on ? '✓ ' : ''}
-                                      {pl.label}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          )}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* CATEGORY 3: PLAYER FORM INFO & PAYMENT */}
+                  {infoSection === 'PLAYER_FORM' && (
+                    <div className="space-y-4">
+                      <div>
+                        <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Total Players Cap</label>
+                        <input
+                          type="number"
+                          min="2"
+                          value={infoForm.max_players}
+                          onChange={(e) => setInfoForm({ ...infoForm, max_players: Number(e.target.value) })}
+                          className="w-full sm:w-64 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+                        />
+                      </div>
+
+                      <RegistrationFormBuilder
+                        value={infoForm.registration_form}
+                        onChange={(nextForm) => setInfoForm((s) => ({ ...s, registration_form: nextForm }))}
+                      />
+
+                      {/* Payment Config */}
+                      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+                        <label className="flex items-center justify-between cursor-pointer">
+                          <div>
+                            <div className="text-xs font-extrabold uppercase text-white">Player Registration Payment Compulsory</div>
+                            <div className="text-[11px] text-slate-400">Turn off to make payment screenshot optional</div>
+                          </div>
+                          <input type="checkbox" checked={infoForm.payment_required} onChange={(e) => setInfoForm({ ...infoForm, payment_required: e.target.checked })} className="h-5 w-5 accent-amber-400 cursor-pointer" />
+                        </label>
+                        <div className="grid sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-800">
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Registration Fee</label>
+                            <input type="number" value={infoForm.registration_fee} onChange={(e) => setInfoForm({ ...infoForm, registration_fee: Number(e.target.value) })} placeholder="Fee" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">UPI ID / VPA</label>
+                            <input value={infoForm.upi_id} onChange={(e) => setInfoForm({ ...infoForm, upi_id: e.target.value })} placeholder="UPI ID" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Payee Name</label>
+                            <input value={infoForm.upi_payee_name} onChange={(e) => setInfoForm({ ...infoForm, upi_payee_name: e.target.value })} placeholder="Payee Name" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                          </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+                        <div className="grid sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">UPI Phone Number</label>
+                            <input value={infoForm.upi_phone} onChange={(e) => setInfoForm({ ...infoForm, upi_phone: e.target.value })} placeholder="Phone for UPI" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Custom Payment QR (Optional)</label>
+                            <div className="flex gap-2">
+                              <input value={infoForm.upi_qr_url} onChange={(e) => setInfoForm({ ...infoForm, upi_qr_url: e.target.value })} placeholder="Auto-generated from UPI ID if blank" className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                              <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
+                                <Upload className="h-3.5 w-3.5" />
+                                <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setInfoForm((s) => ({ ...s, upi_qr_url: u })), { aspect: '1:1', title: 'Adjust UPI QR Image' }, e)} />
+                              </label>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
 
-              {/* Payment Config */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-                <label className="flex items-center justify-between cursor-pointer">
-                  <div>
-                    <div className="text-xs font-extrabold uppercase text-white">Player Registration Payment Compulsory</div>
-                    <div className="text-[11px] text-slate-400">Turn off to make payment screenshot optional</div>
-                  </div>
-                  <input type="checkbox" checked={infoForm.payment_required} onChange={(e) => setInfoForm({ ...infoForm, payment_required: e.target.checked })} className="h-5 w-5 accent-amber-400 cursor-pointer" />
-                </label>
-                <div className="grid sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-800">
-                  <input type="number" value={infoForm.registration_fee} onChange={(e) => setInfoForm({ ...infoForm, registration_fee: Number(e.target.value) })} placeholder="Fee" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
-                  <input value={infoForm.upi_id} onChange={(e) => setInfoForm({ ...infoForm, upi_id: e.target.value })} placeholder="UPI ID" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
-                  <input value={infoForm.upi_payee_name} onChange={(e) => setInfoForm({ ...infoForm, upi_payee_name: e.target.value })} placeholder="Payee Name" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
-                </div>
-              </div>
+                      {/* Player Registration Lock & Auto-Close Conditions */}
+                      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+                        <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase text-white">
+                          <CalendarClock className="h-4 w-4 text-amber-400" /> Player Registration Lock &amp; Limits
+                        </div>
 
-              {/* Player Registration Form Customization */}
-              <RegistrationFormBuilder
-                value={infoForm.registration_form}
-                onChange={(nextForm) => setInfoForm((s) => ({ ...s, registration_form: nextForm }))}
-              />
+                        <label className="flex items-center justify-between gap-3 cursor-pointer rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+                          <div>
+                            <div className="text-xs font-extrabold text-white">Lock Registrations Manually</div>
+                            <div className="text-[11px] text-slate-400">Immediately disable new public player signups regardless of date or slots</div>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(infoForm.registration_locked)}
+                            onChange={(e) => setInfoForm({ ...infoForm, registration_locked: e.target.checked })}
+                            className="h-5 w-5 accent-rose-500 cursor-pointer shrink-0"
+                          />
+                        </label>
 
-              {/* Player Registration Lock & Auto-Close Conditions */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-                <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase text-white">
-                  <CalendarClock className="h-4 w-4 text-amber-400" /> Player Registration Lock &amp; Limits
-                </div>
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-bold uppercase text-slate-400">Registration Last Date &amp; Time</span>
+                            {infoForm.registration_deadline && (
+                              <button
+                                type="button"
+                                onClick={() => setInfoForm({ ...infoForm, registration_deadline: '' })}
+                                className="text-[10px] text-amber-400 underline cursor-pointer"
+                              >
+                                Clear Deadline
+                              </button>
+                            )}
+                          </div>
+                          <ColoredDateTimeInput
+                            compact
+                            value={infoForm.registration_deadline || ''}
+                            onChange={(nextVal) => setInfoForm({ ...infoForm, registration_deadline: nextVal })}
+                            dateLabel="Close Date"
+                            timeLabel="Close Time"
+                          />
+                        </div>
 
-                <label className="flex items-center justify-between gap-3 cursor-pointer rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-                  <div>
-                    <div className="text-xs font-extrabold text-white">Lock Registrations Manually</div>
-                    <div className="text-[11px] text-slate-400">Immediately disable new public player signups regardless of date or slots</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(infoForm.registration_locked)}
-                    onChange={(e) => setInfoForm({ ...infoForm, registration_locked: e.target.checked })}
-                    className="h-5 w-5 accent-rose-500 cursor-pointer shrink-0"
-                  />
-                </label>
+                        <div className="grid sm:grid-cols-2 gap-3 pt-1">
+                          <div>
+                            <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Count Max Limit Based On</label>
+                            <select
+                              value={infoForm.registration_cap_basis || 'REGISTERED'}
+                              onChange={(e) => setInfoForm({ ...infoForm, registration_cap_basis: e.target.value })}
+                              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                            >
+                              <option value="REGISTERED">Total Registered (Pending + Approved)</option>
+                              <option value="APPROVED">Approved Players Only</option>
+                            </select>
+                          </div>
 
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-[11px] font-bold uppercase text-slate-400">Registration Last Date &amp; Time</label>
-                      {infoForm.registration_deadline && (
+                          <label className="flex items-center justify-between gap-3 cursor-pointer rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+                            <div>
+                              <div className="text-xs font-extrabold text-white">Auto-Lock at Max ({infoForm.max_players})</div>
+                              <div className="text-[10px] text-slate-400">Close when capacity is reached</div>
+                            </div>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(infoForm.registration_lock_on_max)}
+                              onChange={(e) => setInfoForm({ ...infoForm, registration_lock_on_max: e.target.checked })}
+                              className="h-5 w-5 accent-amber-400 cursor-pointer shrink-0"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* CATEGORY 4: SPONSORS SETTINGS */}
+                  {infoSection === 'SPONSORS' && (
+                    <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-extrabold uppercase text-white">Tournament Sponsors &amp; Display Settings</div>
+                        <div className="inline-flex rounded-xl border border-slate-700 bg-slate-950 p-0.5 text-[11px] font-extrabold">
+                          {[
+                            { key: 'STATIC', label: 'Static' },
+                            { key: 'DYNAMIC', label: 'Dynamic (Marquee / Spotlight)' },
+                          ].map((opt) => {
+                            const active = (infoForm.sponsor_config?.mode || 'STATIC') === opt.key;
+                            return (
+                              <button
+                                key={opt.key}
+                                type="button"
+                                onClick={() =>
+                                  setInfoForm((s) => ({
+                                    ...s,
+                                    sponsor_config: { ...(s.sponsor_config || { placements: ['INFO'] }), mode: opt.key },
+                                  }))
+                                }
+                                className={`rounded-lg px-3 py-1 cursor-pointer transition ${
+                                  active ? 'bg-amber-400 text-slate-950' : 'text-slate-400 hover:text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Custom Placements */}
+                      <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-bold uppercase text-amber-300">Where to Show Sponsors (Custom Locations)</span>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setInfoForm((s) => ({
+                                  ...s,
+                                  sponsor_config: { ...(s.sponsor_config || { mode: 'STATIC' }), placements: SPONSOR_PLACEMENTS.map((p) => p.key) },
+                                }))
+                              }
+                              className="text-[10px] font-bold text-sky-300 hover:underline cursor-pointer"
+                            >
+                              Select All
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setInfoForm((s) => ({
+                                  ...s,
+                                  sponsor_config: { ...(s.sponsor_config || { mode: 'STATIC' }), placements: ['INFO'] },
+                                }))
+                              }
+                              className="text-[10px] font-bold text-slate-400 hover:underline cursor-pointer"
+                            >
+                              Only Info
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {SPONSOR_PLACEMENTS.map((pl) => {
+                            const selected = (infoForm.sponsor_config?.placements || []).includes(pl.key);
+                            return (
+                              <button
+                                key={pl.key}
+                                type="button"
+                                onClick={() => {
+                                  const curr = infoForm.sponsor_config?.placements || [];
+                                  const next = selected ? curr.filter((x) => x !== pl.key) : [...curr, pl.key];
+                                  setInfoForm((s) => ({
+                                    ...s,
+                                    sponsor_config: { ...(s.sponsor_config || { mode: 'STATIC' }), placements: next },
+                                  }));
+                                }}
+                                className={`rounded-full px-2.5 py-1 text-[11px] font-bold border transition cursor-pointer ${
+                                  selected
+                                    ? 'border-amber-400 bg-amber-400/20 text-amber-200'
+                                    : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {selected ? '✓ ' : ''}
+                                {pl.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Add New Sponsor */}
+                      <div className="grid sm:grid-cols-4 gap-2">
+                        <input value={newSponsor.name} onChange={(e) => setNewSponsor({ ...newSponsor, name: e.target.value })} placeholder="Sponsor Name" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                        <input value={newSponsor.tier} onChange={(e) => setNewSponsor({ ...newSponsor, tier: e.target.value })} placeholder="Tier" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                        <div className="flex gap-1">
+                          <input value={newSponsor.logo_url} onChange={(e) => setNewSponsor({ ...newSponsor, logo_url: e.target.value })} placeholder="Logo" className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white" />
+                          <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
+                            <Upload className="h-3.5 w-3.5" />
+                            <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setNewSponsor((ns) => ({ ...ns, logo_url: u })), { aspect: '1:1', title: 'Adjust Sponsor Logo' }, e)} />
+                          </label>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => setInfoForm({ ...infoForm, registration_deadline: '' })}
-                          className="text-[10px] text-amber-400 underline cursor-pointer"
+                          onClick={() => {
+                            if (!newSponsor.name.trim()) return;
+                            setInfoForm((s) => ({ ...s, sponsors: [...(s.sponsors || []), newSponsor] }));
+                            setNewSponsor({ name: '', tier: 'SPONSOR', logo_url: '', placements: [] });
+                          }}
+                          className="rounded-xl bg-amber-400 px-3 py-2 text-xs font-black text-slate-950 cursor-pointer"
                         >
-                          Clear
+                          + Add Sponsor
                         </button>
+                      </div>
+
+                      {(infoForm.sponsors || []).length > 0 && (
+                        <div className="space-y-2">
+                          {infoForm.sponsors.map((sp, idx) => {
+                            const customList = Array.isArray(sp.placements) ? sp.placements : [];
+                            const isEditingPlaces = editingSponsorIdx === idx;
+                            return (
+                              <div key={idx} className="rounded-xl border border-slate-700 bg-slate-950 p-2.5 text-xs space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    {sp.logo_url && <img src={sp.logo_url} alt={sp.name} className="h-7 w-7 rounded object-contain bg-white p-0.5 shrink-0" />}
+                                    <strong className="text-white truncate">{sp.name}</strong>
+                                    <span className="text-amber-400 text-[11px] font-bold">{sp.tier}</span>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingSponsorIdx(isEditingPlaces ? null : idx)}
+                                      className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-bold text-sky-300 hover:border-sky-400 cursor-pointer"
+                                    >
+                                      {customList.length > 0 ? `Custom (${customList.length} places)` : 'Using Default Places'} ▾
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (editingSponsorIdx === idx) setEditingSponsorIdx(null);
+                                        setInfoForm((s) => ({ ...s, sponsors: s.sponsors.filter((_, i) => i !== idx) }));
+                                      }}
+                                      className="text-rose-400 font-bold px-1 cursor-pointer"
+                                    >
+                                      ×
+                                    </button>
+                                  </div>
+                                </div>
+                                {isEditingPlaces && (
+                                  <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                                      <span>Override locations for {sp.name} (leave empty to use tournament default)</span>
+                                      {customList.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setInfoForm((s) => ({
+                                              ...s,
+                                              sponsors: s.sponsors.map((item, i) => (i === idx ? { ...item, placements: [] } : item)),
+                                            }))
+                                          }
+                                          className="text-amber-300 underline cursor-pointer"
+                                        >
+                                          Reset to Default
+                                        </button>
+                                      )}
+                                    </div>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {SPONSOR_PLACEMENTS.map((pl) => {
+                                        const on = customList.includes(pl.key);
+                                        return (
+                                          <button
+                                            key={pl.key}
+                                            type="button"
+                                            onClick={() => {
+                                              const next = on ? customList.filter((x) => x !== pl.key) : [...customList, pl.key];
+                                              setInfoForm((s) => ({
+                                                ...s,
+                                                sponsors: s.sponsors.map((item, i) => (i === idx ? { ...item, placements: next } : item)),
+                                              }));
+                                            }}
+                                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold border cursor-pointer ${
+                                              on
+                                                ? 'border-sky-400 bg-sky-400/20 text-sky-200'
+                                                : 'border-slate-700 bg-slate-900 text-slate-400'
+                                            }`}
+                                          >
+                                            {on ? '✓ ' : ''}
+                                            {pl.label}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
-                    <input
-                      type="datetime-local"
-                      value={infoForm.registration_deadline || ''}
-                      onChange={(e) => setInfoForm({ ...infoForm, registration_deadline: e.target.value })}
-                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Count Max Limit Based On</label>
-                    <select
-                      value={infoForm.registration_cap_basis || 'REGISTERED'}
-                      onChange={(e) => setInfoForm({ ...infoForm, registration_cap_basis: e.target.value })}
-                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                    >
-                      <option value="REGISTERED">Total Registered (Pending + Approved)</option>
-                      <option value="APPROVED">Approved Players Only</option>
-                    </select>
-                  </div>
-                </div>
+                  )}
 
-                <label className="flex items-center justify-between gap-3 cursor-pointer pt-1">
-                  <div>
-                    <div className="text-xs font-extrabold text-white">Auto-Lock When Maximum Players ({infoForm.max_players}) Completed</div>
-                    <div className="text-[11px] text-slate-400">Automatically close registration form once capacity is reached</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(infoForm.registration_lock_on_max)}
-                    onChange={(e) => setInfoForm({ ...infoForm, registration_lock_on_max: e.target.checked })}
-                    className="h-5 w-5 accent-amber-400 cursor-pointer shrink-0"
-                  />
-                </label>
-              </div>
+                  {/* CATEGORY 5: PRIVACY & ACCESS */}
+                  {infoSection === 'PRIVACY' && (
+                    <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+                      <div className="text-xs font-extrabold uppercase text-white">Who Can View This Tournament / Auction?</div>
+                      <div className="grid sm:grid-cols-3 gap-2">
+                        {[
+                          { key: 'PUBLIC', label: 'Public (Anyone)', desc: 'Listed on Home; anyone can view', icon: Globe },
+                          { key: 'UNLISTED', label: 'Only With Shareable Link', desc: 'Hidden from Home; requires secret link', icon: Link2 },
+                          { key: 'PRIVATE', label: 'Private (Only Me)', desc: 'Blocked for viewers; organiser panel only', icon: Lock },
+                        ].map(({ key, label, desc, icon: Icon }) => {
+                          const active = (infoForm.visibility || 'PUBLIC') === key;
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setInfoForm({ ...infoForm, visibility: key })}
+                              className={`rounded-xl border p-3 text-left transition cursor-pointer ${
+                                active
+                                  ? 'border-amber-400 bg-amber-400/15 text-amber-200'
+                                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 text-xs font-black uppercase">
+                                <Icon className="h-3.5 w-3.5 text-amber-400 shrink-0" /> {label}
+                              </div>
+                              <div className="text-[10px] text-slate-400 mt-1">{desc}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {(infoForm.visibility === 'UNLISTED' || tournament.visibility === 'UNLISTED') && tournament.share_access_token && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-black/40 p-2.5 text-xs">
+                          <div className="min-w-0 flex-1 truncate font-mono text-[11px] text-amber-200">
+                            {`${window.location.origin}${buildTournamentPath(tournament, '', tournament.share_access_token)}`}
+                          </div>
+                          <div className="flex gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setShowShare(true)}
+                              className="rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-black text-slate-950 cursor-pointer"
+                            >
+                              Share / QR
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => apiCall('/regenerate-share-link', 'POST')}
+                              className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-slate-300 hover:text-white cursor-pointer"
+                            >
+                              Rotate Link
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
-              {infoSaved && (
-                <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-300">
-                  ✓ Tournament Info saved!
-                </div>
+                  {infoSaved && (
+                    <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-bold text-emerald-300">
+                      ✓ Tournament Info saved!
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
+                    <button type="submit" disabled={busy} className="rounded-xl bg-amber-400 px-6 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 cursor-pointer">
+                      Save Tournament Info
+                    </button>
+                    <span className="text-[11px] text-slate-400">
+                      Changes across all settings categories are saved together.
+                    </span>
+                  </div>
+                </form>
               )}
-
-              <button type="submit" disabled={busy} className="rounded-xl bg-amber-400 px-6 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 cursor-pointer">
-                Save Tournament Info
-              </button>
-            </form>
-
-            <GroupDrawPanel
-              tournament={tournament}
-              teams={teams}
-              canManage={isOrganizer}
-              busy={busy}
-              soundOn={soundOn}
-              onApiCall={apiCall}
-            />
             </div>
 
             {/* Right: Organising Panel & Invite Link */}

@@ -12,21 +12,19 @@ import {
   X,
   LogIn,
   LogOut,
-  Upload,
   UserPlus,
   Info,
   Wifi,
   Share2,
-  Globe,
   Link2,
   Lock,
   ShieldCheck,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { clearAuthSession, getAuthToken, getStoredUser } from '../lib/auth.js';
-import { buildTournamentPath, formatMoney, fromDatetimeLocalValue, SPORTS_LIST } from '../lib/format.js';
+import { buildTournamentPath, formatMoney, SPORTS_LIST } from '../lib/format.js';
 import { AuthModal } from '../components/AuthModal.jsx';
-import { ImageCropModal } from '../components/ImageCropModal.jsx';
+import { ColoredDateTimeInput } from '../components/ColoredDateTimeInput.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
 import { AppFooter } from '../components/AppFooter.jsx';
@@ -44,7 +42,6 @@ export function HomePortal() {
   const [lanInfo, setLanInfo] = useState({ port: 3000, lanUrls: [] });
   const [createError, setCreateError] = useState('');
   const [creating, setCreating] = useState(false);
-  const [cropJob, setCropJob] = useState(null);
   const [shareTournament, setShareTournament] = useState(null);
 
   const [form, setForm] = useState({
@@ -53,29 +50,9 @@ export function HomePortal() {
     sport: 'cricket',
     date_time: '',
     venue: '',
-    currency_symbol: '₹',
     max_teams: 10,
     max_players: 100,
-    budget_per_team: 100000,
-    base_bid: 1000,
-    bid_increment: 1000,
-    min_squad_size: 11,
-    max_squad_size: 11,
-    logo_url: '',
-    banner_url: '',
-    payment_required: true,
-    registration_fee: 500,
-    upi_id: '',
-    upi_payee_name: '',
-    upi_phone: '',
-    upi_qr_url: '',
-    prize_pool: '',
-    match_format: '',
     helpline: '',
-    avail_mode: 'NEXT',
-    visibility: 'PUBLIC',
-    registration_deadline: '',
-    registration_lock_on_max: true,
     coOrganizers: [],
   });
   const [coOrgDraft, setCoOrgDraft] = useState({ name: '', phone: '', email: '' });
@@ -131,18 +108,6 @@ export function HomePortal() {
     setShowCreate(true);
   }
 
-  function handleImagePick(field, file, event) {
-    if (event?.target) event.target.value = '';
-    if (!file) return;
-    setCropJob({
-      file,
-      field,
-      aspect: field === 'banner_url' ? '16:9' : '1:1',
-      title: field === 'banner_url' ? 'Adjust Tournament Banner' : 'Adjust Tournament Logo',
-      maxOutputDim: field === 'banner_url' ? 1200 : 800,
-    });
-  }
-
   async function handleCreate(e) {
     e.preventDefault();
     setCreateError('');
@@ -150,10 +115,7 @@ export function HomePortal() {
     try {
       const res = await apiRequest('/tournaments', {
         method: 'POST',
-        body: JSON.stringify({
-          ...form,
-          registration_deadline: fromDatetimeLocalValue(form.registration_deadline),
-        }),
+        body: JSON.stringify(form),
       });
       for (const co of form.coOrganizers) {
         await apiRequest(`/tournaments/${res.tournament.code}/panel/members`, {
@@ -557,16 +519,32 @@ export function HomePortal() {
                 </div>
               </div>
 
-              <div className="grid sm:grid-cols-3 gap-3">
+              <div className="grid sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Date &amp; Time</label>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Number of Teams *</label>
                   <input
-                    type="datetime-local"
-                    value={form.date_time}
-                    onChange={(e) => setForm({ ...form, date_time: e.target.value })}
+                    type="number"
+                    min="2"
+                    required
+                    value={form.max_teams}
+                    onChange={(e) => setForm({ ...form, max_teams: Number(e.target.value) })}
                     className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Number of Players *</label>
+                  <input
+                    type="number"
+                    min="2"
+                    required
+                    value={form.max_players}
+                    onChange={(e) => setForm({ ...form, max_players: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Venue</label>
                   <input
@@ -587,240 +565,16 @@ export function HomePortal() {
                 </div>
               </div>
 
-              {/* Logo & Banner */}
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Logo</label>
-                  <div className="flex gap-2">
-                    <input
-                      value={form.logo_url}
-                      onChange={(e) => setForm({ ...form, logo_url: e.target.value })}
-                      placeholder="URL or upload"
-                      className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                    />
-                    <label className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-amber-400 cursor-pointer">
-                      <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImagePick('logo_url', e.target.files?.[0], e)} />
-                    </label>
-                  </div>
-                  {form.logo_url && (
-                    <img src={form.logo_url} alt="Logo preview" className="mt-2 h-14 w-14 rounded-xl border border-slate-700 bg-slate-950 object-contain p-1" />
-                  )}
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Tournament Banner</label>
-                  <div className="flex gap-2">
-                    <input
-                      value={form.banner_url}
-                      onChange={(e) => setForm({ ...form, banner_url: e.target.value })}
-                      placeholder="URL or upload"
-                      className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                    />
-                    <label className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-amber-400 cursor-pointer">
-                      <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImagePick('banner_url', e.target.files?.[0], e)} />
-                    </label>
-                  </div>
-                  {form.banner_url && (
-                    <img src={form.banner_url} alt="Banner preview" className="mt-2 aspect-[16/9] max-h-24 w-full rounded-xl border border-slate-700 bg-slate-950 object-contain" />
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Max Players</label>
-                  <input
-                    type="number"
-                    min="2"
-                    value={form.max_players}
-                    onChange={(e) => setForm({ ...form, max_players: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">No. of Teams</label>
-                  <input
-                    type="number"
-                    min="2"
-                    value={form.max_teams}
-                    onChange={(e) => setForm({ ...form, max_teams: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Auction Purse</label>
-                  <input
-                    type="number"
-                    min="100"
-                    value={form.budget_per_team}
-                    onChange={(e) => setForm({ ...form, budget_per_team: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Min Bid</label>
-                  <input
-                    type="number"
-                    min="50"
-                    value={form.base_bid}
-                    onChange={(e) => setForm({ ...form, base_bid: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Increasing Bid</label>
-                  <input
-                    type="number"
-                    min="50"
-                    value={form.bid_increment}
-                    onChange={(e) => setForm({ ...form, bid_increment: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Max Squad / Team</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={form.max_squad_size}
-                    onChange={(e) => setForm({ ...form, max_squad_size: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Currency</label>
-                  <input
-                    value={form.currency_symbol}
-                    onChange={(e) => setForm({ ...form, currency_symbol: e.target.value })}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Next Player Mode (Auction Reveal)</label>
-                <select
-                  value={form.avail_mode}
-                  onChange={(e) => setForm({ ...form, avail_mode: e.target.value })}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-                >
-                  <option value="NEXT">Sequential (Next Lot #)</option>
-                  <option value="RANDOM">Random Pick</option>
-                  <option value="DRAW">Lucky Draw Reveal</option>
-                  <option value="CONFETTI">Confetti Reveal</option>
-                </select>
-              </div>
-
-              {/* Player Fee: Compulsory or Optional */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-                <label className="flex items-center justify-between cursor-pointer">
-                  <div>
-                    <div className="text-xs font-extrabold uppercase text-white">Player Registration Payment Compulsory</div>
-                    <div className="text-[11px] text-slate-400">
-                      When enabled, players must scan QR &amp; upload payment screenshot. Turn off to make it optional.
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={form.payment_required}
-                    onChange={(e) => setForm({ ...form, payment_required: e.target.checked })}
-                    className="h-5 w-5 accent-amber-400 cursor-pointer"
-                  />
-                </label>
-
-                <div className="grid sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-800">
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Player Amount</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={form.registration_fee}
-                      onChange={(e) => setForm({ ...form, registration_fee: Number(e.target.value) })}
-                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">UPI ID / VPA</label>
-                    <input
-                      value={form.upi_id}
-                      onChange={(e) => setForm({ ...form, upi_id: e.target.value })}
-                      placeholder="club@upi"
-                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Payee Name</label>
-                    <input
-                      value={form.upi_payee_name}
-                      onChange={(e) => setForm({ ...form, upi_payee_name: e.target.value })}
-                      placeholder="Organiser Name"
-                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Who Can View This Tournament / Auction */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
-                <div className="text-xs font-extrabold uppercase text-white">Who Can View This Tournament / Auction?</div>
-                <div className="grid sm:grid-cols-3 gap-2">
-                  {[
-                    { key: 'PUBLIC', label: 'Public (Anyone)', desc: 'Shown on Home page for everyone', icon: Globe },
-                    { key: 'UNLISTED', label: 'Shareable Link Only', desc: 'Hidden from Home; needs secret link', icon: Link2 },
-                    { key: 'PRIVATE', label: 'Private (Only Me)', desc: 'Only you & organising panel', icon: Lock },
-                  ].map(({ key, label, desc, icon: Icon }) => {
-                    const active = (form.visibility || 'PUBLIC') === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => setForm({ ...form, visibility: key })}
-                        className={`rounded-xl border p-3 text-left transition cursor-pointer ${
-                          active ? 'border-amber-400 bg-amber-400/15 text-amber-200' : 'border-slate-700 bg-slate-900 text-slate-300'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 text-xs font-black uppercase">
-                          <Icon className="h-3.5 w-3.5 text-amber-400 shrink-0" /> {label}
-                        </div>
-                        <div className="text-[10px] text-slate-400 mt-1">{desc}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Player Registration Deadline & Auto-Lock */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
-                <div className="text-xs font-extrabold uppercase text-white">Player Registration Lock Rules (Optional)</div>
-                <div className="grid sm:grid-cols-2 gap-3 items-center">
-                  <div>
-                    <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Registration Last Date &amp; Time</label>
-                    <input
-                      type="datetime-local"
-                      value={form.registration_deadline}
-                      onChange={(e) => setForm({ ...form, registration_deadline: e.target.value })}
-                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                    />
-                  </div>
-                  <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3 cursor-pointer">
-                    <span className="text-xs font-bold text-slate-200">Auto-lock at Max Players ({form.max_players})</span>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(form.registration_lock_on_max)}
-                      onChange={(e) => setForm({ ...form, registration_lock_on_max: e.target.checked })}
-                      className="h-4 w-4 accent-amber-400 cursor-pointer"
-                    />
-                  </label>
-                </div>
-              </div>
+              <ColoredDateTimeInput
+                value={form.date_time}
+                onChange={(nextVal) => setForm({ ...form, date_time: nextVal })}
+                dateLabel="Tournament Date"
+                timeLabel="Tournament Time"
+              />
 
               {/* Add Co-organisers to Organising Panel */}
               <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
-                <div className="text-xs font-extrabold uppercase text-white">Organising Panel Members (Optional — Invite Link generated after creation)</div>
+                <div className="text-xs font-extrabold uppercase text-white">Co-Organiser Details (Optional)</div>
                 <div className="grid sm:grid-cols-4 gap-2">
                   <input
                     value={coOrgDraft.name}
@@ -857,7 +611,7 @@ export function HomePortal() {
                   <div className="flex flex-wrap gap-2">
                     {form.coOrganizers.map((co, i) => (
                       <span key={i} className="inline-flex items-center gap-1.5 rounded-full bg-slate-800 px-3 py-1 text-xs">
-                        {co.name} ({co.phone})
+                        {co.name} ({co.phone || co.email})
                         <button
                           type="button"
                           onClick={() => setForm((f) => ({ ...f, coOrganizers: f.coOrganizers.filter((_, idx) => idx !== i) }))}
@@ -869,6 +623,10 @@ export function HomePortal() {
                     ))}
                   </div>
                 )}
+              </div>
+
+              <div className="rounded-2xl border border-sky-500/25 bg-sky-500/10 px-3.5 py-2.5 text-[11px] text-sky-200">
+                Auction purse, bid increments, player registration fields, payment QR, sponsors, logo &amp; group settings can be configured after creation under <strong>Tournament Info / Settings</strong>.
               </div>
 
               <div className="pt-2 flex justify-end gap-2">
@@ -892,19 +650,6 @@ export function HomePortal() {
         </div>
       )}
 
-      <ImageCropModal
-        file={cropJob?.file}
-        defaultAspect={cropJob?.aspect || '1:1'}
-        title={cropJob?.title || 'Adjust Image'}
-        maxOutputDim={cropJob?.maxOutputDim || 1000}
-        onCancel={() => setCropJob(null)}
-        onConfirm={(dataUrl) => {
-          if (cropJob?.field) {
-            setForm((prev) => ({ ...prev, [cropJob.field]: dataUrl }));
-          }
-          setCropJob(null);
-        }}
-      />
       <ShareTournamentModal
         tournament={shareTournament}
         onClose={() => setShareTournament(null)}

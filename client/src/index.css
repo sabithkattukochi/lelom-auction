@@ -6,6 +6,23 @@
     background-color: #0b0d12;
     color: #f8fafc;
   }
+
+  input[type='date'],
+  input[type='time'],
+  input[type='datetime-local'] {
+    color-scheme: dark;
+  }
+
+  input[type='date']::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    filter: invert(79%) sepia(65%) saturate(650%) hue-rotate(355deg) brightness(102%) contrast(98%);
+  }
+
+  input[type='time']::-webkit-calendar-picker-indicator,
+  input[type='datetime-local']::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    filter: invert(76%) sepia(62%) saturate(900%) hue-rotate(175deg) brightness(102%) contrast(98%);
+  }
 }
 
 .font-display {
