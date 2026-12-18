@@ -18,7 +18,7 @@ export function AppFooter({ className = '' }) {
           className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/20 hover:border-emerald-400 transition"
         >
           <MessageCircle className="h-3.5 w-3.5" />
-          Contact on WhatsApp • 7907740075
+          Contact on WhatsApp
         </a>
       </div>
     </footer>
