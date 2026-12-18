@@ -23,6 +23,7 @@ import { generateUpiQrSvg } from '../lib/image.js';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
 import { getNormalizedRegForm } from '../components/RegistrationFormBuilder.jsx';
+import { AppFooter } from '../components/AppFooter.jsx';
 
 const emptyRegForm = {
   photo_url: '',
@@ -763,6 +764,8 @@ export function PlayerRegistrationPage() {
             </div>
           </form>
         )}
+
+        <AppFooter />
       </main>
 
       <ImageCropModal

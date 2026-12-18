@@ -29,6 +29,7 @@ import { AuthModal } from '../components/AuthModal.jsx';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
+import { AppFooter } from '../components/AppFooter.jsx';
 
 export function HomePortal() {
   const navigate = useNavigate();
@@ -192,9 +193,11 @@ export function HomePortal() {
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0b0d12]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/20">
-              <Gavel className="h-5 w-5" />
-            </div>
+            <img
+              src="/lelom-logo.jpg"
+              alt="LELOM Auction Logo"
+              className="h-11 w-11 rounded-xl object-cover shadow-lg shadow-amber-500/20 border border-amber-400/50 shrink-0"
+            />
             <div>
               <div className="font-display text-xl font-black tracking-wide text-white leading-none">
                 LEL<span className="text-amber-400">OM</span>
@@ -906,6 +909,7 @@ export function HomePortal() {
         tournament={shareTournament}
         onClose={() => setShareTournament(null)}
       />
+      <AppFooter className="max-w-6xl" />
     </div>
   );
 }

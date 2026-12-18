@@ -51,6 +51,7 @@ import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
 import { GroupDrawPanel } from '../components/GroupDrawPanel.jsx';
+import { AppFooter } from '../components/AppFooter.jsx';
 
 export function TournamentViewPage() {
   const { code } = useParams();
@@ -864,6 +865,8 @@ export function TournamentViewPage() {
             <SponsorDisplay tournament={tournament} placement="INFO" variant="grid" />
           </div>
         )}
+
+        <AppFooter />
       </main>
 
       {/* Bottom 4-Module Nav */}
