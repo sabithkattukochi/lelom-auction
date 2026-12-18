@@ -1,4 +1,4 @@
-includeimport http from 'node:http';
+import http from 'node:http';
 import { createApp } from '../server/app.js';
 import { attachRealtimeServer, broadcastTournament } from '../server/wsHub.js';
 
