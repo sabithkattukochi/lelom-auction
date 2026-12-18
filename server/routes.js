@@ -647,7 +647,8 @@ export function createApiRouter({ broadcastTournament }) {
   });
 
   router.get('/tournaments', async (req, res) => {
-    const user = extractBearerUser(req);
+    const superAdmin = await resolveSuperAdmin(req);
+    const user = superAdmin || extractBearerUser(req);
     res.json({ tournaments: await listTournaments(user) });
   });
 

@@ -698,10 +698,11 @@ export async function listTournaments(viewerUser = null) {
   const rows = await queryAll('SELECT * FROM tournaments ORDER BY created_at DESC, id DESC');
   const viewerId = viewerUser ? Number(viewerUser.id) : null;
   const viewerEmail = viewerUser?.email ? String(viewerUser.email).trim().toLowerCase() : '';
+  const isSuperAdmin = Boolean(viewerUser?.isSuperAdmin);
 
   const mapped = await Promise.all(
     rows.map(async (t) => {
-      let canManage = Boolean(viewerId && Number(t.owner_user_id) === viewerId);
+      let canManage = isSuperAdmin || Boolean(viewerId && Number(t.owner_user_id) === viewerId);
       if (!canManage && viewerId) {
         const panelRow = await queryOne(
           "SELECT id FROM tournament_organizers WHERE tournament_id = ? AND (user_id = ? OR (email != '' AND LOWER(email) = LOWER(?)))",

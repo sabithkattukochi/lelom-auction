@@ -547,13 +547,9 @@ export function AuctioneerConsole() {
 
           <div className="flex flex-wrap items-center gap-2">
             {user?.isSuperAdmin && (
-              <Link
-                to="/super-admin"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-black uppercase text-rose-300 hover:bg-rose-500/25"
-                title="Back to Super Admin Console"
-              >
+              <span className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-black uppercase text-rose-300">
                 <ShieldCheck className="h-3.5 w-3.5" /> Super Admin
-              </Link>
+              </span>
             )}
             <button
               onClick={() => setSoundOn((s) => !s)}
@@ -2466,7 +2462,24 @@ export function AuctioneerConsole() {
                 </div>
 
                 {isCreator && (
-                  <div className="pt-3 border-t border-slate-800">
+                  <div className="pt-3 border-t border-slate-800 space-y-2">
+                    {user?.isSuperAdmin && Number(tournament.owner_user_id) !== Number(user?.id) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (!window.confirm(`Set yourself (${user.phone}) as the official creator/organiser of "${tournament.name}"?`)) return;
+                          await apiRequest(`/super-admin/tournaments/${tournament.code}/claim-organizer`, {
+                            method: 'POST',
+                            body: JSON.stringify({ removeOldOrganizers: false }),
+                          });
+                          await refresh();
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/15 py-2 text-xs font-bold text-amber-300 hover:bg-amber-400/25 cursor-pointer"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" /> Claim Creator Ownership
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={busy}

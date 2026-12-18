@@ -206,18 +206,17 @@ export function HomePortal() {
           </div>
 
           <div className="flex items-center gap-2.5">
-            {user?.isSuperAdmin && (
-              <Link
-                to="/super-admin"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-black uppercase text-rose-300 hover:bg-rose-500/25"
-              >
-                <ShieldCheck className="h-3.5 w-3.5" /> Super Admin
-              </Link>
-            )}
             {user ? (
               <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#131722] px-3 py-1.5 text-xs">
                 <div className="hidden sm:block text-right">
-                  <div className="font-bold text-white leading-tight">{user.name}</div>
+                  <div className="font-bold text-white leading-tight flex items-center justify-end gap-1.5">
+                    <span>{user.name}</span>
+                    {user.isSuperAdmin && (
+                      <span className="inline-flex items-center gap-0.5 rounded bg-rose-500/20 border border-rose-500/40 px-1.5 py-0.5 text-[9px] font-black uppercase text-rose-300">
+                        <ShieldCheck className="h-2.5 w-2.5" /> Super Admin
+                      </span>
+                    )}
+                  </div>
                   <div className="text-[10px] text-slate-400">{user.phone}</div>
                 </div>
                 <button
@@ -907,13 +906,6 @@ export function HomePortal() {
         tournament={shareTournament}
         onClose={() => setShareTournament(null)}
       />
-
-      <footer className="mx-auto mt-14 max-w-6xl border-t border-slate-900 px-4 pt-6 flex items-center justify-between text-[11px] text-slate-600">
-        <span>LELOM Sports Auction Platform</span>
-        <Link to="/super-admin" className="hover:text-amber-400 transition">
-          Developer Super Admin Console
-        </Link>
-      </footer>
     </div>
   );
 }
