@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { clearAuthSession, getAuthToken, getStoredUser } from '../lib/auth.js';
-import { formatMoney, fromDatetimeLocalValue, SPORTS_LIST } from '../lib/format.js';
+import { buildTournamentPath, formatMoney, fromDatetimeLocalValue, SPORTS_LIST } from '../lib/format.js';
 import { AuthModal } from '../components/AuthModal.jsx';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
@@ -438,7 +438,7 @@ export function HomePortal() {
                   <div className="p-5 pt-4 space-y-2">
                     <div className="grid grid-cols-2 gap-2">
                       <Link
-                        to={`/t/${t.code}`}
+                        to={buildTournamentPath(t)}
                         className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2.5 text-xs font-black text-slate-950 hover:bg-amber-300 transition"
                       >
                         <Info className="h-3.5 w-3.5" />
@@ -450,7 +450,7 @@ export function HomePortal() {
                         </span>
                       ) : (
                         <Link
-                          to={`/t/${t.code}/register`}
+                          to={buildTournamentPath(t, 'register')}
                           className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2.5 text-xs font-extrabold text-emerald-300 hover:bg-emerald-500/25 transition"
                         >
                           <UserPlus className="h-3.5 w-3.5" />
@@ -470,7 +470,7 @@ export function HomePortal() {
                         </Link>
                       )}
                       <Link
-                        to={`/t/${t.code}/projector`}
+                        to={buildTournamentPath(t, 'projector')}
                         className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-2.5 py-2 text-xs font-bold text-white hover:bg-slate-700 transition"
                       >
                         <Monitor className="h-3.5 w-3.5 text-sky-400" />

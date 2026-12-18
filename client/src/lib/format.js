@@ -49,3 +49,26 @@ export function fromDatetimeLocalValue(localVal) {
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? '' : d.toISOString();
 }
+
+const RESERVED_TOURNAMENT_SLUGS = new Set(['register', 'console', 'projector', 'join-panel', 'paddle']);
+
+export function toTournamentSlug(name) {
+  const base = String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  if (!base) return '';
+  return RESERVED_TOURNAMENT_SLUGS.has(base) ? `${base}-auction` : base;
+}
+
+export function buildTournamentPath(tournament, subPath = '', explicitKey = '') {
+  const code = tournament?.code || '';
+  if (!code) return '/';
+  const slug = toTournamentSlug(tournament?.name);
+  const cleanSub = subPath ? `/${String(subPath).replace(/^\/+/, '')}` : '';
+  const visibility = String(tournament?.visibility || 'PUBLIC').toUpperCase();
+  const keyParam = visibility === 'UNLISTED' && explicitKey ? `?key=${encodeURIComponent(explicitKey)}` : '';
+  return slug ? `/t/${code}/${slug}${cleanSub}${keyParam}` : `/t/${code}${cleanSub}${keyParam}`;
+}

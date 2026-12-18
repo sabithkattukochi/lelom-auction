@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createRateLimiter, escapeHtml, isAllowedCorsOrigin, sanitizeImageUrl } from './security.js';
 import { canAccessTournamentViewer, normalizeVisibility } from './db.js';
 import { isSuperAdminPhone, isSuperAdminSession, isSuperAdminSignupAllowed } from './auth.js';
+import { buildTournamentPath, toTournamentSlug } from '../client/src/lib/format.js';
 
 test('escapeHtml neutralizes HTML injection characters', () => {
   assert.equal(
@@ -97,4 +98,17 @@ test('Super Admin requires configured SUPER_ADMIN_PHONES and phone loginMethod',
     process.env.SUPER_ADMIN_PHONES = prev;
     delete process.env.SMTP_USER;
   }
+});
+
+test('shareable tournament URLs include tournament name slug cleanly', () => {
+  assert.equal(toTournamentSlug('NPL Edition 13'), 'npl-edition-13');
+  assert.equal(toTournamentSlug('Register'), 'register-auction');
+  assert.equal(
+    buildTournamentPath({ code: 'CRI-1234', name: 'NPL Edition 13', visibility: 'PUBLIC' }),
+    '/t/CRI-1234/npl-edition-13'
+  );
+  assert.equal(
+    buildTournamentPath({ code: 'CRI-1234', name: 'NPL Edition 13', visibility: 'UNLISTED' }, 'register', 'abc123'),
+    '/t/CRI-1234/npl-edition-13/register?key=abc123'
+  );
 });

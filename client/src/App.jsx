@@ -21,6 +21,9 @@ export default function App() {
         <Route path="/t/:code/console" element={<AuctioneerConsole />} />
         <Route path="/t/:code/projector" element={<ProjectorView />} />
         <Route path="/t/:code/paddle/:teamId" element={<TeamPaddlePage />} />
+        <Route path="/t/:code/:slug" element={<TournamentViewPage />} />
+        <Route path="/t/:code/:slug/register" element={<PlayerRegistrationPage />} />
+        <Route path="/t/:code/:slug/projector" element={<ProjectorView />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

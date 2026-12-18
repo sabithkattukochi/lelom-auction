@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Zap,
@@ -33,7 +33,7 @@ import {
   LogIn,
 } from 'lucide-react';
 import { useTournamentLive, withShareKey } from '../lib/api.js';
-import { formatMoney, formatNumber } from '../lib/format.js';
+import { buildTournamentPath, formatMoney, formatNumber } from '../lib/format.js';
 import { AuthModal } from '../components/AuthModal.jsx';
 import {
   downloadAllTeamsCsv,
@@ -77,6 +77,15 @@ export function TournamentViewPage() {
   const leadingTeam = snapshot?.leadingTeam;
   const activeBids = snapshot?.activeBids || [];
   const isOrganizer = Boolean(snapshot?.isOrganizer);
+
+  useEffect(() => {
+    if (tournament?.name) {
+      document.title = `${tournament.name} — LELOM Auction`;
+    }
+    return () => {
+      document.title = 'LELOM — Sports Player Auction Platform';
+    };
+  }, [tournament?.name]);
 
   const filteredPlayers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -183,7 +192,7 @@ export function TournamentViewPage() {
             </button>
             {regOpen ? (
               <Link
-                to={withShareKey(`/t/${tournament.code}/register`)}
+                to={withShareKey(buildTournamentPath(tournament, 'register'))}
                 className="rounded-lg bg-amber-400 px-2.5 py-1.5 text-[11px] font-black text-slate-950 hover:bg-amber-300"
               >
                 + Player Reg
@@ -194,7 +203,7 @@ export function TournamentViewPage() {
               </span>
             )}
             <Link
-              to={withShareKey(`/t/${tournament.code}/projector`)}
+              to={withShareKey(buildTournamentPath(tournament, 'projector'))}
               className="rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-300 hover:text-amber-400"
               title="Projector Screen"
             >

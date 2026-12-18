@@ -16,6 +16,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { getShareKeyFromUrl } from '../lib/api.js';
+import { buildTournamentPath } from '../lib/format.js';
 
 export function ShareTournamentModal({ tournament, onClose }) {
   const [qrDataUrl, setQrDataUrl] = useState('');
@@ -24,11 +25,10 @@ export function ShareTournamentModal({ tournament, onClose }) {
   const code = tournament?.code || '';
   const visibility = String(tournament?.visibility || 'PUBLIC').toUpperCase();
   const shareKey = tournament?.share_access_token || getShareKeyFromUrl();
-  const keyParam = visibility === 'UNLISTED' && shareKey ? `?key=${encodeURIComponent(shareKey)}` : '';
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const viewerUrl = code ? `${origin}/t/${code}${keyParam}` : '';
-  const registerUrl = code ? `${origin}/t/${code}/register${keyParam}` : '';
-  const projectorUrl = code ? `${origin}/t/${code}/projector${keyParam}` : '';
+  const viewerUrl = code ? `${origin}${buildTournamentPath(tournament, '', shareKey)}` : '';
+  const registerUrl = code ? `${origin}${buildTournamentPath(tournament, 'register', shareKey)}` : '';
+  const projectorUrl = code ? `${origin}${buildTournamentPath(tournament, 'projector', shareKey)}` : '';
 
   useEffect(() => {
     let cancelled = false;
@@ -69,10 +69,10 @@ export function ShareTournamentModal({ tournament, onClose }) {
         });
         return;
       } catch {
-        // Fallback to copy
+        // Fallback to copy with tournament name + link
       }
     }
-    copyLink('viewer', viewerUrl);
+    copyLink('viewer', `${tournament.name}\n${viewerUrl}`);
   }
 
   function downloadQr() {

@@ -48,6 +48,7 @@ import {
 import { apiRequest, useTournamentLive } from '../lib/api.js';
 import { getStoredUser } from '../lib/auth.js';
 import {
+  buildTournamentPath,
   formatMoney,
   fromDatetimeLocalValue,
   getCategoriesForSport,
@@ -1943,7 +1944,7 @@ export function AuctioneerConsole() {
                 {(infoForm.visibility === 'UNLISTED' || tournament.visibility === 'UNLISTED') && tournament.share_access_token && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-black/40 p-2.5 text-xs">
                     <div className="min-w-0 flex-1 truncate font-mono text-[11px] text-amber-200">
-                      {`${window.location.origin}/t/${tournament.code}?key=${tournament.share_access_token}`}
+                      {`${window.location.origin}${buildTournamentPath(tournament, '', tournament.share_access_token)}`}
                     </div>
                     <div className="flex gap-1.5 shrink-0">
                       <button
