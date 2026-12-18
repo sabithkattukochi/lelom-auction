@@ -77,6 +77,7 @@ import { RetainPlayerModal } from '../components/RetainPlayerModal.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
 import { SPONSOR_PLACEMENTS } from '../components/SponsorDisplay.jsx';
 import { GroupDrawPanel } from '../components/GroupDrawPanel.jsx';
+import { getNormalizedRegForm, RegistrationFormBuilder } from '../components/RegistrationFormBuilder.jsx';
 
 const emptyTeamForm = {
   id: null,
@@ -110,6 +111,7 @@ const emptyPlayerForm = {
   base_price: '',
   photo_url: '',
   stats_text: '',
+  custom_fields: {},
 };
 
 export function AuctioneerConsole() {
@@ -221,6 +223,7 @@ export function AuctioneerConsole() {
         registration_lock_on_max:
           tournament.registration_lock_on_max === undefined ? true : Boolean(tournament.registration_lock_on_max),
         registration_cap_basis: tournament.registration_cap_basis || 'REGISTERED',
+        registration_form: getNormalizedRegForm(tournament.registration_form),
       });
     }
   }, [tournament, infoForm]);
@@ -436,7 +439,21 @@ export function AuctioneerConsole() {
   }
 
   function handleExportCsv() {
-    const header = ['Lot', 'Name', 'Phone', 'Place', 'Category', 'Approval', 'AuctionStatus', 'Team', 'SoldPrice', 'JerseyName', 'JerseySize'];
+    const customDefs = tournament?.registration_form?.customFields || [];
+    const header = [
+      'Lot',
+      'Name',
+      'Phone',
+      'Place',
+      'Category',
+      'Approval',
+      'AuctionStatus',
+      'Team',
+      'SoldPrice',
+      'JerseyName',
+      'JerseySize',
+      ...customDefs.map((f) => `"${String(f.label).replace(/"/g, '""')}"`),
+    ];
     const rows = players.map((p) => [
       p.lot_number,
       `"${String(p.name || '').replace(/"/g, '""')}"`,
@@ -449,6 +466,11 @@ export function AuctioneerConsole() {
       p.sold_price || 0,
       `"${String(p.jersey_name || '').replace(/"/g, '""')}"`,
       p.jersey_size || '',
+      ...customDefs.map((f) => {
+        const val = p.custom_fields?.[f.id];
+        const txt = typeof val === 'boolean' ? (val ? 'Yes' : 'No') : String(val ?? '');
+        return `"${txt.replace(/"/g, '""')}"`;
+      }),
     ]);
     const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -1277,7 +1299,23 @@ export function AuctioneerConsole() {
                         </div>
                         <div className="mt-2 space-y-1 text-xs text-slate-300">
                           <div>Place: <strong className="text-white">{p.place || '-'}</strong> • Phone: <strong className="text-white">{p.phone || '-'}</strong></div>
-                          <div>Jersey: <strong className="text-white">{p.jersey_name || '-'}</strong> ({p.jersey_size}{p.jersey_number ? ` #${p.jersey_number}` : ''})</div>
+                          <div>Jersey: <strong className="text-white">{p.jersey_name || '-'}</strong> ({p.jersey_size || '-'}{p.jersey_number ? ` #${p.jersey_number}` : ''})</div>
+                          {(tournament.registration_form?.customFields || []).some(
+                            (cf) => p.custom_fields && p.custom_fields[cf.id] !== undefined && p.custom_fields[cf.id] !== ''
+                          ) && (
+                            <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              {(tournament.registration_form?.customFields || []).map((cf) => {
+                                const val = p.custom_fields?.[cf.id];
+                                if (val === undefined || val === '') return null;
+                                const formatted = typeof val === 'boolean' ? (val ? 'Yes' : 'No') : String(val);
+                                return (
+                                  <span key={cf.id} className="rounded-lg bg-slate-800/90 border border-slate-700 px-2 py-0.5 text-[10px] text-slate-300">
+                                    {cf.label}: <strong className="text-amber-300">{formatted}</strong>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
                           <div className="flex flex-wrap items-center gap-2 pt-1">
                             <span className="text-[11px] text-slate-400">
                               Serial <strong className="text-amber-400">#{p.lot_number}</strong> • Base: <strong className="text-white">{formatMoney(p.base_price, tournament.currency_symbol)}</strong>
@@ -1381,6 +1419,7 @@ export function AuctioneerConsole() {
                             base_price: p.base_price,
                             photo_url: p.photo_url,
                             stats_text: p.stats_text || '',
+                            custom_fields: p.custom_fields || {},
                           });
                           setShowPlayerModal(true);
                         }}
@@ -2301,6 +2340,12 @@ export function AuctioneerConsole() {
                 </div>
               </div>
 
+              {/* Player Registration Form Customization */}
+              <RegistrationFormBuilder
+                value={infoForm.registration_form}
+                onChange={(nextForm) => setInfoForm((s) => ({ ...s, registration_form: nextForm }))}
+              />
+
               {/* Player Registration Lock & Auto-Close Conditions */}
               <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
                 <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase text-white">
@@ -2535,9 +2580,17 @@ export function AuctioneerConsole() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Player Image *</label>
+              <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
+                Player Image {tournament.registration_form?.standardFields?.photo_url?.required !== false ? '*' : '(Optional)'}
+              </label>
               <div className="flex gap-2">
-                <input required value={playerForm.photo_url} onChange={(e) => setPlayerForm({ ...playerForm, photo_url: e.target.value })} placeholder="URL or upload" className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                <input
+                  required={tournament.registration_form?.standardFields?.photo_url?.required !== false}
+                  value={playerForm.photo_url}
+                  onChange={(e) => setPlayerForm({ ...playerForm, photo_url: e.target.value })}
+                  placeholder="URL or upload"
+                  className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                />
                 <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
                   <Upload className="h-3.5 w-3.5" />
                   <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setPlayerForm((p) => ({ ...p, photo_url: u })), { aspect: '4:5', title: 'Adjust Player Photo' }, e)} />
@@ -2612,6 +2665,58 @@ export function AuctioneerConsole() {
                 </div>
               )}
             </div>
+
+            {(tournament.registration_form?.customFields || []).length > 0 && (
+              <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-900/50 p-3">
+                <div className="text-[10px] font-extrabold uppercase text-amber-400">Custom Fields</div>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {tournament.registration_form.customFields.map((cf) => {
+                    const val = playerForm.custom_fields?.[cf.id];
+                    const updateCustom = (nextVal) =>
+                      setPlayerForm((prev) => ({
+                        ...prev,
+                        custom_fields: { ...(prev.custom_fields || {}), [cf.id]: nextVal },
+                      }));
+                    if (cf.type === 'checkbox') {
+                      return (
+                        <label key={cf.id} className="sm:col-span-2 flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(val)}
+                            onChange={(e) => updateCustom(e.target.checked)}
+                            className="h-4 w-4 accent-amber-400 cursor-pointer"
+                          />
+                          <span>{cf.label}</span>
+                        </label>
+                      );
+                    }
+                    return (
+                      <div key={cf.id} className={cf.type === 'textarea' ? 'sm:col-span-2' : ''}>
+                        <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">{cf.label}</label>
+                        {cf.type === 'select' ? (
+                          <select value={String(val ?? '')} onChange={(e) => updateCustom(e.target.value)} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white">
+                            <option value="">Select...</option>
+                            {(cf.options || []).map((opt) => (
+                              <option key={opt} value={opt}>{opt}</option>
+                            ))}
+                          </select>
+                        ) : cf.type === 'textarea' ? (
+                          <textarea rows={2} value={String(val ?? '')} onChange={(e) => updateCustom(e.target.value)} placeholder={cf.placeholder || ''} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white" />
+                        ) : (
+                          <input
+                            type={cf.type === 'number' ? 'number' : cf.type === 'date' ? 'date' : 'text'}
+                            value={String(val ?? '')}
+                            onChange={(e) => updateCustom(e.target.value)}
+                            placeholder={cf.placeholder || ''}
+                            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <button type="submit" disabled={busy} className="w-full rounded-xl bg-amber-400 py-2.5 text-xs font-black uppercase text-slate-950 cursor-pointer">
               {playerForm.id ? 'Save Changes' : 'Add Player'}

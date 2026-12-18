@@ -22,6 +22,20 @@ import { downloadPlayerCardImage } from '../lib/exportSquad.js';
 import { generateUpiQrSvg } from '../lib/image.js';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
+import { getNormalizedRegForm } from '../components/RegistrationFormBuilder.jsx';
+
+const emptyRegForm = {
+  photo_url: '',
+  name: '',
+  phone: '',
+  place: '',
+  category: '',
+  jersey_size: 'Medium',
+  jersey_name: '',
+  jersey_number: '',
+  payment_screenshot_url: '',
+  custom_fields: {},
+};
 
 export function PlayerRegistrationPage() {
   const { code } = useParams();
@@ -35,20 +49,15 @@ export function PlayerRegistrationPage() {
   const [copiedField, setCopiedField] = useState('');
   const [cropJob, setCropJob] = useState(null);
 
-  const [form, setForm] = useState({
-    photo_url: '',
-    name: '',
-    phone: '',
-    place: '',
-    category: '',
-    jersey_size: 'Medium',
-    jersey_name: '',
-    jersey_number: '',
-    payment_screenshot_url: '',
-  });
+  const [form, setForm] = useState(emptyRegForm);
+
+  const regConfig = useMemo(() => getNormalizedRegForm(tournament?.registration_form), [tournament?.registration_form]);
+  const sf = regConfig.standardFields;
+  const customFields = regConfig.customFields;
 
   const categories = getCategoriesForSport(tournament?.sport || 'cricket');
-  const activeCategory = form.category || categories[0];
+  const activeCategory = sf.category.enabled ? form.category || categories[0] || '' : '';
+  const activeJerseySize = sf.jersey_size.enabled ? form.jersey_size : '';
   const paymentCompulsory = Boolean(tournament?.payment_required);
   const showPaymentStep = paymentCompulsory || Number(tournament?.registration_fee) > 0;
 
@@ -76,26 +85,52 @@ export function PlayerRegistrationPage() {
   function handleStep1Next(e) {
     e.preventDefault();
     setSubmitError('');
-    if (!form.photo_url) {
-      setSubmitError('Player image is required.');
+    if (sf.photo_url.enabled && sf.photo_url.required && !form.photo_url) {
+      setSubmitError(`${sf.photo_url.label} is required.`);
       return;
     }
-    if (!form.name.trim() || !form.phone.trim()) {
-      setSubmitError('Name and Phone Number are required.');
+    if (!form.name.trim()) {
+      setSubmitError(`${sf.name.label} is required.`);
       return;
     }
-    if (!activeCategory) {
-      setSubmitError('Playing Category is required.');
+    if (sf.phone.enabled && sf.phone.required && form.phone.replace(/[\s\-()]/g, '').length < 7) {
+      setSubmitError(`Valid ${sf.phone.label} is required.`);
       return;
     }
-    if (!form.jersey_size) {
-      setSubmitError('Jersey Size is required.');
+    if (sf.place.enabled && sf.place.required && !form.place.trim()) {
+      setSubmitError(`${sf.place.label} is required.`);
       return;
     }
-    if (!form.jersey_number.trim()) {
-      setSubmitError('Jersey Number is required (enter NIL if not needed).');
+    if (sf.category.enabled && sf.category.required && !activeCategory) {
+      setSubmitError(`${sf.category.label} is required.`);
       return;
     }
+    if (sf.jersey_size.enabled && sf.jersey_size.required && !activeJerseySize) {
+      setSubmitError(`${sf.jersey_size.label} is required.`);
+      return;
+    }
+    if (sf.jersey_name.enabled && sf.jersey_name.required && !form.jersey_name.trim()) {
+      setSubmitError(`${sf.jersey_name.label} is required.`);
+      return;
+    }
+    if (sf.jersey_number.enabled && sf.jersey_number.required && !form.jersey_number.trim()) {
+      setSubmitError(`${sf.jersey_number.label} is required (enter NIL if not needed).`);
+      return;
+    }
+
+    for (const cf of customFields) {
+      const val = form.custom_fields?.[cf.id];
+      if (cf.type === 'checkbox') {
+        if (cf.required && !val) {
+          setSubmitError(`"${cf.label}" is required.`);
+          return;
+        }
+      } else if (cf.required && !String(val ?? '').trim()) {
+        setSubmitError(`"${cf.label}" is required.`);
+        return;
+      }
+    }
+
     if (showPaymentStep) {
       setStep(2);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -108,7 +143,7 @@ export function PlayerRegistrationPage() {
     if (e) e.preventDefault();
     setSubmitError('');
     if (paymentCompulsory && !form.payment_screenshot_url) {
-      setSubmitError('Payment screenshot is compulsory for this tournament.');
+      setSubmitError('Payment screenshot is required for this tournament.');
       return;
     }
     setSubmitting(true);
@@ -118,6 +153,12 @@ export function PlayerRegistrationPage() {
         body: JSON.stringify({
           ...form,
           category: activeCategory,
+          jersey_size: activeJerseySize,
+          phone: sf.phone.enabled ? form.phone : '',
+          place: sf.place.enabled ? form.place : '',
+          jersey_name: sf.jersey_name.enabled ? form.jersey_name : '',
+          jersey_number: sf.jersey_number.enabled ? form.jersey_number : '',
+          photo_url: sf.photo_url.enabled ? form.photo_url : '',
         }),
       });
       setSubmitted(res);
@@ -221,17 +262,7 @@ export function PlayerRegistrationPage() {
               onClick={() => {
                 setSubmitted(null);
                 setStep(1);
-                setForm({
-                  photo_url: '',
-                  name: '',
-                  phone: '',
-                  place: '',
-                  category: '',
-                  jersey_size: 'Medium',
-                  jersey_name: '',
-                  jersey_number: '',
-                  payment_screenshot_url: '',
-                });
+                setForm(emptyRegForm);
               }}
               className="rounded-xl border border-slate-700 py-2.5 text-xs font-bold text-slate-300 hover:bg-slate-800 cursor-pointer"
             >
@@ -331,34 +362,41 @@ export function PlayerRegistrationPage() {
 
         {step === 1 && (
           <form onSubmit={handleStep1Next} className="rounded-3xl border border-slate-800 bg-[#131722] p-5 space-y-4">
-            {/* Player Image (Necessary) */}
-            <div>
-              <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-300 mb-2">
-                Player Image <span className="text-rose-400">* (Necessary)</span>
-              </label>
-              <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-700 bg-slate-900/70 p-4 hover:border-amber-400 transition cursor-pointer">
-                {form.photo_url ? (
-                  <img src={form.photo_url} alt="Player preview" className="h-44 w-36 rounded-xl object-cover border border-amber-400/50 shadow-lg" />
-                ) : (
-                  <div className="flex h-20 w-20 items-center justify-center rounded-full bg-slate-800 text-amber-400">
-                    <Camera className="h-8 w-8" />
-                  </div>
-                )}
-                <span className="text-xs font-bold text-amber-400">
-                  {form.photo_url ? 'Tap to change player photo' : 'Upload Player Photo'}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => handleImageUpload('photo_url', e.target.files?.[0], e)}
-                />
-              </label>
-            </div>
+            {/* Player Image */}
+            {sf.photo_url.enabled && (
+              <div>
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-300 mb-2">
+                  {sf.photo_url.label}{' '}
+                  {sf.photo_url.required ? (
+                    <span className="text-rose-400">* (Necessary)</span>
+                  ) : (
+                    <span className="text-slate-500 font-normal">(Optional)</span>
+                  )}
+                </label>
+                <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-700 bg-slate-900/70 p-4 hover:border-amber-400 transition cursor-pointer">
+                  {form.photo_url ? (
+                    <img src={form.photo_url} alt="Player preview" className="h-44 w-36 rounded-xl object-cover border border-amber-400/50 shadow-lg" />
+                  ) : (
+                    <div className="flex h-20 w-20 items-center justify-center rounded-full bg-slate-800 text-amber-400">
+                      <Camera className="h-8 w-8" />
+                    </div>
+                  )}
+                  <span className="text-xs font-bold text-amber-400">
+                    {form.photo_url ? 'Tap to change player photo' : 'Upload Player Photo'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => handleImageUpload('photo_url', e.target.files?.[0], e)}
+                  />
+                </label>
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
-                Player Name <span className="text-rose-400">* (Must)</span>
+                {sf.name.label} <span className="text-rose-400">* (Necessary)</span>
               </label>
               <div className="relative">
                 <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
@@ -372,114 +410,233 @@ export function PlayerRegistrationPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
-                  Phone Number <span className="text-rose-400">* (Must)</span>
-                </label>
-                <div className="relative">
-                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
-                  <input
-                    required
-                    type="tel"
-                    value={form.phone}
-                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                    placeholder="+91 9876543210"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
-                  />
-                </div>
-              </div>
+            {(sf.phone.enabled || sf.place.enabled) && (
+              <div className={`grid gap-3 ${sf.phone.enabled && sf.place.enabled ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                {sf.phone.enabled && (
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
+                      {sf.phone.label}{' '}
+                      {sf.phone.required ? (
+                        <span className="text-rose-400">* (Necessary)</span>
+                      ) : (
+                        <span className="text-slate-500 font-normal">(Optional)</span>
+                      )}
+                    </label>
+                    <div className="relative">
+                      <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                      <input
+                        required={sf.phone.required}
+                        type="tel"
+                        value={form.phone}
+                        onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                        placeholder="+91 9876543210"
+                        className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
 
-              <div>
-                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Place</label>
-                <div className="relative">
-                  <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
-                  <input
-                    value={form.place}
-                    onChange={(e) => setForm({ ...form, place: e.target.value })}
-                    placeholder="Town / City"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-sm text-white uppercase focus:border-amber-400 focus:outline-none"
-                  />
-                </div>
+                {sf.place.enabled && (
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
+                      {sf.place.label}{' '}
+                      {sf.place.required && <span className="text-rose-400">* (Necessary)</span>}
+                    </label>
+                    <div className="relative">
+                      <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                      <input
+                        required={sf.place.required}
+                        value={form.place}
+                        onChange={(e) => setForm({ ...form, place: e.target.value })}
+                        placeholder="Town / City"
+                        className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-sm text-white uppercase focus:border-amber-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
+            )}
 
             {/* Playing Category */}
-            <div>
-              <label className="block text-xs font-bold uppercase text-slate-400 mb-1.5">
-                Playing Category ({tournament.sport}) <span className="text-rose-400">*</span>
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {categories.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setForm({ ...form, category: cat })}
-                    className={`rounded-xl border px-3.5 py-2 text-xs font-extrabold uppercase cursor-pointer transition ${
-                      activeCategory === cat
-                        ? 'border-amber-400 bg-amber-400 text-slate-950'
-                        : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
+            {sf.category.enabled && (
+              <div>
+                <label className="block text-xs font-bold uppercase text-slate-400 mb-1.5">
+                  {sf.category.label} ({tournament.sport}){' '}
+                  {sf.category.required ? <span className="text-rose-400">*</span> : <span className="text-slate-500 font-normal">(Optional)</span>}
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {categories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setForm({ ...form, category: cat })}
+                      className={`rounded-xl border px-3.5 py-2 text-xs font-extrabold uppercase cursor-pointer transition ${
+                        activeCategory === cat
+                          ? 'border-amber-400 bg-amber-400 text-slate-950'
+                          : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Jersey Size, Jersey Name, Jersey Number */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
-                  Jersey Size <span className="text-rose-400">*</span>
-                </label>
-                <div className="relative">
-                  <Shirt className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
-                  <select
-                    required
-                    value={form.jersey_size}
-                    onChange={(e) => setForm({ ...form, jersey_size: e.target.value })}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-8 pr-2 py-2.5 text-xs text-white focus:border-amber-400 focus:outline-none"
-                  >
-                    {JERSEY_SIZES.map((sz) => (
-                      <option key={sz} value={sz}>{sz}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+            {(sf.jersey_size.enabled || sf.jersey_name.enabled || sf.jersey_number.enabled) && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {sf.jersey_size.enabled && (
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
+                      {sf.jersey_size.label}{' '}
+                      {sf.jersey_size.required && <span className="text-rose-400">*</span>}
+                    </label>
+                    <div className="relative">
+                      <Shirt className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                      <select
+                        required={sf.jersey_size.required}
+                        value={form.jersey_size}
+                        onChange={(e) => setForm({ ...form, jersey_size: e.target.value })}
+                        className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-8 pr-2 py-2.5 text-xs text-white focus:border-amber-400 focus:outline-none"
+                      >
+                        {!sf.jersey_size.required && <option value="">Optional</option>}
+                        {JERSEY_SIZES.map((sz) => (
+                          <option key={sz} value={sz}>{sz}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
 
-              <div>
-                <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Jersey Name</label>
-                <input
-                  value={form.jersey_name}
-                  onChange={(e) => setForm({ ...form, jersey_name: e.target.value })}
-                  placeholder="Name on back"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs text-white uppercase focus:border-amber-400 focus:outline-none"
-                />
-              </div>
+                {sf.jersey_name.enabled && (
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
+                      {sf.jersey_name.label}{' '}
+                      {sf.jersey_name.required && <span className="text-rose-400">*</span>}
+                    </label>
+                    <input
+                      required={sf.jersey_name.required}
+                      value={form.jersey_name}
+                      onChange={(e) => setForm({ ...form, jersey_name: e.target.value })}
+                      placeholder="Name on back"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs text-white uppercase focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+                )}
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-bold uppercase text-slate-400">
-                    Jersey No. <span className="text-rose-400">*</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setForm({ ...form, jersey_number: 'NIL' })}
-                    className="text-[10px] font-bold uppercase text-amber-400 hover:underline cursor-pointer"
-                  >
-                    Set NIL
-                  </button>
-                </div>
-                <input
-                  required
-                  value={form.jersey_number}
-                  onChange={(e) => setForm({ ...form, jersey_number: e.target.value })}
-                  placeholder="07 or NIL"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs text-white focus:border-amber-400 focus:outline-none"
-                />
+                {sf.jersey_number.enabled && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-bold uppercase text-slate-400">
+                        {sf.jersey_number.label}{' '}
+                        {sf.jersey_number.required && <span className="text-rose-400">*</span>}
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, jersey_number: 'NIL' })}
+                        className="text-[10px] font-bold uppercase text-amber-400 hover:underline cursor-pointer"
+                      >
+                        Set NIL
+                      </button>
+                    </div>
+                    <input
+                      required={sf.jersey_number.required}
+                      value={form.jersey_number}
+                      onChange={(e) => setForm({ ...form, jersey_number: e.target.value })}
+                      placeholder="07 or NIL"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs text-white focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
-            </div>
+            )}
+
+            {/* Organiser Custom Fields */}
+            {customFields.length > 0 && (
+              <div className="space-y-3 pt-2 border-t border-slate-800">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-400">
+                  Additional Tournament Details
+                </div>
+                {customFields.map((cf) => {
+                  const val = form.custom_fields?.[cf.id];
+                  const updateCustom = (nextVal) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      custom_fields: { ...(prev.custom_fields || {}), [cf.id]: nextVal },
+                    }));
+
+                  if (cf.type === 'checkbox') {
+                    return (
+                      <label
+                        key={cf.id}
+                        className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 px-4 py-3 cursor-pointer"
+                      >
+                        <span className="text-xs font-bold text-slate-200">
+                          {cf.label}{' '}
+                          {cf.required ? (
+                            <span className="text-rose-400">* (Necessary)</span>
+                          ) : (
+                            <span className="text-slate-500 font-normal">(Optional)</span>
+                          )}
+                        </span>
+                        <input
+                          type="checkbox"
+                          required={cf.required}
+                          checked={Boolean(val)}
+                          onChange={(e) => updateCustom(e.target.checked)}
+                          className="h-5 w-5 accent-amber-400 cursor-pointer shrink-0"
+                        />
+                      </label>
+                    );
+                  }
+
+                  return (
+                    <div key={cf.id}>
+                      <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
+                        {cf.label}{' '}
+                        {cf.required ? (
+                          <span className="text-rose-400">* (Necessary)</span>
+                        ) : (
+                          <span className="text-slate-500 font-normal">(Optional)</span>
+                        )}
+                      </label>
+                      {cf.type === 'select' ? (
+                        <select
+                          required={cf.required}
+                          value={String(val ?? '')}
+                          onChange={(e) => updateCustom(e.target.value)}
+                          className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
+                        >
+                          <option value="">Select {cf.label}...</option>
+                          {(cf.options || []).map((opt) => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
+                        </select>
+                      ) : cf.type === 'textarea' ? (
+                        <textarea
+                          rows={3}
+                          required={cf.required}
+                          value={String(val ?? '')}
+                          onChange={(e) => updateCustom(e.target.value)}
+                          placeholder={cf.placeholder || `Enter ${cf.label}`}
+                          className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
+                        />
+                      ) : (
+                        <input
+                          required={cf.required}
+                          type={cf.type === 'number' ? 'number' : cf.type === 'date' ? 'date' : 'text'}
+                          value={String(val ?? '')}
+                          onChange={(e) => updateCustom(e.target.value)}
+                          placeholder={cf.placeholder || `Enter ${cf.label}`}
+                          className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             <button
               type="submit"

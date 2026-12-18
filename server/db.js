@@ -10,6 +10,11 @@ import {
   findPlayerConflicts,
   getBidIncrementForAmount,
 } from './auctionEngine.js';
+import {
+  filterPublicCustomFields,
+  normalizeRegistrationFormConfig,
+  sanitizeCustomFieldValues,
+} from './registrationForm.js';
 
 const { Pool, Client } = pg;
 
@@ -113,6 +118,7 @@ const PG_SCHEMA_SQL = `
     registration_deadline TEXT DEFAULT '',
     registration_lock_on_max INTEGER NOT NULL DEFAULT 1,
     registration_cap_basis TEXT NOT NULL DEFAULT 'REGISTERED',
+    registration_form_json TEXT DEFAULT NULL,
     groups_data_json TEXT DEFAULT NULL,
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
@@ -177,6 +183,7 @@ const PG_SCHEMA_SQL = `
     sold_at TEXT DEFAULT NULL,
     is_retained INTEGER NOT NULL DEFAULT 0,
     stats_text TEXT DEFAULT '',
+    custom_fields_json TEXT DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT (NOW()::text)
   );
 
@@ -217,8 +224,10 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_deadline TEXT DEFAULT '';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_lock_on_max INTEGER NOT NULL DEFAULT 1;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_cap_basis TEXT NOT NULL DEFAULT 'REGISTERED';
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_form_json TEXT DEFAULT NULL;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS groups_data_json TEXT DEFAULT NULL;
   ALTER TABLE players ADD COLUMN IF NOT EXISTS is_retained INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE players ADD COLUMN IF NOT EXISTS custom_fields_json TEXT DEFAULT '{}';
   ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT DEFAULT '';
 `;
 
@@ -290,6 +299,7 @@ const SQLITE_SCHEMA_SQL = `
     registration_deadline TEXT DEFAULT '',
     registration_lock_on_max INTEGER NOT NULL DEFAULT 1,
     registration_cap_basis TEXT NOT NULL DEFAULT 'REGISTERED',
+    registration_form_json TEXT DEFAULT NULL,
     groups_data_json TEXT DEFAULT NULL,
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
@@ -356,6 +366,7 @@ const SQLITE_SCHEMA_SQL = `
     sold_at TEXT DEFAULT NULL,
     is_retained INTEGER NOT NULL DEFAULT 0,
     stats_text TEXT DEFAULT '',
+    custom_fields_json TEXT DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE
   );
@@ -412,8 +423,10 @@ function openSqliteAt(dbPath) {
   ensureColumn('tournaments', 'registration_deadline', "TEXT DEFAULT ''");
   ensureColumn('tournaments', 'registration_lock_on_max', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('tournaments', 'registration_cap_basis', "TEXT NOT NULL DEFAULT 'REGISTERED'");
+  ensureColumn('tournaments', 'registration_form_json', 'TEXT DEFAULT NULL');
   ensureColumn('tournaments', 'groups_data_json', 'TEXT DEFAULT NULL');
   ensureColumn('players', 'is_retained', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('players', 'custom_fields_json', "TEXT DEFAULT '{}'");
   ensureColumn('users', 'password_hash', "TEXT DEFAULT ''");
   sqliteDb = db;
   return db;
@@ -740,6 +753,7 @@ export async function listTournaments(viewerUser = null) {
         ...(canManage ? { share_access_token } : {}),
         canManage,
         registrationStatus,
+        registration_form: normalizeRegistrationFormConfig(t.registration_form_json),
         sponsors: parseJsonSafe(t.sponsors_json, []),
         sponsor_config: normalizeSponsorConfig(t.sponsor_config_json),
         auction_sets: parseJsonSafe(t.auction_sets_json, []),
@@ -822,6 +836,8 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     };
   });
 
+  const registrationFormConfig = normalizeRegistrationFormConfig(tournament.registration_form_json);
+
   const conflicts = includeOrganizerPrivate ? findPlayerConflicts(allPlayers) : null;
   const visiblePlayers = includeOrganizerPrivate
     ? allPlayers
@@ -829,6 +845,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
 
   const enrichedPlayers = visiblePlayers.map((p) => {
     const soldTeam = p.sold_team_id ? teamMap.get(p.sold_team_id) : null;
+    const rawCustom = sanitizeCustomFieldValues(p.custom_fields_json);
     const baseObj = {
       id: p.id,
       tournament_id: p.tournament_id,
@@ -851,6 +868,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
       sold_at: p.sold_at,
       is_retained: Boolean(p.is_retained),
       stats_text: p.stats_text,
+      custom_fields: includeOrganizerPrivate ? rawCustom : filterPublicCustomFields(rawCustom, registrationFormConfig),
       sold_team_name: soldTeam ? soldTeam.name : null,
       sold_team_short: soldTeam ? soldTeam.short_name : null,
       sold_team_color: soldTeam ? soldTeam.color : null,
@@ -1002,6 +1020,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
         String(tournament.registration_cap_basis || 'REGISTERED').toUpperCase() === 'APPROVED'
           ? 'APPROVED'
           : 'REGISTERED',
+      registration_form: registrationFormConfig,
       groups_data: parseJsonSafe(tournament.groups_data_json, null),
       sponsors: parseJsonSafe(tournament.sponsors_json, []),
       sponsor_config: normalizeSponsorConfig(tournament.sponsor_config_json),

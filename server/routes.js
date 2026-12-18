@@ -20,6 +20,11 @@ import { registerSseClient } from './wsHub.js';
 import { computeNextBidAmount, evaluateRegistrationStatus, validateBidAttempt } from './auctionEngine.js';
 import { drawFirstMatchesPerGroup, generateTournamentGroups } from './groupEngine.js';
 import {
+  normalizeRegistrationFormConfig,
+  sanitizeCustomFieldValues,
+  validatePlayerRegistrationSubmission,
+} from './registrationForm.js';
+import {
   extractBearerUser,
   generateInviteToken,
   generateOtpCode,
@@ -703,6 +708,10 @@ export function createApiRouter({ broadcastTournament }) {
     const regLockOnMax = b.registration_lock_on_max === false || b.registration_lock_on_max === 0 ? 0 : 1;
     const regCapBasis =
       String(b.registration_cap_basis || 'REGISTERED').toUpperCase() === 'APPROVED' ? 'APPROVED' : 'REGISTERED';
+    const regFormJson =
+      b.registration_form && typeof b.registration_form === 'object'
+        ? JSON.stringify(normalizeRegistrationFormConfig(b.registration_form))
+        : null;
 
     const created = await insertRow(
       `
@@ -714,9 +723,9 @@ export function createApiRouter({ broadcastTournament }) {
         upi_id, upi_payee_name, upi_phone, upi_qr_url,
         auctioneer_name, auctioneer_image_url, sponsors_json, sponsor_config_json, prize_pool, match_format, helpline, avail_mode,
         shot_clock_seconds, paddle_mode, visibility, share_access_token,
-        registration_locked, registration_deadline, registration_lock_on_max, registration_cap_basis,
+        registration_locked, registration_deadline, registration_lock_on_max, registration_cap_basis, registration_form_json,
         owner_user_id, panel_invite_token
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       [
         code,
@@ -760,6 +769,7 @@ export function createApiRouter({ broadcastTournament }) {
         regDeadline,
         regLockOnMax,
         regCapBasis,
+        regFormJson,
         user.id,
         inviteToken,
       ]
@@ -853,6 +863,10 @@ export function createApiRouter({ broadcastTournament }) {
         : String(t.registration_cap_basis || 'REGISTERED').toUpperCase() === 'APPROVED'
         ? 'APPROVED'
         : 'REGISTERED';
+    const nextRegFormJson =
+      b.registration_form !== undefined && typeof b.registration_form === 'object'
+        ? JSON.stringify(normalizeRegistrationFormConfig(b.registration_form))
+        : t.registration_form_json || null;
 
     await execute(
       `
@@ -865,7 +879,8 @@ export function createApiRouter({ broadcastTournament }) {
         auctioneer_name = ?, auctioneer_image_url = ?, sponsors_json = ?, sponsor_config_json = ?,
         prize_pool = ?, match_format = ?, helpline = ?, avail_mode = ?,
         shot_clock_seconds = ?, paddle_mode = ?, visibility = ?, share_access_token = ?,
-        registration_locked = ?, registration_deadline = ?, registration_lock_on_max = ?, registration_cap_basis = ?
+        registration_locked = ?, registration_deadline = ?, registration_lock_on_max = ?, registration_cap_basis = ?,
+        registration_form_json = ?
       WHERE id = ?
     `,
       [
@@ -909,6 +924,7 @@ export function createApiRouter({ broadcastTournament }) {
         nextRegDeadline,
         nextRegLockOnMax,
         nextRegCapBasis,
+        nextRegFormJson,
         t.id,
       ]
     );
@@ -1238,27 +1254,26 @@ export function createApiRouter({ broadcastTournament }) {
     if (!(await requireViewerAccess(t, req, res))) return;
 
     const b = req.body || {};
-    const photoUrl = sanitizeImageUrl(b.photo_url || '');
-    const name = String(b.name || '').trim();
-    const phone = normalizePhone(b.phone);
-    const place = String(b.place || '').trim();
-    const category = String(b.category || 'ALLROUNDER').trim().toUpperCase();
-    const jerseySize = String(b.jersey_size || 'Medium').trim();
-    const jerseyName = String(b.jersey_name || '').trim();
-    const jerseyNumber = String(b.jersey_number || '').trim();
-    const paymentScreenshotUrl = sanitizeImageUrl(b.payment_screenshot_url || '');
-
-    if (!photoUrl) return res.status(400).json({ error: 'Player image is required.' });
-    if (!name) return res.status(400).json({ error: 'Player name is required.' });
-    if (!phone || phone.length < 7) return res.status(400).json({ error: 'Valid phone number is required.' });
-    if (!String(b.category || '').trim()) return res.status(400).json({ error: 'Playing category is required.' });
-    if (!String(b.jersey_size || '').trim()) return res.status(400).json({ error: 'Jersey size is required.' });
-    if (!jerseyNumber) return res.status(400).json({ error: 'Jersey number is required (enter NIL if not needed).' });
-
-    const validSizes = ['Small', 'Medium', 'Large', 'XL', 'XXL', 'XXXL'];
-    if (!validSizes.includes(jerseySize)) {
-      return res.status(400).json({ error: 'Invalid jersey size.' });
+    const validation = validatePlayerRegistrationSubmission(t.registration_form_json, b, {
+      sanitizeImageUrl,
+      normalizePhone,
+    });
+    if (!validation.ok) {
+      return res.status(400).json({ error: validation.error });
     }
+
+    const {
+      photoUrl: rawPhotoUrl,
+      name,
+      phone,
+      place,
+      category,
+      jerseySize,
+      jerseyName,
+      jerseyNumber,
+    } = validation.values;
+    const photoUrl = rawPhotoUrl || makeDefaultAvatarSvg(name);
+    const paymentScreenshotUrl = sanitizeImageUrl(b.payment_screenshot_url || '');
 
     if (t.payment_required && !paymentScreenshotUrl) {
       return res.status(400).json({ error: 'Payment screenshot is required for this tournament.' });
@@ -1282,14 +1297,15 @@ export function createApiRouter({ broadcastTournament }) {
     const lotNumber = Number(maxLotRow?.max_lot || 0) + 1;
     const playerCode = `${t.sport.slice(0, 2).toUpperCase()}-${String(lotNumber).padStart(3, '0')}`;
     const paymentStatus = paymentScreenshotUrl ? 'SUBMITTED' : t.payment_required ? 'SUBMITTED' : 'OPTIONAL_SKIPPED';
+    const customFieldsJson = JSON.stringify(validation.customFields || {});
 
     const inserted = await insertRow(
       `
       INSERT INTO players (
         tournament_id, lot_number, player_code, name, phone, place, category,
         jersey_size, jersey_name, jersey_number, photo_url, payment_screenshot_url,
-        payment_status, approval_status, auction_status, auction_set, base_price
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 'YET_TO_CALL', ?, ?)
+        payment_status, approval_status, auction_status, auction_set, base_price, custom_fields_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 'YET_TO_CALL', ?, ?, ?)
     `,
       [
         t.id,
@@ -1307,6 +1323,7 @@ export function createApiRouter({ broadcastTournament }) {
         paymentStatus,
         String(b.auction_set || ''),
         t.base_bid,
+        customFieldsJson,
       ]
     );
 
@@ -1328,7 +1345,12 @@ export function createApiRouter({ broadcastTournament }) {
     const b = req.body || {};
     const name = String(b.name || '').trim();
     if (!name) return res.status(400).json({ error: 'Player name is required.' });
-    if (!String(b.photo_url || '').trim()) return res.status(400).json({ error: 'Player image is required.' });
+    const regConfig = normalizeRegistrationFormConfig(t.registration_form_json);
+    const sanitizedPhoto = sanitizeImageUrl(b.photo_url || '');
+    if (!sanitizedPhoto && regConfig.standardFields?.photo_url?.required !== false) {
+      return res.status(400).json({ error: 'Player image is required.' });
+    }
+    const finalPhoto = sanitizedPhoto || makeDefaultAvatarSvg(name);
 
     const maxLotRow = await queryOne('SELECT COALESCE(MAX(lot_number), 0) AS max_lot FROM players WHERE tournament_id = ?', [
       t.id,
@@ -1338,14 +1360,15 @@ export function createApiRouter({ broadcastTournament }) {
     const auctionSet = String(b.auction_set || '');
     const defaultPrice = getSetBasePrice(t, auctionSet, t.base_bid);
     const basePrice = b.base_price ? Math.max(50, Number(b.base_price)) : defaultPrice;
+    const customFieldsJson = JSON.stringify(sanitizeCustomFieldValues(b.custom_fields));
 
     await execute(
       `
       INSERT INTO players (
         tournament_id, lot_number, player_code, name, phone, place, category,
         jersey_size, jersey_name, jersey_number, photo_url, payment_status,
-        approval_status, auction_status, auction_set, base_price, stats_text
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ORGANISER_ADDED', 'APPROVED', 'YET_TO_CALL', ?, ?, ?)
+        approval_status, auction_status, auction_set, base_price, stats_text, custom_fields_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ORGANISER_ADDED', 'APPROVED', 'YET_TO_CALL', ?, ?, ?, ?)
     `,
       [
         t.id,
@@ -1358,10 +1381,11 @@ export function createApiRouter({ broadcastTournament }) {
         String(b.jersey_size || 'Medium'),
         String(b.jersey_name || '').toUpperCase(),
         String(b.jersey_number || ''),
-        sanitizeImageUrl(b.photo_url || ''),
+        finalPhoto,
         auctionSet,
         basePrice,
         String(b.stats_text || ''),
+        customFieldsJson,
       ]
     );
 
@@ -1517,12 +1541,17 @@ export function createApiRouter({ broadcastTournament }) {
         ? Math.floor(Number(b.lot_number))
         : p.lot_number;
 
+    const nextCustomFieldsJson =
+      b.custom_fields !== undefined && typeof b.custom_fields === 'object'
+        ? JSON.stringify(sanitizeCustomFieldValues(b.custom_fields))
+        : p.custom_fields_json || '{}';
+
     await execute(
       `
       UPDATE players SET
         lot_number = ?, name = ?, phone = ?, place = ?, category = ?,
         jersey_size = ?, jersey_name = ?, jersey_number = ?, photo_url = ?,
-        auction_set = ?, base_price = ?, approval_status = ?, stats_text = ?
+        auction_set = ?, base_price = ?, approval_status = ?, stats_text = ?, custom_fields_json = ?
       WHERE id = ?
     `,
       [
@@ -1539,6 +1568,7 @@ export function createApiRouter({ broadcastTournament }) {
         b.base_price !== undefined ? Math.max(50, Number(b.base_price)) : p.base_price,
         nextApproval,
         b.stats_text !== undefined ? String(b.stats_text) : p.stats_text,
+        nextCustomFieldsJson,
         p.id,
       ]
     );
