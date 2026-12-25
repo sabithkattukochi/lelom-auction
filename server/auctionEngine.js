@@ -74,6 +74,8 @@ export function findPlayerConflicts(players) {
  * manual lock, passed deadline, or reached maximum player capacity.
  */
 export function evaluateRegistrationStatus(tournament, { activeCount = 0, approvedCount = 0, now = Date.now() } = {}) {
+  const registrationApproved =
+    tournament?.registration_approved === undefined ? true : Boolean(Number(tournament.registration_approved));
   const manualLocked = Boolean(tournament?.registration_locked);
   const lockOnMax =
     tournament?.registration_lock_on_max === undefined ? true : Boolean(Number(tournament.registration_lock_on_max));
@@ -95,7 +97,11 @@ export function evaluateRegistrationStatus(tournament, { activeCount = 0, approv
   let reason = null;
   let message = 'Player registrations are open.';
 
-  if (manualLocked) {
+  if (!registrationApproved) {
+    isOpen = false;
+    reason = 'DEV_APPROVAL';
+    message = 'Player registration is locked until approved by the developer. Please contact the developer on WhatsApp.';
+  } else if (manualLocked) {
     isOpen = false;
     reason = 'MANUAL';
     message = 'Player registrations have been locked by the organiser.';
@@ -113,6 +119,7 @@ export function evaluateRegistrationStatus(tournament, { activeCount = 0, approv
     isOpen,
     reason,
     message,
+    registrationApproved,
     manualLocked,
     lockOnMax,
     capBasis,

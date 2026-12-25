@@ -279,16 +279,23 @@ export function AuctioneerConsole() {
     });
   }, [players, playerApprovalFilter, playerSetFilter]);
 
-  function promptDeveloperApproval(customMessage = '', customWhatsappUrl = '') {
+  function promptDeveloperApproval(customMessage = '', customWhatsappUrl = '', kind = 'AUCTION') {
     const tName = tournament?.name || 'Tournament';
     const tCode = tournament?.code || code;
+    const isReg = kind === 'REGISTRATION';
     const defaultWa = buildDeveloperWhatsAppUrl(
-      `Hi, please approve & unlock live auction for tournament "${tName}" (Code: ${tCode}) on LELOM.`
+      isReg
+        ? `Hi, please approve & unlock player registration for tournament "${tName}" (Code: ${tCode}) on LELOM.`
+        : `Hi, please approve & unlock live auction for tournament "${tName}" (Code: ${tCode}) on LELOM.`
     );
     setApprovalLockModal({
+      kind: isReg ? 'REGISTRATION' : 'AUCTION',
+      title: isReg ? 'Contact Developer to Unlock Registration' : 'Contact Developer to Start Auction',
       message:
         customMessage ||
-        'Auction bidding and selling are locked until approved by the developer. Please contact the developer on WhatsApp to unlock your live auction.',
+        (isReg
+          ? 'Player registration is locked until approved by the developer. Please contact the developer on WhatsApp to unlock player registration.'
+          : 'Auction bidding and selling are locked until approved by the developer. Please contact the developer on WhatsApp to unlock your live auction.'),
       whatsappUrl: customWhatsappUrl || defaultWa,
     });
   }
@@ -307,7 +314,9 @@ export function AuctioneerConsole() {
       return data;
     } catch (err) {
       if (err.code === 'AUCTION_APPROVAL_REQUIRED') {
-        promptDeveloperApproval(err.message, err.whatsappUrl);
+        promptDeveloperApproval(err.message, err.whatsappUrl, 'AUCTION');
+      } else if (err.code === 'REGISTRATION_APPROVAL_REQUIRED') {
+        promptDeveloperApproval(err.message, err.whatsappUrl, 'REGISTRATION');
       } else {
         setActionError(err.message);
       }
@@ -322,6 +331,25 @@ export function AuctioneerConsole() {
     setBusy(true);
     try {
       const data = await apiRequest(`/super-admin/tournaments/${code}/auction-approval`, {
+        method: 'POST',
+        body: JSON.stringify({ approved }),
+      });
+      if (data?.snapshot?.tournament) {
+        setSnapshot((prev) => ({ ...data.snapshot, isOrganizer: prev?.isOrganizer ?? true, isCreator: prev?.isCreator }));
+      }
+      if (approved) setApprovalLockModal(null);
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSuperAdminApproveRegistration(approved = true) {
+    setActionError('');
+    setBusy(true);
+    try {
+      const data = await apiRequest(`/super-admin/tournaments/${code}/registration-approval`, {
         method: 'POST',
         body: JSON.stringify({ approved }),
       });
@@ -1247,6 +1275,44 @@ export function AuctioneerConsole() {
         {/* TAB 2: PLAYERS MODULE (APPROVE / REJECT / ADD / EDIT / DELETE / BULK / RETAIN) */}
         {tab === 'PLAYERS' && (
           <div className="space-y-4">
+            {!tournament.registration_approved && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/45 bg-gradient-to-r from-rose-500/15 via-amber-500/10 to-[#131722] px-4 py-3 text-xs">
+                <div className="flex items-start gap-2.5">
+                  <Lock className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-black uppercase tracking-wider text-rose-200">
+                      Player Registration Locked — Developer Approval Required
+                    </div>
+                    <p className="text-[11px] text-slate-300 mt-0.5">
+                      You can set up teams, sponsors &amp; tournament info now. Player registrations &amp; adding players stay locked until approved by the developer.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={buildDeveloperWhatsAppUrl(
+                      `Hi, please approve & unlock player registration for tournament "${tournament.name}" (Code: ${tournament.code}) on LELOM.`
+                    )}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black uppercase text-slate-950 hover:bg-emerald-400 shadow"
+                  >
+                    <MessageCircle className="h-4 w-4" /> Contact Developer on WhatsApp
+                  </a>
+                  {user?.isSuperAdmin && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSuperAdminApproveRegistration(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Unlock className="h-3.5 w-3.5" /> Super Admin: Approve Registration
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Quick Registration Lock & Status Bar */}
             {tournament.registrationStatus && (
               <div
@@ -1375,6 +1441,10 @@ export function AuctioneerConsole() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => {
+                    if (!tournament.registration_approved) {
+                      promptDeveloperApproval('', '', 'REGISTRATION');
+                      return;
+                    }
                     setPlayerForm(emptyPlayerForm);
                     setShowPlayerModal(true);
                   }}
@@ -1383,7 +1453,13 @@ export function AuctioneerConsole() {
                   <Plus className="h-3.5 w-3.5" /> Add Player
                 </button>
                 <button
-                  onClick={() => setShowBulkImport(true)}
+                  onClick={() => {
+                    if (!tournament.registration_approved) {
+                      promptDeveloperApproval('', '', 'REGISTRATION');
+                      return;
+                    }
+                    setShowBulkImport(true);
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5" /> Bulk CSV / Excel
@@ -3220,7 +3296,7 @@ export function AuctioneerConsole() {
             </div>
             <div>
               <h3 className="font-display text-2xl font-black uppercase text-white">
-                Contact Developer to Start Auction
+                {approvalLockModal.title || 'Contact Developer to Start Auction'}
               </h3>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
                 {approvalLockModal.message}
@@ -3242,10 +3318,17 @@ export function AuctioneerConsole() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => handleSuperAdminApproveAuction(true)}
+                  onClick={() =>
+                    approvalLockModal.kind === 'REGISTRATION'
+                      ? handleSuperAdminApproveRegistration(true)
+                      : handleSuperAdminApproveAuction(true)
+                  }
                   className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
                 >
-                  <Unlock className="h-4 w-4" /> Super Admin: Approve &amp; Unlock Now
+                  <Unlock className="h-4 w-4" />{' '}
+                  {approvalLockModal.kind === 'REGISTRATION'
+                    ? 'Super Admin: Approve & Unlock Registration'
+                    : 'Super Admin: Approve & Unlock Now'}
                 </button>
               )}
               <button

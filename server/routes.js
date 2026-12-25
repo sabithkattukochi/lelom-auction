@@ -4,6 +4,7 @@ import {
   bumpTournamentSyncVersion,
   canAccessTournamentViewer,
   execute,
+  getStorageStats,
   getTournamentByCode,
   getTournamentLightByCode,
   getTournamentSnapshot,
@@ -255,6 +256,20 @@ export function createApiRouter({ broadcastTournament }) {
     res.status(403).json({
       code: 'AUCTION_APPROVAL_REQUIRED',
       error: 'Auction bidding and selling are locked until approved by the developer. Please contact the developer on WhatsApp.',
+      whatsappUrl: `https://wa.me/${waNumber}?text=${encodeURIComponent(msg)}`,
+    });
+    return false;
+  }
+
+  function requireRegistrationApproved(tournament, res) {
+    const isApproved =
+      tournament?.registration_approved === undefined ? true : Number(tournament.registration_approved) === 1;
+    if (isApproved) return true;
+    const waNumber = getDeveloperWhatsappNumber();
+    const msg = `Hi, please approve & unlock player registration for tournament "${tournament.name}" (Code: ${tournament.code}) on LELOM.`;
+    res.status(403).json({
+      code: 'REGISTRATION_APPROVAL_REQUIRED',
+      error: 'Player registration is locked until approved by the developer. Please contact the developer on WhatsApp.',
       whatsappUrl: `https://wa.me/${waNumber}?text=${encodeURIComponent(msg)}`,
     });
     return false;
@@ -885,8 +900,9 @@ export function createApiRouter({ broadcastTournament }) {
         shot_clock_seconds, paddle_mode, visibility, share_access_token,
         registration_locked, registration_deadline, registration_lock_on_max, registration_cap_basis, registration_form_json,
         ui_theme, card_theme,
+        auction_approved, registration_approved,
         owner_user_id, panel_invite_token
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
     `,
       [
         code,
@@ -1512,6 +1528,7 @@ export function createApiRouter({ broadcastTournament }) {
     const t = await requireTournament(req, res);
     if (!t) return;
     if (!(await requireViewerAccess(t, req, res))) return;
+    if (!requireRegistrationApproved(t, res)) return;
 
     const b = req.body || {};
     const validation = validatePlayerRegistrationSubmission(t.registration_form_json, b, {
@@ -1605,6 +1622,7 @@ export function createApiRouter({ broadcastTournament }) {
     const t = await requireTournament(req, res);
     if (!t) return;
     if (!(await requireOrganizer(t, req, res))) return;
+    if (!requireRegistrationApproved(t, res)) return;
 
     const b = req.body || {};
     const name = String(b.name || '').trim();
@@ -1673,6 +1691,7 @@ export function createApiRouter({ broadcastTournament }) {
     const t = await requireTournament(req, res);
     if (!t) return;
     if (!(await requireOrganizer(t, req, res))) return;
+    if (!requireRegistrationApproved(t, res)) return;
 
     const list = Array.isArray(req.body?.players) ? req.body.players : [];
     if (list.length === 0) return res.status(400).json({ error: 'No players provided for import.' });
@@ -2433,9 +2452,10 @@ export function createApiRouter({ broadcastTournament }) {
 
   // ---------------- DEVELOPER SUPER ADMIN CONSOLE ----------------
   async function buildSuperAdminOverview(adminUser) {
-    const [allTournaments, allUsers] = await Promise.all([
+    const [allTournaments, allUsers, storageStats] = await Promise.all([
       queryAll('SELECT * FROM tournaments ORDER BY created_at DESC, id DESC'),
       queryAll('SELECT id, name, phone, email, created_at FROM users ORDER BY id DESC'),
+      getStorageStats(),
     ]);
 
     const userMap = new Map(allUsers.map((u) => [Number(u.id), u]));
@@ -2464,6 +2484,7 @@ export function createApiRouter({ broadcastTournament }) {
           sport: t.sport,
           status: t.status,
           auction_approved: Boolean(Number(t.auction_approved)),
+          registration_approved: Boolean(Number(t.registration_approved === undefined ? 1 : t.registration_approved)),
           visibility: normalizeVisibility(t.visibility),
           venue: t.venue,
           date_time: t.date_time,
@@ -2486,10 +2507,12 @@ export function createApiRouter({ broadcastTournament }) {
         totalTournaments: tournaments.length,
         liveTournaments: tournaments.filter((t) => t.status === 'LIVE').length,
         pendingAuctionApproval: tournaments.filter((t) => !t.auction_approved).length,
+        pendingRegistrationApproval: tournaments.filter((t) => !t.registration_approved).length,
         totalUsers: allUsers.length,
         totalPlayers: tournaments.reduce((sum, t) => sum + t.playersCount, 0),
         totalTeams: tournaments.reduce((sum, t) => sum + t.teamsCount, 0),
       },
+      storageStats,
       tournaments,
       users: allUsers,
     };
@@ -2615,6 +2638,28 @@ export function createApiRouter({ broadcastTournament }) {
     res.json({
       ok: true,
       auction_approved: approved,
+      snapshot: await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }),
+      overview: await buildSuperAdminOverview(admin),
+    });
+  });
+
+  router.post('/super-admin/tournaments/:code/registration-approval', async (req, res) => {
+    const admin = await requireSuperAdmin(req, res);
+    if (!admin) return;
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    const approved = req.body?.approved !== false;
+    await execute('UPDATE tournaments SET registration_approved = ? WHERE id = ?', [approved ? 1 : 0, t.id]);
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: admin,
+      action: approved ? 'SUPER_ADMIN_APPROVE_REGISTRATION' : 'SUPER_ADMIN_LOCK_REGISTRATION',
+      details: `Super Admin (${admin.phone}) ${approved ? 'approved & unlocked' : 'locked'} player registration`,
+    });
+    await emitSnapshot(t.code);
+    res.json({
+      ok: true,
+      registration_approved: approved,
       snapshot: await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }),
       overview: await buildSuperAdminOverview(admin),
     });

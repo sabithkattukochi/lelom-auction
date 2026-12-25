@@ -470,9 +470,18 @@ export function HomePortal() {
                         Open Tournament
                       </Link>
                       {t.registrationStatus?.isOpen === false ? (
-                        <span className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-bold text-rose-300">
-                          <Lock className="h-3.5 w-3.5" /> Reg Closed
-                        </span>
+                        t.registrationStatus?.reason === 'DEV_APPROVAL' ? (
+                          <Link
+                            to={buildTournamentPath(t, 'register')}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2.5 text-xs font-bold text-rose-200 hover:bg-rose-500/25 transition"
+                          >
+                            <Lock className="h-3.5 w-3.5" /> Reg Approval
+                          </Link>
+                        ) : (
+                          <span className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-bold text-rose-300">
+                            <Lock className="h-3.5 w-3.5" /> Reg Closed
+                          </span>
+                        )
                       ) : (
                         <Link
                           to={buildTournamentPath(t, 'register')}

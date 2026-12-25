@@ -29,7 +29,7 @@ import { generateUpiQrSvg } from '../lib/image.js';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
 import { getNormalizedRegForm } from '../components/RegistrationFormBuilder.jsx';
-import { AppFooter } from '../components/AppFooter.jsx';
+import { AppFooter, buildDeveloperWhatsAppUrl } from '../components/AppFooter.jsx';
 import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
 
 const emptyRegForm = {
@@ -209,25 +209,42 @@ export function PlayerRegistrationPage() {
 
   const regStatus = tournament.registrationStatus;
   if (regStatus && !regStatus.isOpen) {
+    const needsDevApproval = regStatus.reason === 'DEV_APPROVAL';
+    const developerWaUrl = buildDeveloperWhatsAppUrl(
+      `Hi, please approve & unlock player registration for tournament "${tournament.name}" (Code: ${tournament.code}) on LELOM.`
+    );
     return (
       <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center p-4">
         <div className="w-full max-w-md rounded-3xl border border-rose-500/40 bg-[#131722] p-7 text-center shadow-2xl space-y-4">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-rose-500/15 text-rose-400">
             <Lock className="h-8 w-8" />
           </div>
-          <h2 className="font-display text-3xl font-black uppercase text-white">Registrations Closed</h2>
+          <h2 className="font-display text-3xl font-black uppercase text-white">
+            {needsDevApproval ? 'Developer Approval Required' : 'Registrations Closed'}
+          </h2>
           <p className="text-sm text-slate-300">{regStatus.message}</p>
-          {tournament.organiser_whatsapp && (
+          {needsDevApproval ? (
             <a
-              href={`https://wa.me/${tournament.organiser_whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(
-                `Hi, asking about player registration for ${tournament.name} (${tournament.code}).`
-              )}`}
+              href={developerWaUrl}
               target="_blank"
               rel="noreferrer"
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-xs font-black uppercase text-slate-950 hover:bg-emerald-400"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-xs font-black uppercase text-slate-950 hover:bg-emerald-400 shadow-lg"
             >
-              <MessageCircle className="h-4 w-4" /> Contact Organiser on WhatsApp
+              <MessageCircle className="h-4 w-4" /> Contact Developer on WhatsApp
             </a>
+          ) : (
+            tournament.organiser_whatsapp && (
+              <a
+                href={`https://wa.me/${tournament.organiser_whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(
+                  `Hi, asking about player registration for ${tournament.name} (${tournament.code}).`
+                )}`}
+                target="_blank"
+                rel="noreferrer"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-xs font-black uppercase text-slate-950 hover:bg-emerald-400"
+              >
+                <MessageCircle className="h-4 w-4" /> Contact Organiser on WhatsApp
+              </a>
+            )
           )}
           <Link
             to={withShareKey(`/t/${tournament.code}`)}

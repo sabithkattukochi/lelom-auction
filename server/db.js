@@ -133,6 +133,7 @@ const PG_SCHEMA_SQL = `
     card_theme TEXT NOT NULL DEFAULT 'ROYAL_GOLD',
     sync_version BIGINT NOT NULL DEFAULT 1,
     auction_approved INTEGER NOT NULL DEFAULT 0,
+    registration_approved INTEGER NOT NULL DEFAULT 0,
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
     leading_team_id INTEGER DEFAULT NULL,
@@ -243,6 +244,7 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_form_json TEXT DEFAULT NULL;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS groups_data_json TEXT DEFAULT NULL;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS auction_approved INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_approved INTEGER NOT NULL DEFAULT 1;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS auction_date_time TEXT DEFAULT '';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS ui_theme TEXT NOT NULL DEFAULT 'MIDNIGHT_GOLD';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS card_theme TEXT NOT NULL DEFAULT 'ROYAL_GOLD';
@@ -335,6 +337,7 @@ const SQLITE_SCHEMA_SQL = `
     card_theme TEXT NOT NULL DEFAULT 'ROYAL_GOLD',
     sync_version INTEGER NOT NULL DEFAULT 1,
     auction_approved INTEGER NOT NULL DEFAULT 0,
+    registration_approved INTEGER NOT NULL DEFAULT 0,
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
     leading_team_id INTEGER DEFAULT NULL,
@@ -463,6 +466,7 @@ function openSqliteAt(dbPath) {
   ensureColumn('tournaments', 'registration_form_json', 'TEXT DEFAULT NULL');
   ensureColumn('tournaments', 'groups_data_json', 'TEXT DEFAULT NULL');
   ensureColumn('tournaments', 'auction_approved', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('tournaments', 'registration_approved', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('tournaments', 'auction_date_time', "TEXT DEFAULT ''");
   ensureColumn('tournaments', 'ui_theme', "TEXT NOT NULL DEFAULT 'MIDNIGHT_GOLD'");
   ensureColumn('tournaments', 'card_theme', "TEXT NOT NULL DEFAULT 'ROYAL_GOLD'");
@@ -1151,6 +1155,7 @@ export async function listTournaments(viewerUser = null) {
         ...safe,
         ...rewriteTournamentMediaFields(t, parsedSponsors),
         auction_approved: Boolean(Number(t.auction_approved)),
+        registration_approved: Boolean(Number(t.registration_approved === undefined ? 1 : t.registration_approved)),
         visibility,
         ...(canManage ? { share_access_token } : {}),
         canManage,
@@ -1555,6 +1560,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
       ...safeTournament,
       ...rewriteTournamentMediaFields(tournament, parsedSponsors),
       auction_approved: Boolean(Number(tournament.auction_approved)),
+      registration_approved: Boolean(Number(tournament.registration_approved === undefined ? 1 : tournament.registration_approved)),
       visibility: normalizeVisibility(tournament.visibility),
       organiser_whatsapp: organiserWhatsapp,
       ...(includeOrganizerPrivate ? { panel_invite_token, share_access_token } : {}),
@@ -1596,4 +1602,107 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
   }
   snapshotMemoryCache.set(cacheKey, finalSnap);
   return finalSnap;
+}
+
+export async function getStorageStats() {
+  await ensureDbReady();
+  const checkedAt = new Date().toISOString();
+
+  if (isPostgres) {
+    const [sizeRow, tMediaRow, tmMediaRow, pMediaRow, bidsRow, auditRow] = await Promise.all([
+      queryOne('SELECT pg_database_size(current_database()) AS db_bytes'),
+      queryOne(
+        `SELECT COALESCE(SUM(
+          COALESCE(octet_length(logo_url), 0) +
+          COALESCE(octet_length(banner_url), 0) +
+          COALESCE(octet_length(upi_qr_url), 0) +
+          COALESCE(octet_length(auctioneer_image_url), 0) +
+          COALESCE(octet_length(sponsors_json), 0)
+        ), 0) AS bytes FROM tournaments`
+      ),
+      queryOne(
+        `SELECT COALESCE(SUM(
+          COALESCE(octet_length(logo_url), 0) +
+          COALESCE(octet_length(owner_image_url), 0) +
+          COALESCE(octet_length(co_owner_image_url), 0) +
+          COALESCE(octet_length(sponsor_logo_url), 0)
+        ), 0) AS bytes FROM teams`
+      ),
+      queryOne(
+        `SELECT COALESCE(SUM(
+          COALESCE(octet_length(photo_url), 0) +
+          COALESCE(octet_length(payment_screenshot_url), 0)
+        ), 0) AS bytes FROM players`
+      ),
+      queryOne('SELECT COUNT(*) AS c FROM bids'),
+      queryOne('SELECT COUNT(*) AS c FROM audit_logs'),
+    ]);
+
+    const tournamentMediaBytes = Number(tMediaRow?.bytes || 0);
+    const teamMediaBytes = Number(tmMediaRow?.bytes || 0);
+    const playerMediaBytes = Number(pMediaRow?.bytes || 0);
+    return {
+      engine: 'postgres',
+      dbBytes: Number(sizeRow?.db_bytes || 0),
+      dbLimitBytes: 1024 * 1024 * 1024, // 1 GB Neon Free limit
+      mediaBytes: tournamentMediaBytes + teamMediaBytes + playerMediaBytes,
+      tournamentMediaBytes,
+      teamMediaBytes,
+      playerMediaBytes,
+      bidsCount: Number(bidsRow?.c || 0),
+      auditLogsCount: Number(auditRow?.c || 0),
+      computeLimitCuHours: 100,
+      checkedAt,
+    };
+  }
+
+  let dbBytes = 0;
+  try {
+    if (fs.existsSync(DB_PATH)) dbBytes = fs.statSync(DB_PATH).size;
+  } catch {
+    dbBytes = 0;
+  }
+  const [tMediaRow, tmMediaRow, pMediaRow, bidsRow, auditRow] = await Promise.all([
+    queryOne(
+      `SELECT COALESCE(SUM(
+        COALESCE(LENGTH(CAST(logo_url AS BLOB)), 0) +
+        COALESCE(LENGTH(CAST(banner_url AS BLOB)), 0) +
+        COALESCE(LENGTH(CAST(upi_qr_url AS BLOB)), 0) +
+        COALESCE(LENGTH(CAST(auctioneer_image_url AS BLOB)), 0) +
+        COALESCE(LENGTH(CAST(sponsors_json AS BLOB)), 0)
+      ), 0) AS bytes FROM tournaments`
+    ),
+    queryOne(
+      `SELECT COALESCE(SUM(
+        COALESCE(LENGTH(CAST(logo_url AS BLOB)), 0) +
+        COALESCE(LENGTH(CAST(owner_image_url AS BLOB)), 0) +
+        COALESCE(LENGTH(CAST(co_owner_image_url AS BLOB)), 0) +
+        COALESCE(LENGTH(CAST(sponsor_logo_url AS BLOB)), 0)
+      ), 0) AS bytes FROM teams`
+    ),
+    queryOne(
+      `SELECT COALESCE(SUM(
+        COALESCE(LENGTH(CAST(photo_url AS BLOB)), 0) +
+        COALESCE(LENGTH(CAST(payment_screenshot_url AS BLOB)), 0)
+      ), 0) AS bytes FROM players`
+    ),
+    queryOne('SELECT COUNT(*) AS c FROM bids'),
+    queryOne('SELECT COUNT(*) AS c FROM audit_logs'),
+  ]);
+  const tournamentMediaBytes = Number(tMediaRow?.bytes || 0);
+  const teamMediaBytes = Number(tmMediaRow?.bytes || 0);
+  const playerMediaBytes = Number(pMediaRow?.bytes || 0);
+  return {
+    engine: 'sqlite',
+    dbBytes,
+    dbLimitBytes: null,
+    mediaBytes: tournamentMediaBytes + teamMediaBytes + playerMediaBytes,
+    tournamentMediaBytes,
+    teamMediaBytes,
+    playerMediaBytes,
+    bidsCount: Number(bidsRow?.c || 0),
+    auditLogsCount: Number(auditRow?.c || 0),
+    computeLimitCuHours: null,
+    checkedAt,
+  };
 }

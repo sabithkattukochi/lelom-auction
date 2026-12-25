@@ -141,4 +141,19 @@ test('evaluateRegistrationStatus enforces manual lock, deadline, and max player 
   );
   assert.equal(cappedApproved.isOpen, false);
   assert.equal(cappedApproved.reason, 'MAX_PLAYERS');
+
+  const unapproved = evaluateRegistrationStatus(
+    { max_players: 10, registration_approved: 0, registration_locked: 0 },
+    { activeCount: 0, now: 1000 }
+  );
+  assert.equal(unapproved.isOpen, false);
+  assert.equal(unapproved.reason, 'DEV_APPROVAL');
+  assert.equal(unapproved.registrationApproved, false);
+
+  const devApproved = evaluateRegistrationStatus(
+    { max_players: 10, registration_approved: 1, registration_locked: 0 },
+    { activeCount: 0, now: 1000 }
+  );
+  assert.equal(devApproved.isOpen, true);
+  assert.equal(devApproved.registrationApproved, true);
 });

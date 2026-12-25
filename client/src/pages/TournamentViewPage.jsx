@@ -207,6 +207,13 @@ export function TournamentViewPage() {
               >
                 + Player Reg
               </Link>
+            ) : tournament.registrationStatus?.reason === 'DEV_APPROVAL' ? (
+              <Link
+                to={withShareKey(buildTournamentPath(tournament, 'register'))}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-[10px] font-extrabold text-rose-200 hover:bg-rose-500/25"
+              >
+                <Lock className="h-3 w-3" /> Reg Approval
+              </Link>
             ) : (
               <span className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-[10px] font-extrabold text-rose-300">
                 <Lock className="h-3 w-3" /> Reg Closed

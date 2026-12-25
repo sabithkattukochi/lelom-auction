@@ -2,12 +2,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
+  Cpu,
   Crown,
+  Database,
   ExternalLink,
   Eye,
   EyeOff,
   Gavel,
   Globe,
+  HardDrive,
   KeyRound,
   Link2,
   Lock,
@@ -34,6 +37,14 @@ function formatShortDate(raw) {
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return String(raw);
   return d.toLocaleString();
+}
+
+function formatBytes(bytes) {
+  const n = Number(bytes || 0);
+  if (!Number.isFinite(n) || n <= 0) return '0 KB';
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 export function SuperAdminPage() {
@@ -275,6 +286,28 @@ export function SuperAdminPage() {
     }
   }
 
+  async function handleRegistrationApproval(code, approved) {
+    setError('');
+    setNotice('');
+    setBusyKey(`reg-approve:${code}`);
+    try {
+      const data = await apiRequest(`/super-admin/tournaments/${code}/registration-approval`, {
+        method: 'POST',
+        body: JSON.stringify({ approved }),
+      });
+      if (data?.overview) setOverview(data.overview);
+      setNotice(
+        approved
+          ? `Approved & unlocked player registration for ${code}.`
+          : `Locked player registration for ${code}.`
+      );
+    } catch (err) {
+      setError(err.message || 'Failed to update registration approval.');
+    } finally {
+      setBusyKey('');
+    }
+  }
+
   async function handleDeleteTournament(code, name) {
     if (!window.confirm(`Permanently delete tournament "${name}" (${code}) and all its players & bids?`)) return;
     setError('');
@@ -294,6 +327,10 @@ export function SuperAdminPage() {
   const tournaments = overview?.tournaments || [];
   const users = overview?.users || [];
   const stats = overview?.stats || {};
+  const storageStats = overview?.storageStats || null;
+  const dbUsagePct = storageStats?.dbLimitBytes
+    ? Math.min(100, Math.round((Number(storageStats.dbBytes || 0) / storageStats.dbLimitBytes) * 1000) / 10)
+    : 0;
 
   const filteredTournaments = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -609,10 +646,11 @@ export function SuperAdminPage() {
             )}
 
             {/* Stats Summary */}
-            <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-7 gap-3">
               {[
                 { label: 'Total Tournaments', val: stats.totalTournaments ?? 0, color: 'text-amber-400' },
-                { label: 'Pending Approval', val: stats.pendingAuctionApproval ?? 0, color: 'text-rose-400' },
+                { label: 'Pending Reg', val: stats.pendingRegistrationApproval ?? 0, color: 'text-orange-400' },
+                { label: 'Pending Auction', val: stats.pendingAuctionApproval ?? 0, color: 'text-rose-400' },
                 { label: 'Live Auctions', val: stats.liveTournaments ?? 0, color: 'text-emerald-400' },
                 { label: 'Registered Users', val: stats.totalUsers ?? 0, color: 'text-sky-400' },
                 { label: 'Total Teams', val: stats.totalTeams ?? 0, color: 'text-purple-400' },
@@ -624,6 +662,110 @@ export function SuperAdminPage() {
                 </div>
               ))}
             </div>
+
+            {/* Database Storage & Compute Monitor */}
+            {storageStats && (
+              <div className="rounded-3xl border border-slate-800 bg-[#131722] p-5 shadow-xl space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400">
+                      <Database className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <div className="text-sm font-black uppercase tracking-wide text-white">
+                        Database &amp; Storage Monitor
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        Engine:{' '}
+                        <strong className="text-emerald-400 uppercase">
+                          {storageStats.engine === 'postgres' ? 'Neon Postgres' : 'Local SQLite'}
+                        </strong>
+                        {storageStats.checkedAt ? ` • Checked ${formatShortDate(storageStats.checkedAt)}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadOverview}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-200 hover:border-amber-400 cursor-pointer"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" /> Refresh Stats
+                  </button>
+                </div>
+
+                <div className="grid gap-3 md:grid-cols-3">
+                  {/* Live DB Size vs Limit */}
+                  <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-bold uppercase text-slate-400">
+                        <HardDrive className="h-3.5 w-3.5 text-sky-400" /> Database Used
+                      </span>
+                      <span className="font-mono font-black text-sky-300">
+                        {storageStats.dbLimitBytes ? `${dbUsagePct}%` : 'Local'}
+                      </span>
+                    </div>
+                    <div className="font-display text-2xl font-black text-white">
+                      {formatBytes(storageStats.dbBytes)}
+                      {storageStats.dbLimitBytes && (
+                        <span className="text-xs font-sans font-semibold text-slate-400">
+                          {' '}
+                          / {formatBytes(storageStats.dbLimitBytes)}
+                        </span>
+                      )}
+                    </div>
+                    {storageStats.dbLimitBytes && (
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            dbUsagePct >= 85
+                              ? 'bg-rose-500'
+                              : dbUsagePct >= 60
+                              ? 'bg-amber-400'
+                              : 'bg-emerald-400'
+                          }`}
+                          style={{ width: `${Math.max(2, dbUsagePct)}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Embedded Media Breakdown */}
+                  <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 space-y-1.5">
+                    <div className="text-xs font-bold uppercase text-slate-400">Stored Image Payloads</div>
+                    <div className="font-display text-2xl font-black text-amber-300">
+                      {formatBytes(storageStats.mediaBytes)}
+                    </div>
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-400">
+                      <span>Players: <strong className="text-slate-200">{formatBytes(storageStats.playerMediaBytes)}</strong></span>
+                      <span>Teams: <strong className="text-slate-200">{formatBytes(storageStats.teamMediaBytes)}</strong></span>
+                      <span>Banners/Logos: <strong className="text-slate-200">{formatBytes(storageStats.tournamentMediaBytes)}</strong></span>
+                    </div>
+                  </div>
+
+                  {/* Compute Quota & Row Volume */}
+                  <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-bold uppercase text-slate-400">
+                        <Cpu className="h-3.5 w-3.5 text-emerald-400" /> Compute &amp; Rows
+                      </span>
+                      {storageStats.computeLimitCuHours && (
+                        <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-black text-emerald-300">
+                          {storageStats.computeLimitCuHours} CU-hrs/mo Free
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-300 pt-0.5">
+                      Bids: <strong className="text-white">{storageStats.bidsCount ?? 0}</strong> • Audit Logs:{' '}
+                      <strong className="text-white">{storageStats.auditLogsCount ?? 0}</strong>
+                    </div>
+                    <p className="text-[11px] leading-snug text-slate-400">
+                      Check exact monthly CU-hours &amp; cap Max CU (0.25–2 CU) via{' '}
+                      <strong className="text-slate-200">Vercel → Storage → Open in Neon</strong>.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Filter & Tab Controls */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#131722] p-3">
@@ -717,6 +859,23 @@ export function SuperAdminPage() {
                               </span>
                               <span
                                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                                  t.registration_approved
+                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                    : 'bg-orange-500/20 text-orange-300 border border-orange-500/40'
+                                }`}
+                              >
+                                {t.registration_approved ? (
+                                  <>
+                                    <UserCheck className="h-3 w-3" /> Reg Approved
+                                  </>
+                                ) : (
+                                  <>
+                                    <Lock className="h-3 w-3" /> Reg Locked
+                                  </>
+                                )}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
                                   t.auction_approved
                                     ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                                     : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
@@ -757,9 +916,30 @@ export function SuperAdminPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
+                              disabled={busyKey === `reg-approve:${t.code}`}
+                              onClick={() => handleRegistrationApproval(t.code, !t.registration_approved)}
+                              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black uppercase shadow cursor-pointer disabled:opacity-50 ${
+                                t.registration_approved
+                                  ? 'border border-orange-500/40 bg-orange-500/15 text-orange-200 hover:bg-orange-500/25'
+                                  : 'bg-sky-400 text-slate-950 hover:bg-sky-300'
+                              }`}
+                            >
+                              {t.registration_approved ? (
+                                <>
+                                  <Lock className="h-4 w-4" /> Lock Reg
+                                </>
+                              ) : (
+                                <>
+                                  <Unlock className="h-4 w-4" /> Approve Reg
+                                </>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
                               disabled={busyKey === `approve:${t.code}`}
                               onClick={() => handleAuctionApproval(t.code, !t.auction_approved)}
-                              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black uppercase shadow cursor-pointer disabled:opacity-50 ${
+                              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black uppercase shadow cursor-pointer disabled:opacity-50 ${
                                 t.auction_approved
                                   ? 'border border-rose-500/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
                                   : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
