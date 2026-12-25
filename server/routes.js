@@ -839,7 +839,7 @@ export function createApiRouter({ broadcastTournament }) {
     const setsJson = JSON.stringify(Array.isArray(b.auction_sets) ? b.auction_sets : []);
     const setBasePricesJson = JSON.stringify(b.set_base_prices && typeof b.set_base_prices === 'object' ? b.set_base_prices : {});
     const incRulesJson = JSON.stringify(Array.isArray(b.increment_rules) ? b.increment_rules : []);
-    const validAvailModes = ['NEXT', 'RANDOM', 'DRAW', 'CONFETTI'];
+    const validAvailModes = ['NEXT', 'RANDOM', 'DRAW', 'CONFETTI', 'TOSS'];
     const availMode = validAvailModes.includes(String(b.avail_mode || '').toUpperCase())
       ? String(b.avail_mode).toUpperCase()
       : 'NEXT';
@@ -997,7 +997,7 @@ export function createApiRouter({ broadcastTournament }) {
         ? JSON.stringify(b.set_base_prices)
         : t.set_base_prices_json || '{}';
     const incRulesJson = Array.isArray(b.increment_rules) ? JSON.stringify(b.increment_rules) : t.increment_rules_json;
-    const validAvailModes = ['NEXT', 'RANDOM', 'DRAW', 'CONFETTI'];
+    const validAvailModes = ['NEXT', 'RANDOM', 'DRAW', 'CONFETTI', 'TOSS'];
     const nextAvailMode =
       b.avail_mode !== undefined && validAvailModes.includes(String(b.avail_mode).toUpperCase())
         ? String(b.avail_mode).toUpperCase()
@@ -1907,7 +1907,7 @@ export function createApiRouter({ broadcastTournament }) {
         });
       }
 
-      if (upperMode === 'RANDOM' || upperMode === 'DRAW' || upperMode === 'CONFETTI') {
+      if (upperMode === 'RANDOM' || upperMode === 'DRAW' || upperMode === 'CONFETTI' || upperMode === 'TOSS') {
         chosen = pool[Math.floor(Math.random() * pool.length)];
       } else {
         chosen = pool[0];
@@ -1915,11 +1915,12 @@ export function createApiRouter({ broadcastTournament }) {
     }
 
     const revealEvent =
-      upperMode === 'DRAW' || upperMode === 'CONFETTI'
+      upperMode === 'DRAW' || upperMode === 'CONFETTI' || upperMode === 'TOSS'
         ? JSON.stringify({
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
             type: 'REVEAL',
             revealMode: upperMode,
+            tournamentName: t.name,
             playerId: chosen.id,
             playerName: chosen.name,
             playerCategory: chosen.category,

@@ -1,28 +1,38 @@
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { Gavel, Sparkles, Dices, XCircle } from 'lucide-react';
+import { Gavel, Sparkles, Dices, XCircle, Coins, Zap, Trophy } from 'lucide-react';
 import { formatMoney } from '../lib/format.js';
 
-export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
+export function StageEffectsOverlay({
+  event,
+  currencySymbol = '₹',
+  tournamentName = '',
+  tournamentLogo = '',
+}) {
   const [visibleEventId, setVisibleEventId] = useState(null);
+  const [tossPhase, setTossPhase] = useState('TOSSING'); // 'TOSSING' | 'REVEALED'
   const handledEventIdRef = useRef(null);
   const timerRef = useRef(null);
+  const tossTimerRef = useRef(null);
 
-  function dismissOverlay() {
+  function clearTimers() {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    if (tossTimerRef.current) {
+      clearTimeout(tossTimerRef.current);
+      tossTimerRef.current = null;
+    }
+  }
+
+  function dismissOverlay() {
+    clearTimers();
     setVisibleEventId(null);
   }
 
   useEffect(() => {
-    return () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-    };
+    return () => clearTimers();
   }, []);
 
   useEffect(() => {
@@ -33,12 +43,27 @@ export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
     handledEventIdRef.current = event.id;
     if (ageMs > 10000) return;
 
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-
+    clearTimers();
     setVisibleEventId(event.id);
+
+    if (event.type === 'REVEAL' && event.revealMode === 'TOSS') {
+      setTossPhase('TOSSING');
+      tossTimerRef.current = setTimeout(() => {
+        tossTimerRef.current = null;
+        setTossPhase('REVEALED');
+        confetti({
+          particleCount: 85,
+          spread: 70,
+          origin: { y: 0.6 },
+        });
+      }, 2350);
+
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        setVisibleEventId(null);
+      }, 5750);
+      return;
+    }
 
     if (event.type === 'SOLD' || (event.type === 'REVEAL' && event.revealMode === 'CONFETTI')) {
       confetti({
@@ -57,6 +82,131 @@ export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
 
   if (!event || visibleEventId !== event.id) return null;
   if (!['REVEAL', 'SOLD', 'UNSOLD'].includes(event.type)) return null;
+
+  if (event.type === 'REVEAL' && event.revealMode === 'TOSS') {
+    const labelName = String(tournamentName || event.tournamentName || 'LELOM AUCTION').toUpperCase();
+
+    if (tossPhase === 'TOSSING') {
+      return (
+        <div
+          onClick={dismissOverlay}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 cursor-pointer"
+        >
+          <div className="max-w-md w-full rounded-3xl border border-amber-400/40 bg-gradient-to-b from-[#171d2f] via-[#101522] to-[#080a10] p-7 text-center shadow-2xl space-y-5 relative overflow-hidden">
+            <div className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 h-56 w-56 rounded-full bg-amber-400/15 blur-3xl" />
+
+            <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-4 py-1 text-[11px] font-black uppercase tracking-[0.22em] text-amber-300">
+              <Coins className="h-3.5 w-3.5 text-amber-400" />
+              COIN TOSS IN PROGRESS
+            </div>
+
+            {/* 3D Two-Sided Spinning Coin */}
+            <div className="coin-stage flex flex-col items-center justify-center py-6">
+              <div className="coin-3d animate-coin-toss h-52 w-52 sm:h-56 sm:w-56">
+                {/* Side 1: Tournament Name Face */}
+                <div
+                  className="coin-face flex flex-col items-center justify-center p-5 text-center border-[6px] border-amber-200 shadow-[inset_0_0_24px_rgba(120,53,15,0.6),0_16px_40px_rgba(245,158,11,0.45)]"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 30% 25%, #fef08a 0%, #f59e0b 45%, #b45309 85%, #78350f 100%)',
+                  }}
+                >
+                  <div className="w-full h-full rounded-full border-2 border-dashed border-amber-950/50 flex flex-col items-center justify-center px-4">
+                    {tournamentLogo ? (
+                      <img
+                        src={tournamentLogo}
+                        alt={labelName}
+                        className="h-10 w-10 rounded-full object-contain bg-slate-950/80 p-1 border border-amber-200 mb-1.5 shadow shrink-0"
+                      />
+                    ) : (
+                      <Trophy className="h-8 w-8 text-amber-950 mb-1 shrink-0" />
+                    )}
+                    <div className="text-[9px] font-black uppercase tracking-[0.2em] text-amber-950/80">
+                      TOURNAMENT
+                    </div>
+                    <div className="mt-0.5 font-display text-xs sm:text-sm font-black uppercase leading-tight text-slate-950 break-words">
+                      {labelName}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Side 2: NEXT PLAYER Face */}
+                <div
+                  className="coin-face coin-face-back flex flex-col items-center justify-center p-5 text-center border-[6px] border-amber-300 shadow-[inset_0_0_24px_rgba(15,23,42,0.85),0_16px_40px_rgba(245,158,11,0.45)]"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 30% 25%, #334155 0%, #1e293b 48%, #0f172a 88%, #020617 100%)',
+                  }}
+                >
+                  <div className="w-full h-full rounded-full border-2 border-dashed border-amber-400/60 flex flex-col items-center justify-center px-3">
+                    <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-lg">
+                      <Zap className="h-6 w-6 fill-slate-950" />
+                    </div>
+                    <div className="text-[10px] font-black uppercase tracking-[0.22em] text-amber-300">
+                      WHO IS ON STAGE?
+                    </div>
+                    <div className="mt-1 font-display text-2xl sm:text-3xl font-black uppercase tracking-wider text-white leading-none">
+                      NEXT
+                    </div>
+                    <div className="font-display text-xl sm:text-2xl font-black uppercase tracking-wider text-amber-400 leading-tight">
+                      PLAYER
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="animate-coin-shadow mt-3 h-3 w-36 rounded-full bg-amber-500/40 blur-md" />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] font-black uppercase">
+                <span className="rounded-full bg-amber-400/20 border border-amber-400/40 px-2.5 py-0.5 text-amber-200 truncate max-w-[200px]">
+                  Heads: {labelName}
+                </span>
+                <span className="text-slate-500">⇄</span>
+                <span className="rounded-full bg-slate-800 border border-amber-400/40 px-2.5 py-0.5 text-white">
+                  Tails: Next Player
+                </span>
+              </div>
+              <p className="text-[11px] font-semibold text-slate-400">
+                Flipping coin to reveal next player... (Tap to close)
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Coin Toss Landed -> Player Reveal Card
+    return (
+      <div
+        onClick={dismissOverlay}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 cursor-pointer"
+      >
+        <div className="animate-draw-reveal max-w-sm w-full rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-[#1a2234] to-[#0b0d12] p-7 text-center shadow-2xl">
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-lg">
+            <Coins className="w-7 h-7" />
+          </div>
+          <div className="text-xs font-black uppercase tracking-[0.25em] text-amber-400">
+            COIN TOSS REVEAL
+          </div>
+          {event.photoUrl && (
+            <img
+              src={event.photoUrl}
+              alt={event.playerName}
+              className="mx-auto mt-4 h-48 w-44 rounded-2xl object-contain bg-slate-950 p-1 border-2 border-amber-400/60 shadow-lg"
+            />
+          )}
+          <div className="mt-4 font-display text-3xl font-black uppercase text-white">
+            #{event.lotNumber} {event.playerName}
+          </div>
+          <div className="text-xs font-extrabold uppercase tracking-wider text-amber-400 mt-1">
+            {event.playerCategory}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (event.type === 'REVEAL') {
     const isConfetti = event.revealMode === 'CONFETTI';
@@ -130,21 +280,18 @@ export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
           />
         )}
 
-        <div className="mt-2 text-2xl font-black uppercase text-white">
+        <div className="mt-2 font-display text-3xl font-black uppercase text-white">
           #{event.lotNumber} {event.playerName}
         </div>
-        <div className="text-xs font-bold uppercase tracking-wider text-amber-400 mt-1">
-          {event.playerCategory}
-        </div>
-
-        {isSold && (
-          <div className="mt-4 rounded-2xl border border-emerald-500/30 bg-black/45 p-4">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Acquired By</div>
-            <div className="text-xl font-black text-white mt-0.5">{event.teamName}</div>
-            <div className="text-3xl font-black text-emerald-400 mt-1">
+        {isSold ? (
+          <div className="mt-3 rounded-2xl border border-emerald-500/30 bg-black/40 p-4">
+            <div className="text-xs font-bold uppercase text-emerald-300">Sold To {event.teamName}</div>
+            <div className="mt-1 font-display text-4xl font-black text-amber-400">
               {formatMoney(event.amount, currencySymbol)}
             </div>
           </div>
+        ) : (
+          <div className="mt-2 text-sm font-semibold text-rose-200">Returned to Unsold Pool</div>
         )}
       </div>
     </div>

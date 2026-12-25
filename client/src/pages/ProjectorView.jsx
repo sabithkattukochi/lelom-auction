@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { MapPin, Zap, Maximize2, Minimize2, ArrowLeft, Volume2, VolumeX, Wifi, Shirt, Trophy, Flame, Hand } from 'lucide-react';
 import { useTournamentLive, withShareKey } from '../lib/api.js';
 import { formatMoney } from '../lib/format.js';
-import { playBidBeep, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
+import { playBidBeep, playCoinToss, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
@@ -41,6 +41,7 @@ export function ProjectorView() {
     if (ageMs < 8000) {
       if (ev.type === 'SOLD') playSoldGavel();
       else if (ev.type === 'UNSOLD') playUnsoldTone();
+      else if (ev.type === 'REVEAL' && ev.revealMode === 'TOSS') playCoinToss();
       else if (ev.type === 'REVEAL') playDrawTick();
     }
     prevEventIdRef.current = ev.id;
@@ -71,7 +72,12 @@ export function ProjectorView() {
         backgroundImage: `radial-gradient(circle at 75% 35%, ${glowColor}22 0%, transparent 52%), radial-gradient(circle at 20% 25%, #eab30818 0%, transparent 45%)`,
       }}
     >
-      <StageEffectsOverlay event={snapshot.lastEvent} currencySymbol={tournament.currency_symbol} />
+      <StageEffectsOverlay
+        event={snapshot.lastEvent}
+        currencySymbol={tournament.currency_symbol}
+        tournamentName={tournament.name}
+        tournamentLogo={tournament.logo_url}
+      />
 
       <header className="flex items-center justify-between gap-4 border-b border-slate-800/80 pb-3">
         <div className="flex items-center gap-3 min-w-0">

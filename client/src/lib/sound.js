@@ -146,3 +146,52 @@ export function playPaddlePing() {
     osc.stop(start + 0.13);
   });
 }
+
+// Crisp metallic coin flip ring + spin shimmer + landing chime
+export function playCoinToss() {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+
+  // Initial thumb flick & metallic ring
+  const ring = ctx.createOscillator();
+  const ringGain = ctx.createGain();
+  ring.type = 'sine';
+  ring.frequency.setValueAtTime(2250, now);
+  ring.frequency.exponentialRampToValueAtTime(2950, now + 0.25);
+  ringGain.gain.setValueAtTime(0.11, now);
+  ringGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+  ring.connect(ringGain);
+  ringGain.connect(ctx.destination);
+  ring.start(now);
+  ring.stop(now + 0.46);
+
+  // Mid-air coin spin shimmer clicks
+  [0.18, 0.38, 0.62, 0.9, 1.24, 1.65].forEach((offset, i) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1600 + i * 110, now + offset);
+    gain.gain.setValueAtTime(0.04, now + offset);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.07);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + offset);
+    osc.stop(now + offset + 0.08);
+  });
+
+  // Landing reveal chime at ~2.35s
+  [659.25, 987.77, 1318.51].forEach((freq, idx) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    const start = now + 2.35 + idx * 0.055;
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.11, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + 0.25);
+  });
+}

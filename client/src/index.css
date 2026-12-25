@@ -67,6 +67,76 @@
   animation: drawSpin 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+.coin-stage {
+  perspective: 1200px;
+}
+
+.coin-3d {
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.coin-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.coin-face-back {
+  transform: rotateY(180deg);
+}
+
+@keyframes coinTossArc {
+  0% {
+    transform: translateY(34px) scale(0.84) rotateX(18deg) rotateY(0deg);
+  }
+  20% {
+    transform: translateY(-48px) scale(1.08) rotateX(8deg) rotateY(360deg);
+  }
+  48% {
+    transform: translateY(-64px) scale(1.12) rotateX(-8deg) rotateY(1080deg);
+  }
+  75% {
+    transform: translateY(-20px) scale(1.03) rotateX(6deg) rotateY(1620deg);
+  }
+  90% {
+    transform: translateY(5px) scale(0.98) rotateX(2deg) rotateY(1890deg);
+  }
+  100% {
+    transform: translateY(0px) scale(1) rotateX(0deg) rotateY(1980deg);
+  }
+}
+
+.animate-coin-toss {
+  animation: coinTossArc 2.35s cubic-bezier(0.22, 0.78, 0.3, 1) forwards;
+}
+
+@keyframes coinShadowPulse {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.45;
+  }
+  48% {
+    transform: scale(0.5);
+    opacity: 0.18;
+  }
+  90% {
+    transform: scale(1.06);
+    opacity: 0.68;
+  }
+  100% {
+    transform: scale(0.95);
+    opacity: 0.55;
+  }
+}
+
+.animate-coin-shadow {
+  animation: coinShadowPulse 2.35s cubic-bezier(0.22, 0.78, 0.3, 1) forwards;
+}
+
 @keyframes bidPop {
   0% {
     transform: scale(1);

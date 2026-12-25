@@ -46,6 +46,7 @@ import {
   Link2,
   Unlock,
   CalendarClock,
+  Coins,
 } from 'lucide-react';
 import { apiRequest, useTournamentLive } from '../lib/api.js';
 import { getStoredUser } from '../lib/auth.js';
@@ -71,7 +72,7 @@ import {
   downloadTournamentSummaryPoster,
 } from '../lib/exportSquad.js';
 import { compressImageFile } from '../lib/image.js';
-import { playBidBeep, playDrawTick, playPaddlePing, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
+import { playBidBeep, playCoinToss, playDrawTick, playPaddlePing, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
 import { PlayerCard } from '../components/PlayerCard.jsx';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
 import { AuthModal } from '../components/AuthModal.jsx';
@@ -350,7 +351,9 @@ export function AuctioneerConsole() {
     try {
       const effectiveMode = String(payload.mode || tournament?.avail_mode || 'NEXT').toUpperCase();
       await apiCall('/auction/select-player', 'POST', { ...payload, auctionSet: selectedSet });
-      if (soundOn && (effectiveMode === 'DRAW' || effectiveMode === 'CONFETTI')) {
+      if (soundOn && effectiveMode === 'TOSS') {
+        playCoinToss();
+      } else if (soundOn && (effectiveMode === 'DRAW' || effectiveMode === 'CONFETTI')) {
         playDrawTick();
       }
     } catch {
@@ -629,7 +632,12 @@ export function AuctioneerConsole() {
 
   return (
     <div className="min-h-screen bg-[#0b0d12] text-slate-100 pb-12">
-      <StageEffectsOverlay event={snapshot.lastEvent} currencySymbol={tournament.currency_symbol} />
+      <StageEffectsOverlay
+        event={snapshot.lastEvent}
+        currencySymbol={tournament.currency_symbol}
+        tournamentName={tournament.name}
+        tournamentLogo={tournament.logo_url}
+      />
 
       {/* Top Header */}
       <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#0b0d12]/95 backdrop-blur-md">
@@ -818,7 +826,9 @@ export function AuctioneerConsole() {
                     onClick={() => setTab('INFO')}
                     className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300 hover:bg-amber-400/20 cursor-pointer"
                   >
-                    {tournament.avail_mode === 'CONFETTI'
+                    {tournament.avail_mode === 'TOSS'
+                      ? 'Coin Toss'
+                      : tournament.avail_mode === 'CONFETTI'
                       ? 'Confetti'
                       : tournament.avail_mode === 'DRAW'
                       ? 'Lucky Draw'
@@ -832,7 +842,9 @@ export function AuctioneerConsole() {
                   onClick={() => handleSelectPlayer({})}
                   className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 py-3 text-xs font-black uppercase tracking-wider text-slate-950 hover:opacity-95 disabled:opacity-50 cursor-pointer shadow-lg"
                 >
-                  {tournament.avail_mode === 'CONFETTI' ? (
+                  {tournament.avail_mode === 'TOSS' ? (
+                    <Coins className="h-4 w-4" />
+                  ) : tournament.avail_mode === 'CONFETTI' ? (
                     <Sparkles className="h-4 w-4" />
                   ) : tournament.avail_mode === 'DRAW' ? (
                     <Dices className="h-4 w-4" />
@@ -2181,12 +2193,13 @@ export function AuctioneerConsole() {
                         <div className="text-xs font-extrabold uppercase text-white">
                           Next Player Mode (Auction Stage Reveal)
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                           {[
                             { key: 'NEXT', label: 'Sequential', sub: 'By serial lot #', icon: SkipForward },
                             { key: 'RANDOM', label: 'Random', sub: 'Instant random pick', icon: Shuffle },
                             { key: 'DRAW', label: 'Lucky Draw', sub: 'Draw popup reveal', icon: Dices },
                             { key: 'CONFETTI', label: 'Confetti', sub: 'Confetti + reveal', icon: Sparkles },
+                            { key: 'TOSS', label: 'Coin Toss', sub: '3D coin flip reveal', icon: Coins },
                           ].map(({ key, label, sub, icon: Icon }) => {
                             const active = (infoForm.avail_mode || 'NEXT') === key;
                             return (

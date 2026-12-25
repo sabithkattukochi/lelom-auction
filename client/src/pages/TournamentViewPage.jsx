@@ -164,7 +164,12 @@ export function TournamentViewPage() {
 
   return (
     <div className="min-h-screen bg-[#0b0d12] text-slate-100 pb-24">
-      <StageEffectsOverlay event={snapshot.lastEvent} currencySymbol={tournament.currency_symbol} />
+      <StageEffectsOverlay
+        event={snapshot.lastEvent}
+        currencySymbol={tournament.currency_symbol}
+        tournamentName={tournament.name}
+        tournamentLogo={tournament.logo_url}
+      />
 
       <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#0b0d12]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
