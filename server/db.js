@@ -78,6 +78,7 @@ const PG_SCHEMA_SQL = `
     sport TEXT NOT NULL DEFAULT 'cricket',
     status TEXT NOT NULL DEFAULT 'UPCOMING',
     date_time TEXT DEFAULT '',
+    auction_date_time TEXT DEFAULT '',
     venue TEXT DEFAULT '',
     currency_symbol TEXT NOT NULL DEFAULT '₹',
     max_teams INTEGER NOT NULL DEFAULT 12,
@@ -231,6 +232,7 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_form_json TEXT DEFAULT NULL;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS groups_data_json TEXT DEFAULT NULL;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS auction_approved INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS auction_date_time TEXT DEFAULT '';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS is_retained INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE players ADD COLUMN IF NOT EXISTS custom_fields_json TEXT DEFAULT '{}';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS photo_hash TEXT DEFAULT '';
@@ -270,6 +272,7 @@ const SQLITE_SCHEMA_SQL = `
     sport TEXT NOT NULL DEFAULT 'cricket',
     status TEXT NOT NULL DEFAULT 'UPCOMING',
     date_time TEXT DEFAULT '',
+    auction_date_time TEXT DEFAULT '',
     venue TEXT DEFAULT '',
     currency_symbol TEXT NOT NULL DEFAULT '₹',
     max_teams INTEGER NOT NULL DEFAULT 12,
@@ -441,6 +444,7 @@ function openSqliteAt(dbPath) {
   ensureColumn('tournaments', 'registration_form_json', 'TEXT DEFAULT NULL');
   ensureColumn('tournaments', 'groups_data_json', 'TEXT DEFAULT NULL');
   ensureColumn('tournaments', 'auction_approved', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('tournaments', 'auction_date_time', "TEXT DEFAULT ''");
   ensureColumn('players', 'is_retained', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('players', 'custom_fields_json', "TEXT DEFAULT '{}'");
   ensureColumn('players', 'photo_hash', "TEXT DEFAULT ''");
@@ -786,7 +790,7 @@ async function ensureDbReady() {
         attachDatabasePool(pgPool);
         // Lock-free schema check on cold start avoids DDL lock contention across serverless instances
         const colCheck = await pgPool.query(
-          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = 'auction_approved' LIMIT 1"
+          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = 'auction_date_time' LIMIT 1"
         );
         if (colCheck.rowCount === 0) {
           await pgPool.query(PG_SCHEMA_SQL);

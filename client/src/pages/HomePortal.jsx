@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { clearAuthSession, getAuthToken, getStoredUser } from '../lib/auth.js';
-import { buildTournamentPath, formatMoney, SPORTS_LIST } from '../lib/format.js';
+import { buildTournamentPath, formatMoney, formatScheduleDisplay, SPORTS_LIST } from '../lib/format.js';
 import { AuthModal } from '../components/AuthModal.jsx';
 import { ColoredDateTimeInput } from '../components/ColoredDateTimeInput.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
@@ -38,6 +38,7 @@ export function HomePortal() {
   const [tournaments, setTournaments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [sportFilter, setSportFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all'); // all | UPCOMING | LIVE | COMPLETED
   const [showCreate, setShowCreate] = useState(false);
   const [lanInfo, setLanInfo] = useState({ port: 3000, lanUrls: [] });
   const [createError, setCreateError] = useState('');
@@ -49,6 +50,7 @@ export function HomePortal() {
     code: '',
     sport: 'cricket',
     date_time: '',
+    auction_date_time: '',
     venue: '',
     max_teams: 10,
     max_players: 100,
@@ -132,7 +134,14 @@ export function HomePortal() {
     }
   }
 
-  const filtered = tournaments.filter((t) => (sportFilter === 'all' ? true : t.sport === sportFilter));
+  const sportScoped = tournaments.filter((t) => (sportFilter === 'all' ? true : t.sport === sportFilter));
+  const statusCounts = {
+    all: sportScoped.length,
+    UPCOMING: sportScoped.filter((t) => t.status === 'UPCOMING').length,
+    LIVE: sportScoped.filter((t) => t.status === 'LIVE').length,
+    COMPLETED: sportScoped.filter((t) => t.status === 'COMPLETED').length,
+  };
+  const filtered = sportScoped.filter((t) => (statusFilter === 'all' ? true : t.status === statusFilter));
 
   return (
     <div className="min-h-screen bg-[#0b0d12] text-slate-100 pb-16">
@@ -241,35 +250,69 @@ export function HomePortal() {
           )}
         </div>
 
-        {/* Sport Filters */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => setSportFilter('all')}
-              className={`rounded-full px-4 py-1.5 text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
-                sportFilter === 'all'
-                  ? 'bg-amber-400 text-slate-950'
-                  : 'border border-slate-800 bg-[#131722] text-slate-300 hover:border-slate-700'
-              }`}
-            >
-              All Sports
-            </button>
-            {SPORTS_LIST.map((sp) => (
+        {/* Sport & Status Filters */}
+        <div className="mb-6 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
               <button
-                key={sp.key}
-                onClick={() => setSportFilter(sp.key)}
+                onClick={() => setSportFilter('all')}
                 className={`rounded-full px-4 py-1.5 text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
-                  sportFilter === sp.key
+                  sportFilter === 'all'
                     ? 'bg-amber-400 text-slate-950'
                     : 'border border-slate-800 bg-[#131722] text-slate-300 hover:border-slate-700'
                 }`}
               >
-                {sp.label}
+                All Sports
               </button>
-            ))}
+              {SPORTS_LIST.map((sp) => (
+                <button
+                  key={sp.key}
+                  onClick={() => setSportFilter(sp.key)}
+                  className={`rounded-full px-4 py-1.5 text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
+                    sportFilter === sp.key
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'border border-slate-800 bg-[#131722] text-slate-300 hover:border-slate-700'
+                  }`}
+                >
+                  {sp.label}
+                </button>
+              ))}
+            </div>
+            <div className="text-xs text-slate-400">
+              <strong className="text-white">{filtered.length}</strong> tournament{filtered.length === 1 ? '' : 's'}
+            </div>
           </div>
-          <div className="text-xs text-slate-400">
-            <strong className="text-white">{filtered.length}</strong> tournament{filtered.length === 1 ? '' : 's'}
+
+          {/* Upcoming / Live / Past Filter */}
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { key: 'all', label: `All (${statusCounts.all})` },
+              { key: 'UPCOMING', label: `Upcoming (${statusCounts.UPCOMING})` },
+              { key: 'LIVE', label: `Live (${statusCounts.LIVE})` },
+              { key: 'COMPLETED', label: `Past (${statusCounts.COMPLETED})` },
+            ].map((st) => {
+              const active = statusFilter === st.key;
+              return (
+                <button
+                  key={st.key}
+                  onClick={() => setStatusFilter(st.key)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-wider transition cursor-pointer ${
+                    active
+                      ? st.key === 'LIVE'
+                        ? 'border-rose-500 bg-rose-600 text-white shadow'
+                        : st.key === 'COMPLETED'
+                        ? 'border-slate-500 bg-slate-700 text-white'
+                        : 'border-amber-400 bg-amber-400/20 text-amber-300'
+                      : 'border-slate-800 bg-[#131722] text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                  }`}
+                >
+                  {st.key === 'LIVE' && (
+                    <span className={`h-2 w-2 rounded-full ${active ? 'bg-white animate-ping' : 'bg-rose-500'}`} />
+                  )}
+                  {st.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -331,16 +374,26 @@ export function HomePortal() {
                       </div>
 
                       <span
-                        className={`absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider backdrop-blur ${
+                        className={`absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider backdrop-blur shadow ${
                           isLive
-                            ? 'bg-rose-600/90 text-white'
+                            ? 'bg-rose-600/95 text-white'
                             : t.status === 'COMPLETED'
-                            ? 'bg-slate-800/90 text-slate-300'
+                            ? 'bg-slate-800/95 text-slate-300 border border-slate-600/60'
                             : 'bg-amber-400 text-slate-950'
                         }`}
                       >
                         {isLive && <span className="h-2 w-2 rounded-full bg-white animate-ping" />}
-                        {t.status}
+                        {isLive
+                          ? 'LIVE'
+                          : t.status === 'COMPLETED'
+                          ? 'PAST'
+                          : `UPCOMING • ${
+                              t.auction_date_time
+                                ? formatScheduleDisplay(t.auction_date_time, { includeTime: false }).toUpperCase()
+                                : t.date_time
+                                ? formatScheduleDisplay(t.date_time, { includeTime: false }).toUpperCase()
+                                : 'DATE TBD'
+                            }`}
                       </span>
 
                       {t.logo_url && (
@@ -358,9 +411,14 @@ export function HomePortal() {
                       </h2>
 
                       <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
+                        {t.auction_date_time && (
+                          <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
+                            <Gavel className="h-3.5 w-3.5 text-amber-400" /> Auction: {formatScheduleDisplay(t.auction_date_time)}
+                          </span>
+                        )}
                         {t.date_time && (
                           <span className="inline-flex items-center gap-1">
-                            <Calendar className="h-3.5 w-3.5 text-amber-400" /> {t.date_time}
+                            <Calendar className="h-3.5 w-3.5 text-amber-400" /> Tournament: {formatScheduleDisplay(t.date_time)}
                           </span>
                         )}
                         {t.venue && (
@@ -570,6 +628,13 @@ export function HomePortal() {
                 onChange={(nextVal) => setForm({ ...form, date_time: nextVal })}
                 dateLabel="Tournament Date"
                 timeLabel="Tournament Time"
+              />
+
+              <ColoredDateTimeInput
+                value={form.auction_date_time}
+                onChange={(nextVal) => setForm({ ...form, auction_date_time: nextVal })}
+                dateLabel="Auction Date"
+                timeLabel="Auction Time"
               />
 
               {/* Add Co-organisers to Organising Panel */}

@@ -50,6 +50,33 @@ export function fromDatetimeLocalValue(localVal) {
   return Number.isNaN(d.getTime()) ? '' : d.toISOString();
 }
 
+export function formatScheduleDisplay(raw, { includeTime = true } = {}) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  if (m) {
+    const [, y, mo, d, hh, mm] = m;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const mon = months[Number(mo) - 1] || mo;
+    const datePart = `${Number(d)} ${mon} ${y}`;
+    if (!includeTime || hh === undefined) return datePart;
+    const hNum = Number(hh);
+    const ampm = hNum >= 12 ? 'PM' : 'AM';
+    const h12 = hNum % 12 || 12;
+    return `${datePart}, ${h12}:${mm} ${ampm}`;
+  }
+  const dt = new Date(s);
+  if (!Number.isNaN(dt.getTime())) {
+    return dt.toLocaleString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      ...(includeTime ? { hour: 'numeric', minute: '2-digit' } : {}),
+    });
+  }
+  return s;
+}
+
 const RESERVED_TOURNAMENT_SLUGS = new Set(['register', 'console', 'projector', 'join-panel', 'paddle']);
 
 export function toTournamentSlug(name) {

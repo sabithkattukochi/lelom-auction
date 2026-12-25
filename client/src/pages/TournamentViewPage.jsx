@@ -34,7 +34,7 @@ import {
   LogIn,
 } from 'lucide-react';
 import { useTournamentLive, withShareKey } from '../lib/api.js';
-import { buildTournamentPath, formatMoney, formatNumber } from '../lib/format.js';
+import { buildTournamentPath, formatMoney, formatNumber, formatScheduleDisplay } from '../lib/format.js';
 import { AuthModal } from '../components/AuthModal.jsx';
 import { PlayerCardsPdfModal } from '../components/PlayerCardsPdfModal.jsx';
 import {
@@ -848,8 +848,13 @@ export function TournamentViewPage() {
                 </div>
                 <div className="rounded-2xl border border-slate-800 bg-[#131722] p-4 text-center">
                   <Calendar className="mx-auto h-5 w-5 text-amber-400 mb-1.5" />
-                  <div className="text-xs font-black text-white">{tournament.date_time || 'TBD'}</div>
+                  <div className="text-xs font-black text-white">{tournament.date_time ? formatScheduleDisplay(tournament.date_time) : 'TBD'}</div>
                   <div className="text-[10px] font-bold uppercase text-slate-400 mt-1">TOURNAMENT DATE</div>
+                </div>
+                <div className="rounded-2xl border border-slate-800 bg-[#131722] p-4 text-center">
+                  <Gavel className="mx-auto h-5 w-5 text-emerald-400 mb-1.5" />
+                  <div className="text-xs font-black text-white">{tournament.auction_date_time ? formatScheduleDisplay(tournament.auction_date_time) : 'TBD'}</div>
+                  <div className="text-[10px] font-bold uppercase text-slate-400 mt-1">AUCTION DATE &amp; TIME</div>
                 </div>
               </div>
             </div>

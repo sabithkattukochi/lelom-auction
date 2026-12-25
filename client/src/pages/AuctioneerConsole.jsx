@@ -194,6 +194,7 @@ export function AuctioneerConsole() {
         sport: tournament.sport,
         status: tournament.status,
         date_time: tournament.date_time || '',
+        auction_date_time: tournament.auction_date_time || '',
         venue: tournament.venue || '',
         currency_symbol: tournament.currency_symbol || '₹',
         max_teams: tournament.max_teams || 12,
@@ -2016,6 +2017,13 @@ export function AuctioneerConsole() {
                         timeLabel="Tournament Time"
                       />
 
+                      <ColoredDateTimeInput
+                        value={infoForm.auction_date_time}
+                        onChange={(nextVal) => setInfoForm({ ...infoForm, auction_date_time: nextVal })}
+                        dateLabel="Auction Date"
+                        timeLabel="Auction Time"
+                      />
+
                       <div className="grid sm:grid-cols-2 gap-3">
                         <div>
                           <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Venue</label>
@@ -2026,7 +2034,7 @@ export function AuctioneerConsole() {
                           <select value={infoForm.status || 'UPCOMING'} onChange={(e) => setInfoForm({ ...infoForm, status: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
                             <option value="UPCOMING">UPCOMING</option>
                             <option value="LIVE">LIVE</option>
-                            <option value="COMPLETED">COMPLETED</option>
+                            <option value="COMPLETED">PAST / COMPLETED</option>
                           </select>
                         </div>
                         <div className="sm:col-span-2">
@@ -2078,6 +2086,13 @@ export function AuctioneerConsole() {
                   {/* CATEGORY 2: AUCTION SETTINGS */}
                   {infoSection === 'AUCTION' && (
                     <div className="space-y-4">
+                      <ColoredDateTimeInput
+                        value={infoForm.auction_date_time}
+                        onChange={(nextVal) => setInfoForm({ ...infoForm, auction_date_time: nextVal })}
+                        dateLabel="Auction Date"
+                        timeLabel="Auction Time"
+                      />
+
                       <div className="grid sm:grid-cols-3 gap-3">
                         <div>
                           <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Number of Teams</label>

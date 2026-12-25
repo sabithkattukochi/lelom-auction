@@ -858,7 +858,7 @@ export function createApiRouter({ broadcastTournament }) {
     const created = await insertRow(
       `
       INSERT INTO tournaments (
-        code, name, sport, status, date_time, venue, currency_symbol,
+        code, name, sport, status, date_time, auction_date_time, venue, currency_symbol,
         max_teams, max_players, budget_per_team, base_bid, bid_increment,
         increment_rules_json, auction_sets_json, set_base_prices_json, min_squad_size, max_squad_size,
         logo_url, banner_url, payment_required, registration_fee,
@@ -867,7 +867,7 @@ export function createApiRouter({ broadcastTournament }) {
         shot_clock_seconds, paddle_mode, visibility, share_access_token,
         registration_locked, registration_deadline, registration_lock_on_max, registration_cap_basis, registration_form_json,
         owner_user_id, panel_invite_token
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       [
         code,
@@ -875,6 +875,7 @@ export function createApiRouter({ broadcastTournament }) {
         sport,
         b.status || 'UPCOMING',
         String(b.date_time || ''),
+        String(b.auction_date_time || ''),
         String(b.venue || ''),
         String(b.currency_symbol || '₹'),
         maxTeams,
@@ -1015,7 +1016,7 @@ export function createApiRouter({ broadcastTournament }) {
     await execute(
       `
       UPDATE tournaments SET
-        name = ?, sport = ?, status = ?, date_time = ?, venue = ?, currency_symbol = ?,
+        name = ?, sport = ?, status = ?, date_time = ?, auction_date_time = ?, venue = ?, currency_symbol = ?,
         max_teams = ?, max_players = ?, budget_per_team = ?, base_bid = ?, bid_increment = ?,
         increment_rules_json = ?, auction_sets_json = ?, set_base_prices_json = ?, min_squad_size = ?, max_squad_size = ?,
         logo_url = ?, banner_url = ?, payment_required = ?, registration_fee = ?,
@@ -1032,6 +1033,7 @@ export function createApiRouter({ broadcastTournament }) {
         b.sport !== undefined ? String(b.sport).toLowerCase() : t.sport,
         b.status || t.status,
         b.date_time !== undefined ? String(b.date_time) : t.date_time,
+        b.auction_date_time !== undefined ? String(b.auction_date_time) : t.auction_date_time || '',
         b.venue !== undefined ? String(b.venue) : t.venue,
         b.currency_symbol !== undefined ? String(b.currency_symbol) : t.currency_symbol,
         b.max_teams !== undefined ? Math.max(2, Number(b.max_teams)) : t.max_teams,
@@ -1874,7 +1876,7 @@ export function createApiRouter({ broadcastTournament }) {
 
     const nextDeadline = computeNextDeadline(t);
     await execute(
-      'UPDATE tournaments SET current_bid = ?, leading_team_id = ?, last_event_json = NULL, bid_deadline_at = ?, paddle_requests_json = ? WHERE id = ?',
+      "UPDATE tournaments SET current_bid = ?, leading_team_id = ?, status = 'LIVE', last_event_json = NULL, bid_deadline_at = ?, paddle_requests_json = ? WHERE id = ?",
       [proposedAmount, team.id, nextDeadline, '[]', t.id]
     );
     await execute('INSERT INTO bids (tournament_id, player_id, team_id, amount) VALUES (?, ?, ?, ?)', [
