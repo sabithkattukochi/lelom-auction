@@ -66,7 +66,8 @@ function sanitizeSlug(code) {
     .trim()
     .toUpperCase()
     .replace(/[^A-Z0-9_-]/g, '-')
-    .replace(/-+/g, '-');
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
 }
 
 function getLanUrls(port) {
@@ -953,6 +954,25 @@ export function createApiRouter({ broadcastTournament }) {
     if (!(await requireOrganizer(t, req, res))) return;
 
     const b = req.body || {};
+    let nextCode = t.code;
+    if (b.code !== undefined) {
+      const candidate = sanitizeSlug(b.code).slice(0, 40).replace(/-+$/g, '');
+      if (!candidate || candidate.length < 3) {
+        return res.status(400).json({
+          error: 'Tournament code must be at least 3 characters (letters, numbers, - or _).',
+        });
+      }
+      if (candidate !== t.code) {
+        const existingCodeRow = await getTournamentByCode(candidate);
+        if (existingCodeRow && existingCodeRow.id !== t.id) {
+          return res.status(409).json({
+            error: `Tournament code "${candidate}" is already in use by another tournament.`,
+          });
+        }
+        nextCode = candidate;
+      }
+    }
+
     const maxSquad = b.max_squad_size !== undefined ? Math.max(1, Number(b.max_squad_size)) : t.max_squad_size;
     const minSquad =
       b.min_squad_size !== undefined
@@ -1017,7 +1037,7 @@ export function createApiRouter({ broadcastTournament }) {
     await execute(
       `
       UPDATE tournaments SET
-        name = ?, sport = ?, status = ?, date_time = ?, auction_date_time = ?, venue = ?, currency_symbol = ?,
+        code = ?, name = ?, sport = ?, status = ?, date_time = ?, auction_date_time = ?, venue = ?, currency_symbol = ?,
         max_teams = ?, max_players = ?, budget_per_team = ?, base_bid = ?, bid_increment = ?,
         increment_rules_json = ?, auction_sets_json = ?, set_base_prices_json = ?, min_squad_size = ?, max_squad_size = ?,
         logo_url = ?, banner_url = ?, payment_required = ?, registration_fee = ?,
@@ -1030,6 +1050,7 @@ export function createApiRouter({ broadcastTournament }) {
       WHERE id = ?
     `,
       [
+        nextCode,
         b.name !== undefined ? String(b.name).trim() || t.name : t.name,
         b.sport !== undefined ? String(b.sport).toLowerCase() : t.sport,
         b.status || t.status,
@@ -1107,14 +1128,15 @@ export function createApiRouter({ broadcastTournament }) {
       }
     }
 
+    const codeNote = nextCode !== t.code ? ` (Code changed ${t.code} -> ${nextCode})` : '';
     await recordAuditLog({
       tournamentId: t.id,
       user: req._authUser,
       action: 'UPDATE_TOURNAMENT',
-      details: `Updated tournament info & rules (Visibility: ${nextVisibility})`,
+      details: `Updated tournament info & rules (Visibility: ${nextVisibility})${codeNote}`,
     });
-    await emitSnapshot(t.code);
-    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+    await emitSnapshot(nextCode);
+    res.json(await getTournamentSnapshot(nextCode, { includeOrganizerPrivate: true }));
   });
 
   router.post('/tournaments/:code/regenerate-share-link', async (req, res) => {

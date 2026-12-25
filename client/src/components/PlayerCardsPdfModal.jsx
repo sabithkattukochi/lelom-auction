@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Download, FileText, X } from 'lucide-react';
 import { downloadPlayerCardsPdf } from '../lib/exportPlayerCardsPdf.js';
 
@@ -20,11 +20,15 @@ export function PlayerCardsPdfModal({
 }) {
   const [cardsPerPage, setCardsPerPage] = useState(4);
   const [scope, setScope] = useState(isOrganizer ? 'ALL_REGISTERED' : 'ALL_VISIBLE');
-  const [showPhone, setShowPhone] = useState(false);
+  const [showPhone, setShowPhone] = useState(Boolean(isOrganizer));
   const [showStatus, setShowStatus] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setShowPhone(Boolean(isOrganizer));
+  }, [isOrganizer, open]);
 
   const scopes = useMemo(() => {
     if (isOrganizer) {

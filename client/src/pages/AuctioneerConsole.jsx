@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Gavel,
@@ -124,6 +124,7 @@ const emptyPlayerForm = {
 
 export function AuctioneerConsole() {
   const { code } = useParams();
+  const navigate = useNavigate();
   const { snapshot, setSnapshot, loading, error, connected, refresh } = useTournamentLive(code);
 
   const [user, setUser] = useState(() => getStoredUser());
@@ -192,6 +193,7 @@ export function AuctioneerConsole() {
   useEffect(() => {
     if (tournament && !infoForm) {
       setInfoForm({
+        code: tournament.code,
         name: tournament.name,
         sport: tournament.sport,
         status: tournament.status,
@@ -504,13 +506,21 @@ export function AuctioneerConsole() {
     e.preventDefault();
     setInfoSaved(false);
     try {
-      await apiCall('', 'PATCH', {
+      const data = await apiCall('', 'PATCH', {
         ...infoForm,
         registration_deadline: fromDatetimeLocalValue(infoForm.registration_deadline),
       });
-      setInfoForm((prev) => (prev ? { ...prev, reset_custom_base_prices: false } : prev));
+      const savedCode = data?.tournament?.code;
+      setInfoForm((prev) =>
+        prev
+          ? { ...prev, code: savedCode || prev.code, reset_custom_base_prices: false }
+          : prev
+      );
       setInfoSaved(true);
       setTimeout(() => setInfoSaved(false), 3000);
+      if (savedCode && savedCode !== code) {
+        navigate(`/t/${savedCode}/console`, { replace: true });
+      }
     } catch {
       // handled
     }
@@ -2017,6 +2027,29 @@ export function AuctioneerConsole() {
                             {SPORTS_LIST.map((sp) => <option key={sp.key} value={sp.key}>{sp.label}</option>)}
                           </select>
                         </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold uppercase text-slate-400 mb-1">
+                          Tournament Code (Unique URL Code)
+                        </label>
+                        <input
+                          required
+                          minLength={3}
+                          maxLength={40}
+                          value={infoForm.code || ''}
+                          onChange={(e) =>
+                            setInfoForm({
+                              ...infoForm,
+                              code: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '-'),
+                            })
+                          }
+                          placeholder="e.g. NPL-2027"
+                          className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-mono uppercase text-amber-300"
+                        />
+                        <p className="mt-1 text-[11px] text-slate-400">
+                          Must be at least 3 characters (A-Z, 0-9, -, _). Changing the code updates your share, player registration, and projector links.
+                        </p>
                       </div>
 
                       <ColoredDateTimeInput

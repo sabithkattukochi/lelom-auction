@@ -419,28 +419,34 @@ export async function downloadPlayerCardImage(tournament, player) {
   ]
     .filter(Boolean)
     .join('   •   ');
-  ctx.fillText(jerseyLine || 'Official Registered Player', 60, 756);
+  ctx.fillText(jerseyLine || 'Official Registered Player', 60, 748);
+
+  if (player.phone) {
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 19px Arial, sans-serif';
+    ctx.fillText(`Phone: ${player.phone}`, 60, 774);
+  }
 
   // Price Footer Box
   ctx.fillStyle = '#0d1018';
-  ctx.fillRect(60, 788, width - 120, 102);
+  ctx.fillRect(60, 794, width - 120, 96);
   ctx.strokeStyle = '#334155';
   ctx.lineWidth = 2;
-  ctx.strokeRect(60, 788, width - 120, 102);
+  ctx.strokeRect(60, 794, width - 120, 96);
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = 'bold 16px Arial, sans-serif';
-  ctx.fillText(player.auction_status === 'SOLD' ? 'FINAL AUCTION PRICE' : 'BASE PRICE', 84, 822);
+  ctx.fillText(player.auction_status === 'SOLD' ? 'FINAL AUCTION PRICE' : 'BASE PRICE', 84, 826);
 
   ctx.fillStyle = player.auction_status === 'SOLD' ? '#34d399' : '#f5c443';
   ctx.font = '900 40px Arial, sans-serif';
   const amountVal = player.auction_status === 'SOLD' ? player.sold_price : player.base_price || tournament?.base_bid || 0;
-  ctx.fillText(formatMoney(amountVal, tournament?.currency_symbol), 84, 868);
+  ctx.fillText(formatMoney(amountVal, tournament?.currency_symbol), 84, 872);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#64748b';
   ctx.font = 'bold 15px Arial, sans-serif';
-  ctx.fillText(`LELOM • ${tournament?.code || ''}`, width - 84, 864);
+  ctx.fillText(`LELOM • ${tournament?.code || ''}`, width - 84, 868);
   ctx.textAlign = 'left';
 
   canvas.toBlob((blob) => {

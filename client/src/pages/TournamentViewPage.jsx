@@ -1132,7 +1132,7 @@ export function TournamentViewPage() {
         tournament={tournament}
         allPlayers={players}
         filteredPlayers={filteredPlayers}
-        isOrganizer={false}
+        isOrganizer={isOrganizer}
       />
     </div>
   );

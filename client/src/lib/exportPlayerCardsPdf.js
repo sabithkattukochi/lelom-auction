@@ -114,7 +114,7 @@ function renderPlayerCardDataUrl(canvas, tournament, player, tLogo, pImg, { show
   const photoX = pad + Math.round(18 * s);
   const photoY = pad + headerH + Math.round(14 * s);
   const photoW = innerW - Math.round(36 * s);
-  const footerReserve = Math.round((showPhone ? 186 : 168) * s);
+  const footerReserve = Math.round((showPhone ? 202 : 172) * s);
   const photoH = Math.max(Math.round(170 * s), innerH - headerH - footerReserve - Math.round(22 * s));
 
   drawRoundedRect(ctx, photoX, photoY, photoW, photoH, Math.round(14 * s), { fill: '#0b0e16' });
@@ -196,9 +196,9 @@ function renderPlayerCardDataUrl(canvas, tournament, player, tLogo, pImg, { show
   }
 
   if (showPhone && player.phone) {
-    y += Math.round(16 * s);
+    y += Math.round(18 * s);
     ctx.fillStyle = '#38bdf8';
-    ctx.font = `bold ${Math.round(11 * s)}px Arial, sans-serif`;
+    ctx.font = `bold ${Math.round(13 * s)}px Arial, sans-serif`;
     ctx.fillText(`Phone: ${player.phone}`, photoX, y);
   }
 
