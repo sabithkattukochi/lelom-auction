@@ -72,6 +72,7 @@ export function TournamentViewPage() {
   const [selectedPlayer, setSelectedPlayer] = useState(null);
   const [showShare, setShowShare] = useState(false);
   const [showCardsPdfModal, setShowCardsPdfModal] = useState(false);
+  const [showBasePriceInCard, setShowBasePriceInCard] = useState(true);
   const [showAuth, setShowAuth] = useState(false);
 
   const tournament = snapshot?.tournament;
@@ -1074,10 +1075,21 @@ export function TournamentViewPage() {
         <div onClick={() => setSelectedPlayer(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 cursor-pointer">
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm space-y-3 cursor-default">
             <PlayerCard player={selectedPlayer} currencySymbol={tournament.currency_symbol} variant="card" cardThemeKey={tournament.card_theme} />
+            {selectedPlayer.auction_status !== 'SOLD' && (
+              <label className="flex items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#131722] px-4 py-2.5 text-xs font-bold text-slate-200 cursor-pointer">
+                <span>Include Base Price in Card Image</span>
+                <input
+                  type="checkbox"
+                  checked={showBasePriceInCard}
+                  onChange={(e) => setShowBasePriceInCard(e.target.checked)}
+                  className="accent-amber-400 h-4 w-4"
+                />
+              </label>
+            )}
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => downloadPlayerCardImage(tournament, selectedPlayer)}
+                onClick={() => downloadPlayerCardImage(tournament, selectedPlayer, { showBasePrice: showBasePriceInCard })}
                 className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-amber-400 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 cursor-pointer"
               >
                 <ImageDown className="h-4 w-4" /> Download Card PNG

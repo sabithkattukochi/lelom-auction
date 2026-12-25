@@ -321,7 +321,7 @@ export async function downloadAllTeamsImage(tournament, teams) {
   }, 'image/png');
 }
 
-export async function downloadPlayerCardImage(tournament, player) {
+export async function downloadPlayerCardImage(tournament, player, { showBasePrice = true } = {}) {
   const width = 720;
   const height = 960;
   const canvas = document.createElement('canvas');
@@ -443,21 +443,32 @@ export async function downloadPlayerCardImage(tournament, player) {
     ctx.fillText(`Phone: ${player.phone}`, 60, 774);
   }
 
-  // Price Footer Box
+  // Price / Card Footer Box
   ctx.fillStyle = '#0d1018';
   ctx.fillRect(60, 794, width - 120, 96);
   ctx.strokeStyle = '#334155';
   ctx.lineWidth = 2;
   ctx.strokeRect(60, 794, width - 120, 96);
 
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = 'bold 16px Arial, sans-serif';
-  ctx.fillText(player.auction_status === 'SOLD' ? 'FINAL AUCTION PRICE' : 'BASE PRICE', 84, 826);
+  const isSold = player.auction_status === 'SOLD';
+  if (isSold || showBasePrice) {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 16px Arial, sans-serif';
+    ctx.fillText(isSold ? 'FINAL AUCTION PRICE' : 'BASE PRICE', 84, 826);
 
-  ctx.fillStyle = player.auction_status === 'SOLD' ? '#34d399' : '#f5c443';
-  ctx.font = '900 40px Arial, sans-serif';
-  const amountVal = player.auction_status === 'SOLD' ? player.sold_price : player.base_price || tournament?.base_bid || 0;
-  ctx.fillText(formatMoney(amountVal, tournament?.currency_symbol), 84, 872);
+    ctx.fillStyle = isSold ? '#34d399' : '#f5c443';
+    ctx.font = '900 40px Arial, sans-serif';
+    const amountVal = isSold ? player.sold_price : player.base_price || tournament?.base_bid || 0;
+    ctx.fillText(formatMoney(amountVal, tournament?.currency_symbol), 84, 872);
+  } else {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 16px Arial, sans-serif';
+    ctx.fillText(String(tournament?.sport || 'LELOM').toUpperCase(), 84, 826);
+
+    ctx.fillStyle = '#f5c443';
+    ctx.font = '900 28px Arial, sans-serif';
+    ctx.fillText(player.player_code ? `PLAYER ID: ${player.player_code}` : 'OFFICIAL PLAYER CARD', 84, 868);
+  }
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#64748b';

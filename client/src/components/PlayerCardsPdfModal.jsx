@@ -22,6 +22,7 @@ export function PlayerCardsPdfModal({
   const [scope, setScope] = useState(isOrganizer ? 'ALL_REGISTERED' : 'ALL_VISIBLE');
   const [showPhone, setShowPhone] = useState(Boolean(isOrganizer));
   const [showStatus, setShowStatus] = useState(true);
+  const [showBasePrice, setShowBasePrice] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState('');
@@ -119,6 +120,7 @@ export function PlayerCardsPdfModal({
         scopeLabel: activeScope.label,
         showPhone: isOrganizer && showPhone,
         showStatus,
+        showBasePrice,
         onProgress: (done, total) => setProgress({ done, total }),
       });
       onClose();
@@ -211,6 +213,16 @@ export function PlayerCardsPdfModal({
         </div>
 
         <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-900/50 p-3 text-xs">
+          <label className="flex items-center justify-between gap-2 cursor-pointer">
+            <span className="font-semibold text-slate-200">Include Base Price on Player Cards</span>
+            <input
+              type="checkbox"
+              checked={showBasePrice}
+              disabled={generating}
+              onChange={(e) => setShowBasePrice(e.target.checked)}
+              className="accent-amber-400 h-4 w-4"
+            />
+          </label>
           <label className="flex items-center justify-between gap-2 cursor-pointer">
             <span className="font-semibold text-slate-200">Show Sold / Pending / Unsold Status Badge</span>
             <input

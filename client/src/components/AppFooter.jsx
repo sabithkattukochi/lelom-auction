@@ -12,7 +12,7 @@ export function AppFooter({ className = '' }) {
   return (
     <footer className={`mx-auto mt-10 border-t border-slate-900/90 px-4 py-6 text-center ${className}`}>
       <div className="flex flex-col items-center justify-center gap-2">
-        <div className="text-[11px] font-medium tracking-wide text-slate-400">
+        <div className="text-xs font-black tracking-wide text-slate-200">
           developed by sabith kattukochi
         </div>
         <a

@@ -153,6 +153,7 @@ export function AuctioneerConsole() {
   const [playerSetFilter, setPlayerSetFilter] = useState('ALL');
   const [showShare, setShowShare] = useState(false);
   const [showCardsPdfModal, setShowCardsPdfModal] = useState(false);
+  const [showBasePriceInCard, setShowBasePriceInCard] = useState(true);
   const [approvalLockModal, setApprovalLockModal] = useState(null);
 
   // Players tab state
@@ -1474,6 +1475,18 @@ export function AuctioneerConsole() {
                 </Link>
                 {players.length > 0 && (
                   <>
+                    <label
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 cursor-pointer"
+                      title="Include Base Price on single player card PNG downloads"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={showBasePriceInCard}
+                        onChange={(e) => setShowBasePriceInCard(e.target.checked)}
+                        className="accent-amber-400 h-3.5 w-3.5"
+                      />
+                      <span>Base Price on Card PNG</span>
+                    </label>
                     <button
                       type="button"
                       onClick={() => setShowCardsPdfModal(true)}
@@ -1597,7 +1610,7 @@ export function AuctioneerConsole() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => downloadPlayerCardImage(tournament, p)}
+                        onClick={() => downloadPlayerCardImage(tournament, p, { showBasePrice: showBasePriceInCard })}
                         className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-sky-300 hover:text-sky-200 cursor-pointer"
                         title="Download Player Card"
                       >

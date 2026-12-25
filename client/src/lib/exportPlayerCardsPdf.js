@@ -51,7 +51,14 @@ function formatCustomFieldLine(customFields) {
   return pairs.slice(0, 2).join(' • ');
 }
 
-function renderPlayerCardDataUrl(canvas, tournament, player, tLogo, pImg, { showPhone = false, showStatus = true } = {}) {
+function renderPlayerCardDataUrl(
+  canvas,
+  tournament,
+  player,
+  tLogo,
+  pImg,
+  { showPhone = false, showStatus = true, showBasePrice = true } = {}
+) {
   const w = canvas.width;
   const h = canvas.height;
   const ctx = canvas.getContext('2d');
@@ -231,15 +238,32 @@ function renderPlayerCardDataUrl(canvas, tournament, player, tLogo, pImg, { show
     lineWidth: Math.max(1, Math.round(1.5 * s)),
   });
 
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = `bold ${Math.round(10 * s)}px Arial, sans-serif`;
-  ctx.fillText(player.auction_status === 'SOLD' ? 'FINAL AUCTION PRICE' : 'BASE PRICE', photoX + Math.round(14 * s), footerY + Math.round(19 * s));
+  const isSold = player.auction_status === 'SOLD';
+  if (isSold || showBasePrice) {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = `bold ${Math.round(10 * s)}px Arial, sans-serif`;
+    ctx.fillText(isSold ? 'FINAL AUCTION PRICE' : 'BASE PRICE', photoX + Math.round(14 * s), footerY + Math.round(19 * s));
 
-  const amountVal =
-    player.auction_status === 'SOLD' ? player.sold_price : player.base_price || tournament?.base_bid || 0;
-  ctx.fillStyle = player.auction_status === 'SOLD' ? '#34d399' : '#f5c443';
-  ctx.font = `900 ${Math.round(22 * s)}px Arial, sans-serif`;
-  ctx.fillText(formatMoney(amountVal, tournament?.currency_symbol), photoX + Math.round(14 * s), footerY + Math.round(43 * s));
+    const amountVal = isSold ? player.sold_price : player.base_price || tournament?.base_bid || 0;
+    ctx.fillStyle = isSold ? '#34d399' : '#f5c443';
+    ctx.font = `900 ${Math.round(22 * s)}px Arial, sans-serif`;
+    ctx.fillText(formatMoney(amountVal, tournament?.currency_symbol), photoX + Math.round(14 * s), footerY + Math.round(43 * s));
+  } else {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = `bold ${Math.round(10 * s)}px Arial, sans-serif`;
+    ctx.fillText(
+      String(tournament?.sport || 'LELOM').toUpperCase(),
+      photoX + Math.round(14 * s),
+      footerY + Math.round(20 * s)
+    );
+    ctx.fillStyle = '#f5c443';
+    ctx.font = `900 ${Math.round(16 * s)}px Arial, sans-serif`;
+    ctx.fillText(
+      player.player_code ? `PLAYER ID: ${player.player_code}` : 'OFFICIAL PLAYER CARD',
+      photoX + Math.round(14 * s),
+      footerY + Math.round(41 * s)
+    );
+  }
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#64748b';
@@ -262,6 +286,7 @@ export async function downloadPlayerCardsPdf(
     scopeLabel = 'Registered Players',
     showPhone = false,
     showStatus = true,
+    showBasePrice = true,
     onProgress = () => {},
   } = {}
 ) {
@@ -317,10 +342,11 @@ export async function downloadPlayerCardsPdf(
     doc.setFontSize(8.5);
     doc.text(`Page ${pageNumber} / ${totalPages}`, pageW - marginX, 21, { align: 'right' });
 
-    doc.setTextColor(100, 116, 139);
-    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(148, 163, 184);
+    doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.text('LELOM Sports Auction • developed by sabith kattukochi', marginX, pageH - 8);
+    doc.setFont('helvetica', 'normal');
     doc.text(`${cardsPerPage} card${cardsPerPage > 1 ? 's' : ''} / page`, pageW - marginX, pageH - 8, { align: 'right' });
   };
 
@@ -359,6 +385,7 @@ export async function downloadPlayerCardsPdf(
     const cardImg = renderPlayerCardDataUrl(canvas, tournament, players[idx], tLogo, loadedImages[idx], {
       showPhone,
       showStatus,
+      showBasePrice,
     });
     doc.addImage(cardImg, 'JPEG', x, y, drawW, drawH, undefined, 'FAST');
   }
