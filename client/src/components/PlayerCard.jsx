@@ -1,18 +1,26 @@
-import { CheckCircle2, MapPin, Zap, Clock, XCircle, Shirt } from 'lucide-react';
+import { CheckCircle2, MapPin, Zap, Clock, XCircle, Shirt, Crown } from 'lucide-react';
 import { formatMoney } from '../lib/format.js';
+import { resolveCardTheme } from '../lib/themes.js';
 
-export function PlayerCard({ player, currencySymbol = '₹', variant = 'card', onClick }) {
+export function PlayerCard({
+  player,
+  currencySymbol = '₹',
+  variant = 'card',
+  cardThemeKey = '',
+  onClick,
+}) {
   const isSold = player.auction_status === 'SOLD';
   const isUnsold = player.auction_status === 'UNSOLD';
+  const theme = resolveCardTheme(cardThemeKey);
 
   if (variant === 'list') {
     return (
       <div
         onClick={onClick}
-        className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#131722] p-3 hover:border-amber-500/40 transition cursor-pointer"
+        className={`flex items-center justify-between gap-3 rounded-2xl border p-3 hover:border-amber-400/50 transition cursor-pointer shadow-sm ${theme.surfaceClass}`}
       >
         <div className="flex items-center gap-3 min-w-0">
-          <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-slate-900 border border-slate-700">
+          <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-900 border border-slate-700">
             <img src={player.photo_url} alt={player.name} className="h-full w-full object-cover" />
             <span className="absolute top-0 right-0 bg-rose-600 text-white text-[9px] font-bold px-1 rounded-bl">
               #{player.lot_number}
@@ -20,7 +28,7 @@ export function PlayerCard({ player, currencySymbol = '₹', variant = 'card', o
           </div>
           <div className="min-w-0">
             <div className="font-bold text-white truncate tracking-wide">{player.name}</div>
-            <div className="flex items-center gap-2 text-xs text-amber-400 font-semibold">
+            <div className={`flex items-center gap-2 text-xs font-semibold ${theme.badgeClass}`}>
               <span className="flex items-center gap-1"><Zap className="w-3 h-3" /> {player.category}</span>
               {player.place && <span className="text-slate-400 font-normal truncate">• {player.place}</span>}
             </div>
@@ -30,11 +38,11 @@ export function PlayerCard({ player, currencySymbol = '₹', variant = 'card', o
         <div className="text-right shrink-0">
           {isSold ? (
             <>
-              <div className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
+              <div className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
                 <CheckCircle2 className="w-3 h-3" />
                 {player.sold_team_short || player.sold_team_name}
               </div>
-              <div className="text-xs font-bold text-white mt-0.5">{formatMoney(player.sold_price, currencySymbol)}</div>
+              <div className="text-xs font-black text-amber-300 mt-0.5">{formatMoney(player.sold_price, currencySymbol)}</div>
             </>
           ) : isUnsold ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 border border-rose-500/30 px-2.5 py-0.5 text-[11px] font-bold text-rose-300">
@@ -57,7 +65,7 @@ export function PlayerCard({ player, currencySymbol = '₹', variant = 'card', o
     return (
       <div
         onClick={onClick}
-        className="relative overflow-hidden rounded-2xl border border-slate-800 bg-[#131722] p-2.5 hover:border-amber-500/40 transition cursor-pointer"
+        className={`relative overflow-hidden rounded-2xl border p-2.5 hover:border-amber-400/50 transition cursor-pointer shadow-md ${theme.surfaceClass}`}
       >
         <div className="relative aspect-[4/4.5] overflow-hidden rounded-xl bg-slate-900">
           <img src={player.photo_url} alt={player.name} className="h-full w-full object-cover" />
@@ -65,9 +73,9 @@ export function PlayerCard({ player, currencySymbol = '₹', variant = 'card', o
             #{player.lot_number}
           </div>
           {isSold && (
-            <div className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-extrabold text-white shadow">
+            <div className={`absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-gradient-to-r ${theme.soldBannerClass} px-2.5 py-0.5 text-[10px] font-black text-white shadow-lg keep-white`}>
               <CheckCircle2 className="w-3 h-3" />
-              <span className="truncate max-w-[90px]">{player.sold_team_short || player.sold_team_name}</span>
+              <span className="truncate max-w-[95px]">{player.sold_team_short || player.sold_team_name}</span>
             </div>
           )}
           {isUnsold && (
@@ -76,7 +84,7 @@ export function PlayerCard({ player, currencySymbol = '₹', variant = 'card', o
             </div>
           )}
           {player.place && (
-            <div className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/70 backdrop-blur px-2 py-0.5 text-[10px] font-semibold text-slate-200">
+            <div className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/75 backdrop-blur px-2 py-0.5 text-[10px] font-semibold text-slate-200 keep-white">
               <MapPin className="w-2.5 h-2.5 text-amber-400" />
               {player.place}
             </div>
@@ -85,10 +93,10 @@ export function PlayerCard({ player, currencySymbol = '₹', variant = 'card', o
         <div className="mt-2.5 dashed-divider pt-2">
           <div className="font-extrabold text-sm text-white truncate tracking-wide">{player.name}</div>
           <div className="flex items-center justify-between mt-1">
-            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-400">
+            <span className={`inline-flex items-center gap-1 text-[11px] font-bold ${theme.badgeClass}`}>
               <Zap className="w-3 h-3" /> {player.category}
             </span>
-            <span className="text-[11px] font-bold text-slate-200">
+            <span className={`text-[11px] font-black ${isSold ? 'text-emerald-400' : 'text-slate-200'}`}>
               {formatMoney(isSold ? player.sold_price : player.base_price, currencySymbol)}
             </span>
           </div>
@@ -100,7 +108,7 @@ export function PlayerCard({ player, currencySymbol = '₹', variant = 'card', o
   return (
     <div
       onClick={onClick}
-      className="relative overflow-hidden rounded-3xl border border-slate-800/90 bg-[#131722] p-3.5 shadow-2xl cursor-pointer hover:border-amber-500/40 transition"
+      className={`relative overflow-hidden rounded-3xl border p-3.5 shadow-2xl cursor-pointer hover:border-amber-400/50 transition ${theme.surfaceClass}`}
     >
       <div className="relative aspect-[4/4.4] overflow-hidden rounded-2xl bg-slate-900">
         <img src={player.photo_url} alt={player.name} className="h-full w-full object-cover" />
@@ -113,8 +121,8 @@ export function PlayerCard({ player, currencySymbol = '₹', variant = 'card', o
         </div>
 
         {isSold ? (
-          <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-white shadow-lg">
-            <CheckCircle2 className="w-3.5 h-3.5" />
+          <div className={`keep-white absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r ${theme.soldBannerClass} border border-amber-300/60 px-3.5 py-1 text-xs font-black uppercase tracking-wide text-white shadow-xl`}>
+            <Crown className="w-3.5 h-3.5 text-amber-200" />
             SOLD: {player.sold_team_name}
           </div>
         ) : isUnsold ? (
@@ -123,14 +131,14 @@ export function PlayerCard({ player, currencySymbol = '₹', variant = 'card', o
             UNSOLD
           </div>
         ) : (
-          <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-slate-900/85 border border-amber-400/40 px-3 py-1 text-xs font-bold uppercase tracking-wide text-amber-300 shadow-lg">
+          <div className="keep-white absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-slate-900/90 border border-amber-400/40 px-3 py-1 text-xs font-bold uppercase tracking-wide text-amber-300 shadow-lg">
             <Clock className="w-3.5 h-3.5" />
             {player.auction_set ? player.auction_set : 'YET TO CALL'}
           </div>
         )}
 
         {player.place && (
-          <div className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-black/75 border border-white/10 backdrop-blur-sm px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
+          <div className="keep-white absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-black/75 border border-white/10 backdrop-blur-sm px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
             <MapPin className="w-3.5 h-3.5 text-amber-400" />
             {player.place}
           </div>
@@ -141,8 +149,8 @@ export function PlayerCard({ player, currencySymbol = '₹', variant = 'card', o
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="text-xl font-black uppercase tracking-wide text-white leading-tight">{player.name}</h3>
-            <div className="mt-1 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-amber-400">
-              <Zap className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+            <div className={`mt-1 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider ${theme.badgeClass}`}>
+              <Zap className="w-3.5 h-3.5 fill-current" />
               {player.category}
             </div>
           </div>
@@ -156,6 +164,16 @@ export function PlayerCard({ player, currencySymbol = '₹', variant = 'card', o
             </div>
           </div>
         </div>
+
+        {isSold && (
+          <div className="mt-2.5 flex items-center justify-between rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-xs">
+            <span className="font-bold uppercase tracking-wider text-emerald-300">
+              {player.is_retained ? 'Retained By' : 'Sold To'}
+            </span>
+            <span className="font-black uppercase text-white truncate ml-2">{player.sold_team_name}</span>
+          </div>
+        )}
+
         {(player.jersey_name || player.jersey_size) && (
           <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-400">
             <Shirt className="w-3.5 h-3.5 text-slate-500" />

@@ -87,6 +87,9 @@ import { getNormalizedRegForm, RegistrationFormBuilder } from '../components/Reg
 import { ColoredDateTimeInput } from '../components/ColoredDateTimeInput.jsx';
 import { PlayerCardsPdfModal } from '../components/PlayerCardsPdfModal.jsx';
 import { buildDeveloperWhatsAppUrl } from '../components/AppFooter.jsx';
+import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
+import { TeamStandingsTable } from '../components/TeamStandingsTable.jsx';
+import { CARD_THEMES, UI_THEMES } from '../lib/themes.js';
 
 const emptyTeamForm = {
   id: null,
@@ -239,6 +242,8 @@ export function AuctioneerConsole() {
           tournament.registration_lock_on_max === undefined ? true : Boolean(tournament.registration_lock_on_max),
         registration_cap_basis: tournament.registration_cap_basis || 'REGISTERED',
         registration_form: getNormalizedRegForm(tournament.registration_form),
+        ui_theme: tournament.ui_theme || 'MIDNIGHT_GOLD',
+        card_theme: tournament.card_theme || 'ROYAL_GOLD',
       });
     }
   }, [tournament, infoForm]);
@@ -642,10 +647,8 @@ export function AuctioneerConsole() {
       {/* Top Header */}
       <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#0b0d12]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <Link to="/" className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:text-white">
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <HomeButton />
             {tournament.logo_url && (
               <img src={tournament.logo_url} alt="Logo" className="h-9 w-9 rounded-xl object-contain bg-slate-950 p-0.5 border border-slate-700" />
             )}
@@ -667,6 +670,7 @@ export function AuctioneerConsole() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <ThemeControls tournamentUiTheme={tournament.ui_theme} />
             {user?.isSuperAdmin && (
               <span className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-black uppercase text-rose-300">
                 <ShieldCheck className="h-3.5 w-3.5" /> Super Admin
@@ -826,15 +830,7 @@ export function AuctioneerConsole() {
                     onClick={() => setTab('INFO')}
                     className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300 hover:bg-amber-400/20 cursor-pointer"
                   >
-                    {tournament.avail_mode === 'TOSS'
-                      ? 'Coin Toss'
-                      : tournament.avail_mode === 'CONFETTI'
-                      ? 'Confetti'
-                      : tournament.avail_mode === 'DRAW'
-                      ? 'Lucky Draw'
-                      : tournament.avail_mode === 'RANDOM'
-                      ? 'Random'
-                      : 'Sequential'}
+                    Mode
                   </button>
                 </div>
                 <button
@@ -960,7 +956,7 @@ export function AuctioneerConsole() {
             <section className="lg:col-span-4 space-y-4">
               {activePlayer ? (
                 <>
-                  <PlayerCard player={activePlayer} currencySymbol={tournament.currency_symbol} variant="card" />
+                  <PlayerCard player={activePlayer} currencySymbol={tournament.currency_symbol} variant="card" cardThemeKey={tournament.card_theme} />
 
                   <div className="rounded-3xl border border-amber-500/30 bg-[#131722] p-4 space-y-4">
                     {tournament.shot_clock_seconds > 0 && (
@@ -1818,6 +1814,15 @@ export function AuctioneerConsole() {
                 </div>
               </div>
 
+              {teams.length > 0 && (
+                <TeamStandingsTable
+                  tournament={tournament}
+                  teams={teams}
+                  showExports={false}
+                  cardThemeKey={tournament.card_theme}
+                />
+              )}
+
               <div className="grid gap-3 sm:grid-cols-2">
               {teams.map((tm) => (
                 <div key={tm.id} className="rounded-2xl border border-slate-800 bg-[#131722] p-4 flex flex-col justify-between space-y-3">
@@ -2132,6 +2137,61 @@ export function AuctioneerConsole() {
                           {infoForm.banner_url && (
                             <img src={infoForm.banner_url} alt="Banner preview" className="mt-2 aspect-[16/9] max-h-24 w-full rounded-xl border border-slate-700 bg-slate-950 object-contain" />
                           )}
+                        </div>
+                      </div>
+
+                      {/* Tournament UI & Card Themes */}
+                      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+                        <div className="text-xs font-extrabold uppercase text-amber-300">
+                          Tournament Appearance — Interface &amp; Card Themes
+                        </div>
+                        <div className="grid sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1.5">Interface Background Theme</label>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {Object.values(UI_THEMES).map((th) => {
+                                const selected = (infoForm.ui_theme || 'MIDNIGHT_GOLD') === th.key;
+                                return (
+                                  <button
+                                    key={th.key}
+                                    type="button"
+                                    onClick={() => setInfoForm({ ...infoForm, ui_theme: th.key })}
+                                    className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-bold transition cursor-pointer ${
+                                      selected
+                                        ? 'border-amber-400 bg-amber-400/15 text-amber-200'
+                                        : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                                    }`}
+                                  >
+                                    <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: th.swatch }} />
+                                    <span className="truncate">{th.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1.5">Player Card &amp; Team Squad Theme</label>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {Object.values(CARD_THEMES).map((ct) => {
+                                const selected = (infoForm.card_theme || 'ROYAL_GOLD') === ct.key;
+                                return (
+                                  <button
+                                    key={ct.key}
+                                    type="button"
+                                    onClick={() => setInfoForm({ ...infoForm, card_theme: ct.key })}
+                                    className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-bold transition cursor-pointer ${
+                                      selected
+                                        ? 'border-amber-400 bg-amber-400/15 text-amber-200'
+                                        : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                                    }`}
+                                  >
+                                    <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: ct.swatch }} />
+                                    <span className="truncate">{ct.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
                         </div>
                       </div>
                     </div>

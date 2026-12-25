@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { Gavel, Sparkles, Dices, XCircle, Coins, Zap, Trophy } from 'lucide-react';
+import { Gavel, Sparkles, Dices, XCircle, Coins, Zap, Trophy, CheckCircle2, Crown } from 'lucide-react';
 import { formatMoney } from '../lib/format.js';
 
 export function StageEffectsOverlay({
@@ -73,7 +73,7 @@ export function StageEffectsOverlay({
       });
     }
 
-    const duration = event.type === 'REVEAL' ? 2200 : 3400;
+    const duration = event.type === 'REVEAL' ? 2200 : 3600;
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
       setVisibleEventId(null);
@@ -90,22 +90,17 @@ export function StageEffectsOverlay({
       return (
         <div
           onClick={dismissOverlay}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 cursor-pointer"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 cursor-pointer keep-white"
         >
-          <div className="max-w-md w-full rounded-3xl border border-amber-400/40 bg-gradient-to-b from-[#171d2f] via-[#101522] to-[#080a10] p-7 text-center shadow-2xl space-y-5 relative overflow-hidden">
-            <div className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 h-56 w-56 rounded-full bg-amber-400/15 blur-3xl" />
+          <div className="max-w-md w-full rounded-3xl border border-amber-400/40 bg-gradient-to-b from-[#171d2f] via-[#101522] to-[#080a10] p-8 text-center shadow-2xl relative overflow-hidden">
+            <div className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 h-56 w-56 rounded-full bg-amber-400/20 blur-3xl" />
 
-            <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-4 py-1 text-[11px] font-black uppercase tracking-[0.22em] text-amber-300">
-              <Coins className="h-3.5 w-3.5 text-amber-400" />
-              COIN TOSS IN PROGRESS
-            </div>
-
-            {/* 3D Two-Sided Spinning Coin */}
+            {/* Pure 3D Two-Sided Spinning Coin: Side 1 = Tournament Name, Side 2 = NEXT PLAYER */}
             <div className="coin-stage flex flex-col items-center justify-center py-6">
-              <div className="coin-3d animate-coin-toss h-52 w-52 sm:h-56 sm:w-56">
+              <div className="coin-3d animate-coin-toss h-56 w-56 sm:h-60 sm:w-60">
                 {/* Side 1: Tournament Name Face */}
                 <div
-                  className="coin-face flex flex-col items-center justify-center p-5 text-center border-[6px] border-amber-200 shadow-[inset_0_0_24px_rgba(120,53,15,0.6),0_16px_40px_rgba(245,158,11,0.45)]"
+                  className="coin-face flex flex-col items-center justify-center p-5 text-center border-[6px] border-amber-200 shadow-[inset_0_0_24px_rgba(120,53,15,0.6),0_16px_45px_rgba(245,158,11,0.5)]"
                   style={{
                     background:
                       'radial-gradient(circle at 30% 25%, #fef08a 0%, #f59e0b 45%, #b45309 85%, #78350f 100%)',
@@ -116,15 +111,12 @@ export function StageEffectsOverlay({
                       <img
                         src={tournamentLogo}
                         alt={labelName}
-                        className="h-10 w-10 rounded-full object-contain bg-slate-950/80 p-1 border border-amber-200 mb-1.5 shadow shrink-0"
+                        className="h-12 w-12 rounded-full object-contain bg-slate-950/85 p-1 border border-amber-200 mb-2 shadow shrink-0"
                       />
                     ) : (
-                      <Trophy className="h-8 w-8 text-amber-950 mb-1 shrink-0" />
+                      <Trophy className="h-9 w-9 text-amber-950 mb-1.5 shrink-0" />
                     )}
-                    <div className="text-[9px] font-black uppercase tracking-[0.2em] text-amber-950/80">
-                      TOURNAMENT
-                    </div>
-                    <div className="mt-0.5 font-display text-xs sm:text-sm font-black uppercase leading-tight text-slate-950 break-words">
+                    <div className="font-display text-sm sm:text-base font-black uppercase leading-tight text-slate-950 break-words">
                       {labelName}
                     </div>
                   </div>
@@ -132,7 +124,7 @@ export function StageEffectsOverlay({
 
                 {/* Side 2: NEXT PLAYER Face */}
                 <div
-                  className="coin-face coin-face-back flex flex-col items-center justify-center p-5 text-center border-[6px] border-amber-300 shadow-[inset_0_0_24px_rgba(15,23,42,0.85),0_16px_40px_rgba(245,158,11,0.45)]"
+                  className="coin-face coin-face-back flex flex-col items-center justify-center p-5 text-center border-[6px] border-amber-300 shadow-[inset_0_0_24px_rgba(15,23,42,0.85),0_16px_45px_rgba(245,158,11,0.5)]"
                   style={{
                     background:
                       'radial-gradient(circle at 30% 25%, #334155 0%, #1e293b 48%, #0f172a 88%, #020617 100%)',
@@ -142,10 +134,7 @@ export function StageEffectsOverlay({
                     <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-lg">
                       <Zap className="h-6 w-6 fill-slate-950" />
                     </div>
-                    <div className="text-[10px] font-black uppercase tracking-[0.22em] text-amber-300">
-                      WHO IS ON STAGE?
-                    </div>
-                    <div className="mt-1 font-display text-2xl sm:text-3xl font-black uppercase tracking-wider text-white leading-none">
+                    <div className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wider text-white leading-none">
                       NEXT
                     </div>
                     <div className="font-display text-xl sm:text-2xl font-black uppercase tracking-wider text-amber-400 leading-tight">
@@ -157,44 +146,29 @@ export function StageEffectsOverlay({
 
               <div className="animate-coin-shadow mt-3 h-3 w-36 rounded-full bg-amber-500/40 blur-md" />
             </div>
-
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] font-black uppercase">
-                <span className="rounded-full bg-amber-400/20 border border-amber-400/40 px-2.5 py-0.5 text-amber-200 truncate max-w-[200px]">
-                  Heads: {labelName}
-                </span>
-                <span className="text-slate-500">⇄</span>
-                <span className="rounded-full bg-slate-800 border border-amber-400/40 px-2.5 py-0.5 text-white">
-                  Tails: Next Player
-                </span>
-              </div>
-              <p className="text-[11px] font-semibold text-slate-400">
-                Flipping coin to reveal next player... (Tap to close)
-              </p>
-            </div>
           </div>
         </div>
       );
     }
 
-    // Coin Toss Landed -> Player Reveal Card
+    // Coin Toss Landed -> Clean Player Reveal Card (no mode labels like Coin Toss / Confetti)
     return (
       <div
         onClick={dismissOverlay}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 cursor-pointer"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 cursor-pointer keep-white"
       >
-        <div className="animate-draw-reveal max-w-sm w-full rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-[#1a2234] to-[#0b0d12] p-7 text-center shadow-2xl">
+        <div className="animate-draw-reveal max-w-sm w-full rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-[#1a2234] to-[#0b0d12] p-7 text-center shadow-[0_0_60px_rgba(245,158,11,0.3)]">
           <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-lg">
             <Coins className="w-7 h-7" />
           </div>
           <div className="text-xs font-black uppercase tracking-[0.25em] text-amber-400">
-            COIN TOSS REVEAL
+            NEXT PLAYER
           </div>
           {event.photoUrl && (
             <img
               src={event.photoUrl}
               alt={event.playerName}
-              className="mx-auto mt-4 h-48 w-44 rounded-2xl object-contain bg-slate-950 p-1 border-2 border-amber-400/60 shadow-lg"
+              className="mx-auto mt-4 h-52 w-44 rounded-2xl object-contain bg-slate-950 p-1 border-2 border-amber-400/60 shadow-lg"
             />
           )}
           <div className="mt-4 font-display text-3xl font-black uppercase text-white">
@@ -213,20 +187,20 @@ export function StageEffectsOverlay({
     return (
       <div
         onClick={dismissOverlay}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 cursor-pointer"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 cursor-pointer keep-white"
       >
-        <div className="animate-draw-reveal max-w-sm w-full rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-[#1a2234] to-[#0b0d12] p-7 text-center shadow-2xl">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-amber-400 text-slate-950">
+        <div className="animate-draw-reveal max-w-sm w-full rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-[#1a2234] to-[#0b0d12] p-7 text-center shadow-[0_0_60px_rgba(245,158,11,0.28)]">
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-lg">
             {isConfetti ? <Sparkles className="w-7 h-7" /> : <Dices className="w-7 h-7" />}
           </div>
           <div className="text-xs font-black uppercase tracking-[0.25em] text-amber-400">
-            {isConfetti ? 'CONFETTI REVEAL' : 'LUCKY DRAW'}
+            NEXT PLAYER
           </div>
           {event.photoUrl && (
             <img
               src={event.photoUrl}
               alt={event.playerName}
-              className="mx-auto mt-4 h-48 w-44 rounded-2xl object-contain bg-slate-950 p-1 border-2 border-amber-400/60 shadow-lg"
+              className="mx-auto mt-4 h-52 w-44 rounded-2xl object-contain bg-slate-950 p-1 border-2 border-amber-400/60 shadow-lg"
             />
           )}
           <div className="mt-4 font-display text-3xl font-black uppercase text-white">
@@ -241,58 +215,131 @@ export function StageEffectsOverlay({
   }
 
   const isSold = event.type === 'SOLD';
+  if (!isSold) {
+    return (
+      <div
+        onClick={dismissOverlay}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 cursor-pointer keep-white"
+      >
+        <div className="animate-hammer max-w-md w-full rounded-3xl border-4 border-rose-500 bg-gradient-to-b from-rose-950 to-[#0b0d12] p-6 sm:p-7 text-center shadow-2xl">
+          <div className="flex items-center justify-center gap-2.5 mb-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-rose-600 text-white">
+              <XCircle className="w-6 h-6" />
+            </div>
+            <div className="font-display text-4xl sm:text-5xl font-black uppercase tracking-widest text-rose-400">
+              UNSOLD
+            </div>
+          </div>
+          {event.photoUrl && (
+            <img
+              src={event.photoUrl}
+              alt={event.playerName}
+              className="mx-auto my-3 h-48 w-44 rounded-2xl object-contain bg-slate-950 p-1 border-2 border-rose-400/60 shadow-2xl"
+            />
+          )}
+          <div className="mt-2 font-display text-3xl font-black uppercase text-white">
+            #{event.lotNumber} {event.playerName}
+          </div>
+          <div className="mt-2 text-sm font-semibold text-rose-200">Returned to Unsold Pool</div>
+        </div>
+      </div>
+    );
+  }
+
+  const teamColor = event.teamColor || '#10b981';
+
   return (
     <div
       onClick={dismissOverlay}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 cursor-pointer"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 cursor-pointer keep-white"
     >
       <div
-        className={`animate-hammer max-w-md w-full rounded-3xl border-4 p-6 sm:p-7 text-center shadow-2xl ${
-          isSold
-            ? 'border-emerald-400 bg-gradient-to-b from-emerald-950 to-[#0b0d12]'
-            : 'border-rose-500 bg-gradient-to-b from-rose-950 to-[#0b0d12]'
-        }`}
+        className="animate-hammer relative max-w-md w-full overflow-hidden rounded-[2rem] border-2 border-amber-400/90 bg-gradient-to-b from-[#11241c] via-[#0e1522] to-[#080a10] p-6 sm:p-7 text-center shadow-[0_0_80px_rgba(245,158,11,0.35)]"
+        style={{
+          backgroundImage: `radial-gradient(circle at 50% 18%, ${teamColor}33 0%, transparent 58%), radial-gradient(circle at 50% 90%, rgba(245,158,11,0.22) 0%, transparent 60%)`,
+        }}
       >
-        <div className="flex items-center justify-center gap-2.5 mb-3">
-          <div
-            className={`flex h-11 w-11 items-center justify-center rounded-full ${
-              isSold ? 'bg-emerald-500 text-slate-950' : 'bg-rose-600 text-white'
-            }`}
-          >
-            {isSold ? <Gavel className="w-6 h-6" /> : <XCircle className="w-6 h-6" />}
+        {/* Top Championship Gold Ribbon */}
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-400/50 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-amber-300">
+            <Crown className="h-3.5 w-3.5 text-amber-400" /> OFFICIAL DEAL
+          </span>
+          <span className="rounded-full bg-rose-600 px-3 py-1 text-xs font-black text-white shadow">
+            #{event.lotNumber}
+          </span>
+        </div>
+
+        {/* SOLD Crest */}
+        <div className="flex items-center justify-center gap-3 mb-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-600 text-slate-950 shadow-lg ring-2 ring-amber-300/60">
+            <Gavel className="w-6 h-6" />
           </div>
-          <div
-            className={`font-display text-4xl sm:text-5xl font-black uppercase tracking-widest ${
-              isSold ? 'text-emerald-400' : 'text-rose-400'
-            }`}
-          >
-            {isSold ? 'SOLD!' : 'UNSOLD'}
+          <div className="font-display text-4xl sm:text-5xl font-black uppercase tracking-widest text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 via-amber-300 to-emerald-300">
+            SOLD!
           </div>
         </div>
 
+        {/* Player Image */}
         {event.photoUrl && (
-          <img
-            src={event.photoUrl}
-            alt={event.playerName}
-            className={`mx-auto my-3 h-48 w-44 rounded-2xl object-contain bg-slate-950 p-1 border-2 shadow-2xl ${
-              isSold ? 'border-emerald-400/75' : 'border-rose-400/60'
-            }`}
-          />
+          <div className="relative mx-auto my-3 w-48 rounded-2xl p-1 bg-gradient-to-br from-amber-400 via-emerald-400 to-amber-500 shadow-2xl">
+            <img
+              src={event.photoUrl}
+              alt={event.playerName}
+              className="h-52 w-full rounded-xl object-contain bg-slate-950 p-1"
+            />
+          </div>
         )}
 
-        <div className="mt-2 font-display text-3xl font-black uppercase text-white">
-          #{event.lotNumber} {event.playerName}
+        {/* Player Name & Role */}
+        <div className="mt-2 font-display text-3xl font-black uppercase tracking-wide text-white leading-tight">
+          {event.playerName}
         </div>
-        {isSold ? (
-          <div className="mt-3 rounded-2xl border border-emerald-500/30 bg-black/40 p-4">
-            <div className="text-xs font-bold uppercase text-emerald-300">Sold To {event.teamName}</div>
-            <div className="mt-1 font-display text-4xl font-black text-amber-400">
+        {event.playerCategory && (
+          <div className="mt-1 inline-flex items-center gap-1 text-xs font-black uppercase tracking-widest text-amber-400">
+            <Zap className="h-3.5 w-3.5 fill-amber-400" /> {event.playerCategory}
+          </div>
+        )}
+
+        {/* Rich SOLD TO Franchise Acquisition Banner */}
+        <div
+          className="mt-4 rounded-2xl border-2 bg-black/55 p-4 shadow-inner space-y-3"
+          style={{ borderColor: `${teamColor}99` }}
+        >
+          <div className="flex items-center justify-center gap-3">
+            {event.teamLogo ? (
+              <img
+                src={event.teamLogo}
+                alt={event.teamName}
+                className="h-12 w-12 rounded-2xl object-cover border-2 shadow-lg shrink-0 bg-slate-950"
+                style={{ borderColor: teamColor }}
+              />
+            ) : (
+              <div
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-sm font-black text-white shadow-lg border border-white/25"
+                style={{ backgroundColor: teamColor }}
+              >
+                {event.teamShort || String(event.teamName || 'TM').slice(0, 2).toUpperCase()}
+              </div>
+            )}
+            <div className="text-left min-w-0">
+              <div className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.22em] text-emerald-300">
+                <CheckCircle2 className="h-3 w-3" /> SOLD TO FRANCHISE
+              </div>
+              <div className="font-display text-2xl sm:text-3xl font-black uppercase text-white leading-tight truncate">
+                {event.teamName}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-gradient-to-r from-amber-500/20 via-amber-400/25 to-emerald-500/20 border border-amber-400/40 py-2 px-4">
+            <div className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-200">
+              FINAL WINNING BID
+            </div>
+            <div className="font-display text-4xl font-black text-amber-300 leading-tight">
               {formatMoney(event.amount, currencySymbol)}
             </div>
           </div>
-        ) : (
-          <div className="mt-2 text-sm font-semibold text-rose-200">Returned to Unsold Pool</div>
-        )}
+        </div>
       </div>
     </div>
   );

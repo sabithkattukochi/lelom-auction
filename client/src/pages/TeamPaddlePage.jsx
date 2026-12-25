@@ -4,6 +4,7 @@ import { Hand, CheckCircle2, ArrowLeft, Wallet, Users, Zap, AlertTriangle } from
 import { apiRequest, useTournamentLive } from '../lib/api.js';
 import { formatMoney } from '../lib/format.js';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
+import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
 
 export function TeamPaddlePage() {
   const { code, teamId } = useParams();
@@ -94,9 +95,10 @@ export function TeamPaddlePage() {
   return (
     <div className="min-h-screen bg-[#0b0d12] text-slate-100 p-4 pb-10">
       <div className="mx-auto max-w-md space-y-4">
-        <header className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Link to={`/t/${code}`} className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300">
+        <header className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <HomeButton />
+            <Link to={`/t/${code}`} className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300" title="Public View">
               <ArrowLeft className="h-4 w-4" />
             </Link>
             <div className="min-w-0">
@@ -104,11 +106,14 @@ export function TeamPaddlePage() {
               <div className="font-display text-xl font-black uppercase text-white truncate">{liveTeam?.name}</div>
             </div>
           </div>
-          {liveTeam?.logo_url ? (
-            <img src={liveTeam.logo_url} alt={liveTeam.name} className="h-10 w-10 rounded-xl object-cover border border-slate-700" />
-          ) : (
-            <span className="h-8 w-8 rounded-xl" style={{ backgroundColor: liveTeam?.color || '#eab308' }} />
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeControls showPalette={false} />
+            {liveTeam?.logo_url ? (
+              <img src={liveTeam.logo_url} alt={liveTeam.name} className="h-10 w-10 rounded-xl object-cover border border-slate-700" />
+            ) : (
+              <span className="h-8 w-8 rounded-xl" style={{ backgroundColor: liveTeam?.color || '#eab308' }} />
+            )}
+          </div>
         </header>
 
         {liveTeam && (

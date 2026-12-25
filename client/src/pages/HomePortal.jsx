@@ -28,6 +28,7 @@ import { ColoredDateTimeInput } from '../components/ColoredDateTimeInput.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
 import { AppFooter } from '../components/AppFooter.jsx';
+import { ThemeControls } from '../components/ThemeControls.jsx';
 
 export function HomePortal() {
   const navigate = useNavigate();
@@ -179,7 +180,8 @@ export function HomePortal() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <ThemeControls showPalette />
             {user ? (
               <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#131722] px-3 py-1.5 text-xs">
                 <div className="hidden sm:block text-right">

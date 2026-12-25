@@ -30,6 +30,7 @@ import { ImageCropModal } from '../components/ImageCropModal.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
 import { getNormalizedRegForm } from '../components/RegistrationFormBuilder.jsx';
 import { AppFooter } from '../components/AppFooter.jsx';
+import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
 
 const emptyRegForm = {
   photo_url: '',
@@ -294,9 +295,10 @@ export function PlayerRegistrationPage() {
   return (
     <div className="min-h-screen bg-[#0b0d12] text-slate-100 pb-16">
       <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#0b0d12]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-xl items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <Link to={withShareKey(`/t/${tournament.code}`)} className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:text-white">
+        <div className="mx-auto flex max-w-xl items-center justify-between gap-2 px-4 py-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <HomeButton />
+            <Link to={withShareKey(`/t/${tournament.code}`)} className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:text-white" title="Back to Tournament">
               <ArrowLeft className="h-4 w-4" />
             </Link>
             <div className="min-w-0">
@@ -304,9 +306,12 @@ export function PlayerRegistrationPage() {
               <div className="font-display text-lg font-black uppercase text-white truncate">{tournament.name}</div>
             </div>
           </div>
-          {tournament.logo_url && (
-            <img src={tournament.logo_url} alt="Logo" className="h-9 w-9 rounded-xl object-contain bg-slate-950 p-0.5 border border-slate-700 shrink-0" />
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeControls tournamentUiTheme={tournament.ui_theme} showPalette={false} />
+            {tournament.logo_url && (
+              <img src={tournament.logo_url} alt="Logo" className="h-9 w-9 rounded-xl object-contain bg-slate-950 p-0.5 border border-slate-700 shrink-0" />
+            )}
+          </div>
         </div>
 
         <div className="mx-auto flex max-w-xl items-center gap-6 px-4 py-2.5 border-t border-slate-800/80 text-xs font-bold">

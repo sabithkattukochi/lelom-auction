@@ -27,6 +27,7 @@ import {
 import { apiRequest } from '../lib/api.js';
 import { clearAuthSession, getAuthToken, getStoredUser, saveAuthSession } from '../lib/auth.js';
 import { AuthModal } from '../components/AuthModal.jsx';
+import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
 
 function formatShortDate(raw) {
   if (!raw) return '—';
@@ -339,15 +340,9 @@ export function SuperAdminPage() {
 
       <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#0b0d12]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5">
-          <div className="flex items-center gap-3">
-            <Link
-              to="/"
-              className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:text-white"
-              title="Back to Home"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-amber-500 text-slate-950 shadow-lg">
+          <div className="flex items-center gap-2.5">
+            <HomeButton />
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-amber-500 text-slate-950 shadow-lg shrink-0">
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
@@ -361,6 +356,7 @@ export function SuperAdminPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <ThemeControls showPalette={false} />
             {user && (
               <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#131722] px-3 py-1.5 text-xs">
                 <div className="text-right">

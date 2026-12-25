@@ -122,6 +122,8 @@ const PG_SCHEMA_SQL = `
     registration_cap_basis TEXT NOT NULL DEFAULT 'REGISTERED',
     registration_form_json TEXT DEFAULT NULL,
     groups_data_json TEXT DEFAULT NULL,
+    ui_theme TEXT NOT NULL DEFAULT 'MIDNIGHT_GOLD',
+    card_theme TEXT NOT NULL DEFAULT 'ROYAL_GOLD',
     auction_approved INTEGER NOT NULL DEFAULT 0,
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
@@ -234,6 +236,8 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS groups_data_json TEXT DEFAULT NULL;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS auction_approved INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS auction_date_time TEXT DEFAULT '';
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS ui_theme TEXT NOT NULL DEFAULT 'MIDNIGHT_GOLD';
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS card_theme TEXT NOT NULL DEFAULT 'ROYAL_GOLD';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS is_retained INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE players ADD COLUMN IF NOT EXISTS custom_fields_json TEXT DEFAULT '{}';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS photo_hash TEXT DEFAULT '';
@@ -318,6 +322,8 @@ const SQLITE_SCHEMA_SQL = `
     registration_cap_basis TEXT NOT NULL DEFAULT 'REGISTERED',
     registration_form_json TEXT DEFAULT NULL,
     groups_data_json TEXT DEFAULT NULL,
+    ui_theme TEXT NOT NULL DEFAULT 'MIDNIGHT_GOLD',
+    card_theme TEXT NOT NULL DEFAULT 'ROYAL_GOLD',
     auction_approved INTEGER NOT NULL DEFAULT 0,
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
@@ -448,6 +454,8 @@ function openSqliteAt(dbPath) {
   ensureColumn('tournaments', 'groups_data_json', 'TEXT DEFAULT NULL');
   ensureColumn('tournaments', 'auction_approved', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('tournaments', 'auction_date_time', "TEXT DEFAULT ''");
+  ensureColumn('tournaments', 'ui_theme', "TEXT NOT NULL DEFAULT 'MIDNIGHT_GOLD'");
+  ensureColumn('tournaments', 'card_theme', "TEXT NOT NULL DEFAULT 'ROYAL_GOLD'");
   ensureColumn('players', 'is_retained', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('players', 'custom_fields_json', "TEXT DEFAULT '{}'");
   ensureColumn('players', 'photo_hash', "TEXT DEFAULT ''");
@@ -794,7 +802,7 @@ async function ensureDbReady() {
         attachDatabasePool(pgPool);
         // Lock-free schema check on cold start avoids DDL lock contention across serverless instances
         const colCheck = await pgPool.query(
-          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'players' AND column_name = 'has_custom_base_price' LIMIT 1"
+          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = 'card_theme' LIMIT 1"
         );
         if (colCheck.rowCount === 0) {
           await pgPool.query(PG_SCHEMA_SQL);
@@ -1474,7 +1482,10 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
       (lastEvent.playerId ? playerPhotoById.get(Number(lastEvent.playerId)) : '') ||
       (lastEvent.lotNumber ? playerPhotoByLot.get(Number(lastEvent.lotNumber)) : '') ||
       (String(lastEvent.photoUrl || '').startsWith('data:') ? '' : lastEvent.photoUrl || '');
-    lastEvent = { ...lastEvent, photoUrl: resolvedLastPhoto };
+    const resolvedTeamLogo =
+      (lastEvent.teamId ? teamLogoById.get(Number(lastEvent.teamId)) : '') ||
+      (String(lastEvent.teamLogo || '').startsWith('data:') ? '' : lastEvent.teamLogo || '');
+    lastEvent = { ...lastEvent, photoUrl: resolvedLastPhoto, teamLogo: resolvedTeamLogo };
   }
 
   return {

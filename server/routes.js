@@ -856,6 +856,14 @@ export function createApiRouter({ broadcastTournament }) {
       b.registration_form && typeof b.registration_form === 'object'
         ? JSON.stringify(normalizeRegistrationFormConfig(b.registration_form))
         : null;
+    const validUiThemes = ['MIDNIGHT_GOLD', 'ROYAL_SAPPHIRE', 'EMERALD_TURF', 'CRIMSON_ARENA', 'CYBER_VIOLET', 'CLASSIC_SILVER'];
+    const validCardThemes = ['ROYAL_GOLD', 'SAPPHIRE_ELITE', 'STADIUM_TURF', 'CRIMSON_PRO', 'NEON_PRISM', 'CLASSIC'];
+    const uiTheme = validUiThemes.includes(String(b.ui_theme || '').toUpperCase())
+      ? String(b.ui_theme).toUpperCase()
+      : 'MIDNIGHT_GOLD';
+    const cardTheme = validCardThemes.includes(String(b.card_theme || '').toUpperCase())
+      ? String(b.card_theme).toUpperCase()
+      : 'ROYAL_GOLD';
 
     const created = await insertRow(
       `
@@ -868,8 +876,9 @@ export function createApiRouter({ broadcastTournament }) {
         auctioneer_name, auctioneer_image_url, sponsors_json, sponsor_config_json, prize_pool, match_format, helpline, avail_mode,
         shot_clock_seconds, paddle_mode, visibility, share_access_token,
         registration_locked, registration_deadline, registration_lock_on_max, registration_cap_basis, registration_form_json,
+        ui_theme, card_theme,
         owner_user_id, panel_invite_token
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       [
         code,
@@ -915,6 +924,8 @@ export function createApiRouter({ broadcastTournament }) {
         regLockOnMax,
         regCapBasis,
         regFormJson,
+        uiTheme,
+        cardTheme,
         user.id,
         inviteToken,
       ]
@@ -1033,6 +1044,16 @@ export function createApiRouter({ broadcastTournament }) {
       b.registration_form !== undefined && typeof b.registration_form === 'object'
         ? JSON.stringify(normalizeRegistrationFormConfig(b.registration_form))
         : t.registration_form_json || null;
+    const validUiThemes = ['MIDNIGHT_GOLD', 'ROYAL_SAPPHIRE', 'EMERALD_TURF', 'CRIMSON_ARENA', 'CYBER_VIOLET', 'CLASSIC_SILVER'];
+    const validCardThemes = ['ROYAL_GOLD', 'SAPPHIRE_ELITE', 'STADIUM_TURF', 'CRIMSON_PRO', 'NEON_PRISM', 'CLASSIC'];
+    const nextUiTheme =
+      b.ui_theme !== undefined && validUiThemes.includes(String(b.ui_theme).toUpperCase())
+        ? String(b.ui_theme).toUpperCase()
+        : t.ui_theme || 'MIDNIGHT_GOLD';
+    const nextCardTheme =
+      b.card_theme !== undefined && validCardThemes.includes(String(b.card_theme).toUpperCase())
+        ? String(b.card_theme).toUpperCase()
+        : t.card_theme || 'ROYAL_GOLD';
 
     await execute(
       `
@@ -1046,7 +1067,7 @@ export function createApiRouter({ broadcastTournament }) {
         prize_pool = ?, match_format = ?, helpline = ?, avail_mode = ?,
         shot_clock_seconds = ?, paddle_mode = ?, visibility = ?, share_access_token = ?,
         registration_locked = ?, registration_deadline = ?, registration_lock_on_max = ?, registration_cap_basis = ?,
-        registration_form_json = ?
+        registration_form_json = ?, ui_theme = ?, card_theme = ?
       WHERE id = ?
     `,
       [
@@ -1095,6 +1116,8 @@ export function createApiRouter({ broadcastTournament }) {
         nextRegLockOnMax,
         nextRegCapBasis,
         nextRegFormJson,
+        nextUiTheme,
+        nextCardTheme,
         t.id,
       ]
     );
@@ -2072,9 +2095,11 @@ export function createApiRouter({ broadcastTournament }) {
       playerCategory: player.category,
       lotNumber: player.lot_number,
       photoUrl: String(player.photo_url || '').startsWith('data:') ? '' : player.photo_url,
+      teamId: team.id,
       teamName: team.name,
       teamShort: team.short_name,
       teamColor: team.color,
+      teamLogo: String(team.logo_url || '').startsWith('data:') ? '' : team.logo_url,
       amount: t.current_bid,
       timestamp: new Date().toISOString(),
     };

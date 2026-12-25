@@ -7,6 +7,7 @@ import { playBidBeep, playCoinToss, playDrawTick, playSoldGavel, playUnsoldTone 
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
+import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
 
 export function ProjectorView() {
   const { code } = useParams();
@@ -81,7 +82,8 @@ export function ProjectorView() {
 
       <header className="flex items-center justify-between gap-4 border-b border-slate-800/80 pb-3">
         <div className="flex items-center gap-3 min-w-0">
-          <Link to={withShareKey(`/t/${tournament.code}`)} className="rounded-xl border border-slate-800 bg-slate-900/80 p-2 text-slate-400 hover:text-white">
+          <HomeButton />
+          <Link to={withShareKey(`/t/${tournament.code}`)} className="rounded-xl border border-slate-800 bg-slate-900/80 p-2 text-slate-400 hover:text-white" title="Back to Tournament">
             <ArrowLeft className="h-4 w-4" />
           </Link>
           {tournament.logo_url ? (
@@ -120,6 +122,7 @@ export function ProjectorView() {
             <Wifi className={`h-3.5 w-3.5 ${connected ? 'text-emerald-400' : 'text-amber-400'}`} />
             {connected ? 'LIVE SYNC' : 'OFFLINE'}
           </span>
+          <ThemeControls tournamentUiTheme={tournament.ui_theme} />
           <button onClick={() => setSoundOn((s) => !s)} className="rounded-xl border border-slate-800 bg-slate-900 p-2.5 text-slate-300 hover:text-amber-400 cursor-pointer">
             {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
           </button>

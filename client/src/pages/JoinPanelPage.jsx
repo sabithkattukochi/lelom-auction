@@ -4,6 +4,7 @@ import { CheckCircle2, ShieldAlert, LogIn } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { getStoredUser } from '../lib/auth.js';
 import { AuthModal } from '../components/AuthModal.jsx';
+import { HomeButton } from '../components/ThemeControls.jsx';
 
 export function JoinPanelPage() {
   const { code } = useParams();
@@ -52,8 +53,11 @@ export function JoinPanelPage() {
   return (
     <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center p-4">
       <AuthModal open={showAuth} onClose={() => setShowAuth(false)} onSuccess={setUser} />
-
-      <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-[#131722] p-7 text-center shadow-2xl space-y-4">
+      <div className="w-full max-w-md space-y-3">
+        <div className="flex justify-start">
+          <HomeButton />
+        </div>
+        <div className="w-full rounded-3xl border border-slate-800 bg-[#131722] p-7 text-center shadow-2xl space-y-4">
         {status === 'joined' ? (
           <>
             <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-400" />
@@ -85,6 +89,7 @@ export function JoinPanelPage() {
         ) : (
           <div className="text-sm text-slate-300">Joining organising panel for {code}...</div>
         )}
+        </div>
       </div>
     </div>
   );

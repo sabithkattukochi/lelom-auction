@@ -54,6 +54,8 @@ import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
 import { GroupDrawPanel } from '../components/GroupDrawPanel.jsx';
 import { AppFooter } from '../components/AppFooter.jsx';
+import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
+import { TeamStandingsTable } from '../components/TeamStandingsTable.jsx';
 
 export function TournamentViewPage() {
   const { code } = useParams();
@@ -173,10 +175,8 @@ export function TournamentViewPage() {
 
       <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#0b0d12]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Link to="/" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 shrink-0">
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
+          <div className="flex items-center gap-2 min-w-0">
+            <HomeButton />
             {tournament.logo_url ? (
               <img src={tournament.logo_url} alt="Logo" className="h-9 w-9 rounded-lg object-contain bg-slate-950 p-0.5 border border-slate-700 shrink-0" />
             ) : (
@@ -191,6 +191,7 @@ export function TournamentViewPage() {
 
           <div className="flex items-center gap-1.5 shrink-0">
             <span className={`h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'}`} />
+            <ThemeControls tournamentUiTheme={tournament.ui_theme} />
             <button
               type="button"
               onClick={() => setShowShare(true)}
@@ -668,13 +669,13 @@ export function TournamentViewPage() {
             ) : viewMode === 'grid' ? (
               <div className="grid grid-cols-2 gap-3">
                 {filteredPlayers.map((p) => (
-                  <PlayerCard key={p.id} player={p} currencySymbol={tournament.currency_symbol} variant="grid" onClick={() => setSelectedPlayer(p)} />
+                  <PlayerCard key={p.id} player={p} currencySymbol={tournament.currency_symbol} variant="grid" cardThemeKey={tournament.card_theme} onClick={() => setSelectedPlayer(p)} />
                 ))}
               </div>
             ) : (
               <div className="space-y-4">
                 {filteredPlayers.map((p) => (
-                  <PlayerCard key={p.id} player={p} currencySymbol={tournament.currency_symbol} variant={viewMode} onClick={() => setSelectedPlayer(p)} />
+                  <PlayerCard key={p.id} player={p} currencySymbol={tournament.currency_symbol} variant={viewMode} cardThemeKey={tournament.card_theme} onClick={() => setSelectedPlayer(p)} />
                 ))}
               </div>
             )}
@@ -726,56 +727,13 @@ export function TournamentViewPage() {
                 No teams added yet.
               </div>
             ) : (
-              teams.map((team) => (
-                <button
-                  key={team.id}
-                  onClick={() => setSelectedTeamId(team.id)}
-                  className="w-full flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#131722] p-4 text-left hover:border-amber-500/40 transition cursor-pointer"
-                >
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    {team.logo_url ? (
-                      <img src={team.logo_url} alt={team.name} className="h-14 w-14 shrink-0 rounded-xl object-cover border border-slate-700" />
-                    ) : (
-                      <div
-                        className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl text-lg font-black text-white"
-                        style={{ backgroundColor: team.color || '#334155' }}
-                      >
-                        {team.short_name || team.name.slice(0, 2).toUpperCase()}
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <div className="text-base font-extrabold text-white truncate">{team.name}</div>
-                      {(team.icon_name || team.owner_name || team.sponsor_name) && (
-                        <div className="text-xs text-slate-400 truncate">
-                          {team.icon_name ? `Icon: ${team.icon_name}` : ''}
-                          {team.icon_name && team.owner_name ? ' • ' : ''}
-                          {team.owner_name ? `Owner: ${team.owner_name}` : ''}
-                          {(team.icon_name || team.owner_name) && team.sponsor_name ? ' • ' : ''}
-                          {team.sponsor_name ? `Sponsor: ${team.sponsor_name}` : ''}
-                        </div>
-                      )}
-                      <div className="mt-1 flex items-center gap-4 text-xs">
-                        <span className="inline-flex items-center gap-1.5 text-slate-300 font-semibold">
-                          <Users className="h-3.5 w-3.5 text-amber-400" /> {team.playersCount}/{team.maxSquad} Players
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 text-emerald-400 font-bold">
-                          <Wallet className="h-3.5 w-3.5" /> {formatMoney(team.remainingPurse, tournament.currency_symbol)}
-                        </span>
-                      </div>
-                      {team.roleBreakdown && Object.keys(team.roleBreakdown).length > 0 && (
-                        <div className="mt-1.5 flex flex-wrap gap-1">
-                          {Object.entries(team.roleBreakdown).map(([role, cnt]) => (
-                            <span key={role} className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-300">
-                              {role}: <strong className="text-amber-300">{cnt}</strong>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <ChevronRight className="h-5 w-5 text-slate-500 shrink-0" />
-                </button>
-              ))
+              <TeamStandingsTable
+                tournament={tournament}
+                teams={teams}
+                onSelectPlayer={setSelectedPlayer}
+                showExports
+                cardThemeKey={tournament.card_theme}
+              />
             )}
           </div>
         )}
@@ -1106,7 +1064,7 @@ export function TournamentViewPage() {
       {selectedPlayer && (
         <div onClick={() => setSelectedPlayer(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 cursor-pointer">
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm space-y-3 cursor-default">
-            <PlayerCard player={selectedPlayer} currencySymbol={tournament.currency_symbol} variant="card" />
+            <PlayerCard player={selectedPlayer} currencySymbol={tournament.currency_symbol} variant="card" cardThemeKey={tournament.card_theme} />
             <div className="flex gap-2">
               <button
                 type="button"
