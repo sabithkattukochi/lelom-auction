@@ -739,15 +739,15 @@ async function migrateBlobSqliteToPostgresIfEmpty() {
             ) VALUES (
               $1,$2,$3,$4,$5,$6,$7,$8,
               $9,$10,$11,$12,$13,$14,$15,
-              $16,$17,$18,$19,$20,
-              $21,$22,$23,$24,$25,$26,$27
+              $16,$17,$18,$19,$20,$21,
+              $22,$23,$24,$25,$26,$27,$28
             ) ON CONFLICT (id) DO NOTHING`,
             [
               r.id, r.tournament_id, r.lot_number ?? 1, r.player_code || '', r.name, r.phone || '', r.place || '',
               r.category || 'ALLROUNDER', r.jersey_size || 'Medium', r.jersey_name || '', r.jersey_number || '',
               r.photo_url || '', pHash, r.payment_screenshot_url || '', payHash,
               r.payment_status || 'NOT_REQUIRED', r.approval_status || 'PENDING', r.auction_status || 'YET_TO_CALL',
-              r.auction_set || '', r.base_price ?? 1000, r.sold_price ?? 0, r.sold_team_id ?? null, r.sold_at ?? null,
+              r.auction_set || '', r.base_price ?? 1000, r.has_custom_base_price ?? 0, r.sold_price ?? 0, r.sold_team_id ?? null, r.sold_at ?? null,
               r.is_retained ?? 0, r.stats_text || '', r.custom_fields_json || '{}', r.created_at || new Date().toISOString(),
             ]
           );
