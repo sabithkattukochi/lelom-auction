@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { CheckCircle2, MapPin, Zap, Clock, XCircle, Shirt, Crown } from 'lucide-react';
 import { formatMoney } from '../lib/format.js';
+import { getLelomHomeQrDataUrl } from '../lib/lelomQr.js';
 import { resolveCardTheme } from '../lib/themes.js';
 
 export function PlayerCard({
@@ -12,6 +14,18 @@ export function PlayerCard({
   const isSold = player.auction_status === 'SOLD';
   const isUnsold = player.auction_status === 'UNSOLD';
   const theme = resolveCardTheme(cardThemeKey);
+  const [lelomQr, setLelomQr] = useState('');
+
+  useEffect(() => {
+    if (variant !== 'card') return undefined;
+    let active = true;
+    getLelomHomeQrDataUrl().then((url) => {
+      if (active && url) setLelomQr(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [variant]);
 
   if (variant === 'list') {
     return (
@@ -174,16 +188,33 @@ export function PlayerCard({
           </div>
         )}
 
-        {(player.jersey_name || player.jersey_size) && (
-          <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-400">
-            <Shirt className="w-3.5 h-3.5 text-slate-500" />
-            <span>
-              {player.jersey_name ? `${player.jersey_name} • ` : ''}
-              Size: {player.jersey_size}
-              {player.jersey_number ? ` • #${player.jersey_number}` : ''}
-            </span>
+        <div className="mt-2.5 flex items-end justify-between gap-3">
+          <div className="min-w-0">
+            {(player.jersey_name || player.jersey_size) ? (
+              <div className="flex items-center gap-1.5 text-xs text-slate-400">
+                <Shirt className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span className="truncate">
+                  {player.jersey_name ? `${player.jersey_name} • ` : ''}
+                  Size: {player.jersey_size}
+                  {player.jersey_number ? ` • #${player.jersey_number}` : ''}
+                </span>
+              </div>
+            ) : (
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                LELOM Official Player Card
+              </div>
+            )}
           </div>
-        )}
+          {lelomQr && (
+            <div
+              className="flex items-center gap-1.5 rounded-xl border border-slate-700/70 bg-slate-900/80 px-2 py-1 shrink-0"
+              title="Scan to open LELOM Home"
+            >
+              <span className="text-[9px] font-black uppercase tracking-wider text-amber-400">LELOM</span>
+              <img src={lelomQr} alt="LELOM Home QR" className="h-8 w-8 rounded bg-white p-0.5" />
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

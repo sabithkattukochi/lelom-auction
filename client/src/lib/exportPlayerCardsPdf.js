@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { formatMoney, layoutFittedCanvasText } from './format.js';
+import { loadLelomHomeQrImage } from './lelomQr.js';
 
 const LAYOUT_SPECS = {
   1: { orientation: 'portrait', cols: 1, rows: 1, cardW: 660, cardH: 920 },
@@ -57,6 +58,7 @@ function renderPlayerCardDataUrl(
   player,
   tLogo,
   pImg,
+  qrImg,
   { showPhone = false, showStatus = true, showBasePrice = true } = {}
 ) {
   const w = canvas.width;
@@ -265,11 +267,25 @@ function renderPlayerCardDataUrl(
     );
   }
 
+  const qrSize = qrImg ? Math.round(40 * s) : 0;
+  const qrX = photoX + photoW - qrSize - Math.round(8 * s);
+  const qrY = footerY + Math.round((footerH - qrSize) / 2);
+
   ctx.textAlign = 'right';
   ctx.fillStyle = '#64748b';
   ctx.font = `bold ${Math.round(11 * s)}px Arial, sans-serif`;
-  ctx.fillText(String(tournament?.code || 'LELOM'), photoX + photoW - Math.round(14 * s), footerY + Math.round(40 * s));
+  ctx.fillText(
+    String(tournament?.code || 'LELOM'),
+    qrImg ? qrX - Math.round(8 * s) : photoX + photoW - Math.round(14 * s),
+    footerY + Math.round(40 * s)
+  );
   ctx.textAlign = 'left';
+
+  if (qrImg) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(qrX - 2, qrY - 2, qrSize + 4, qrSize + 4);
+    ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
+  }
 
   return canvas.toDataURL('image/jpeg', 0.85);
 }
@@ -350,7 +366,7 @@ export async function downloadPlayerCardsPdf(
     doc.text(`${cardsPerPage} card${cardsPerPage > 1 ? 's' : ''} / page`, pageW - marginX, pageH - 8, { align: 'right' });
   };
 
-  const tLogo = await loadImgSafe(tournament?.logo_url);
+  const [tLogo, qrImg] = await Promise.all([loadImgSafe(tournament?.logo_url), loadLelomHomeQrImage()]);
   const canvas = document.createElement('canvas');
   canvas.width = spec.cardW;
   canvas.height = spec.cardH;
@@ -382,7 +398,7 @@ export async function downloadPlayerCardsPdf(
     const x = cellX + (cellW - drawW) / 2;
     const y = cellY + (cellH - drawH) / 2;
 
-    const cardImg = renderPlayerCardDataUrl(canvas, tournament, players[idx], tLogo, loadedImages[idx], {
+    const cardImg = renderPlayerCardDataUrl(canvas, tournament, players[idx], tLogo, loadedImages[idx], qrImg, {
       showPhone,
       showStatus,
       showBasePrice,
