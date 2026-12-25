@@ -29,7 +29,15 @@ export const SPORT_CATEGORIES = {
   badminton: ['SINGLES', 'DOUBLES', 'MIXED DOUBLES'],
 };
 
-export const JERSEY_SIZES = ['Small', 'Medium', 'Large', 'XL', 'XXL', 'XXXL'];
+export const JERSEY_SIZES_LETTERS = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
+export const JERSEY_SIZES_NUMERIC = ['36', '38', '40', '42', '44', '46', '48'];
+export const JERSEY_SIZES = JERSEY_SIZES_LETTERS;
+
+export function getJerseySizesForConfig(regConfig) {
+  return regConfig?.standardFields?.jersey_size?.sizeMode === 'NUMERIC'
+    ? JERSEY_SIZES_NUMERIC
+    : JERSEY_SIZES_LETTERS;
+}
 
 export function getCategoriesForSport(sport) {
   return SPORT_CATEGORIES[String(sport || 'cricket').toLowerCase()] || SPORT_CATEGORIES.cricket;

@@ -45,6 +45,9 @@ export function getNormalizedRegForm(raw) {
       enabled,
       required,
       label: String(cur.label || def.defaultLabel),
+      ...(def.key === 'jersey_size'
+        ? { sizeMode: String(cur.sizeMode || 'LETTERS').toUpperCase() === 'NUMERIC' ? 'NUMERIC' : 'LETTERS' }
+        : {}),
     };
   }
   const customFields = Array.isArray(raw?.customFields) ? raw.customFields : [];
@@ -81,6 +84,16 @@ export function RegistrationFormBuilder({ value, onChange }) {
       standardFields: {
         ...config.standardFields,
         [key]: { ...config.standardFields[key], label },
+      },
+    });
+  }
+
+  function updateJerseySizeMode(sizeMode) {
+    onChange({
+      ...config,
+      standardFields: {
+        ...config.standardFields,
+        jersey_size: { ...config.standardFields.jersey_size, sizeMode },
       },
     });
   }
@@ -186,6 +199,31 @@ export function RegistrationFormBuilder({ value, onChange }) {
                         {opt.label}
                       </button>
                     ))}
+                  </div>
+                )}
+
+                {def.key === 'jersey_size' && cur.enabled && (
+                  <div className="space-y-1 pt-1 border-t border-slate-800/80">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Size Options</div>
+                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-900 p-0.5 text-[10px] font-extrabold">
+                      {[
+                        { k: 'LETTERS', label: 'S, M, L, XL...' },
+                        { k: 'NUMERIC', label: '36, 38, 40...' },
+                      ].map((mOpt) => (
+                        <button
+                          key={mOpt.k}
+                          type="button"
+                          onClick={() => updateJerseySizeMode(mOpt.k)}
+                          className={`rounded-md py-1 cursor-pointer transition ${
+                            (cur.sizeMode || 'LETTERS') === mOpt.k
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {mOpt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>

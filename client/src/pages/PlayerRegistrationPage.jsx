@@ -17,7 +17,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { apiRequest, useTournamentLive, withShareKey } from '../lib/api.js';
-import { formatMoney, getCategoriesForSport, JERSEY_SIZES } from '../lib/format.js';
+import { formatMoney, getCategoriesForSport, getJerseySizesForConfig } from '../lib/format.js';
 import { downloadPlayerCardImage } from '../lib/exportSquad.js';
 import { generateUpiQrSvg } from '../lib/image.js';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
@@ -31,7 +31,7 @@ const emptyRegForm = {
   phone: '',
   place: '',
   category: '',
-  jersey_size: 'Medium',
+  jersey_size: '',
   jersey_name: '',
   jersey_number: '',
   payment_screenshot_url: '',
@@ -57,8 +57,16 @@ export function PlayerRegistrationPage() {
   const customFields = regConfig.customFields;
 
   const categories = getCategoriesForSport(tournament?.sport || 'cricket');
+  const jerseySizes = useMemo(() => getJerseySizesForConfig(regConfig), [regConfig]);
   const activeCategory = sf.category.enabled ? form.category || categories[0] || '' : '';
-  const activeJerseySize = sf.jersey_size.enabled ? form.jersey_size : '';
+  const selectedJerseyValid = jerseySizes.includes(form.jersey_size);
+  const activeJerseySize = sf.jersey_size.enabled
+    ? selectedJerseyValid
+      ? form.jersey_size
+      : sf.jersey_size.required
+      ? jerseySizes[1] || jerseySizes[0] || ''
+      : ''
+    : '';
   const paymentCompulsory = Boolean(tournament?.payment_required);
   const showPaymentStep = paymentCompulsory || Number(tournament?.registration_fee) > 0;
 
@@ -497,12 +505,12 @@ export function PlayerRegistrationPage() {
                       <Shirt className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
                       <select
                         required={sf.jersey_size.required}
-                        value={form.jersey_size}
+                        value={activeJerseySize}
                         onChange={(e) => setForm({ ...form, jersey_size: e.target.value })}
                         className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-8 pr-2 py-2.5 text-xs text-white focus:border-amber-400 focus:outline-none"
                       >
                         {!sf.jersey_size.required && <option value="">Optional</option>}
-                        {JERSEY_SIZES.map((sz) => (
+                        {jerseySizes.map((sz) => (
                           <option key={sz} value={sz}>{sz}</option>
                         ))}
                       </select>

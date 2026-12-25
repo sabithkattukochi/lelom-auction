@@ -44,7 +44,9 @@ export function BulkImportModal({ open, onClose, tournament, existingPlayers = [
           phone: pickField(r, ['phone', 'mobile', 'phonenumber', 'contact', 'whatsapp']),
           place: pickField(r, ['place', 'city', 'town', 'location']),
           category: pickField(r, ['category', 'role', 'playingrole', 'playingcategory']) || 'ALLROUNDER',
-          jersey_size: pickField(r, ['jerseysize', 'size']) || 'Medium',
+          jersey_size:
+            pickField(r, ['jerseysize', 'size']) ||
+            (tournament?.registration_form?.standardFields?.jersey_size?.sizeMode === 'NUMERIC' ? '40' : 'M'),
           jersey_name: pickField(r, ['jerseyname', 'shirtname']),
           jersey_number: pickField(r, ['jerseynumber', 'jerseyno', 'number']) || 'NIL',
           auction_set: pickField(r, ['auctionset', 'set', 'pool', 'tier']),

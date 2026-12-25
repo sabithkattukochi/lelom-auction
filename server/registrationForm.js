@@ -4,7 +4,15 @@
  * and define arbitrary custom fields (text, number, select, checkbox, textarea, date).
  */
 
-export const VALID_JERSEY_SIZES = ['Small', 'Medium', 'Large', 'XL', 'XXL', 'XXXL'];
+export const JERSEY_SIZE_LETTERS = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
+export const JERSEY_SIZE_NUMERIC = ['36', '38', '40', '42', '44', '46', '48'];
+export const VALID_JERSEY_SIZES = [
+  ...JERSEY_SIZE_LETTERS,
+  'Small',
+  'Medium',
+  'Large',
+  ...JERSEY_SIZE_NUMERIC,
+];
 export const VALID_CUSTOM_FIELD_TYPES = ['text', 'number', 'select', 'checkbox', 'textarea', 'date'];
 
 export const STANDARD_FIELD_DEFS = [
@@ -25,6 +33,7 @@ export function getDefaultRegistrationFormConfig() {
       enabled: def.defaultEnabled,
       required: def.defaultRequired,
       label: def.defaultLabel,
+      ...(def.key === 'jersey_size' ? { sizeMode: 'LETTERS' } : {}),
     };
   }
   return {
@@ -69,7 +78,14 @@ export function normalizeRegistrationFormConfig(raw) {
       ? true
       : enabled && (incoming.required !== undefined ? Boolean(incoming.required) : def.defaultRequired);
     const label = String(incoming.label || def.defaultLabel).trim() || def.defaultLabel;
-    standardFields[def.key] = { enabled, required, label };
+    standardFields[def.key] = {
+      enabled,
+      required,
+      label,
+      ...(def.key === 'jersey_size'
+        ? { sizeMode: String(incoming.sizeMode || 'LETTERS').toUpperCase() === 'NUMERIC' ? 'NUMERIC' : 'LETTERS' }
+        : {}),
+    };
   }
 
   const seenIds = new Set();
@@ -192,7 +208,14 @@ export function validatePlayerRegistrationSubmission(
   if (sf.jersey_size.enabled && sf.jersey_size.required && !rawJerseySize) {
     return { ok: false, error: `${sf.jersey_size.label} is required.` };
   }
-  if (rawJerseySize && !VALID_JERSEY_SIZES.includes(rawJerseySize)) {
+  const allowedJerseySizes =
+    sf.jersey_size.sizeMode === 'NUMERIC'
+      ? JERSEY_SIZE_NUMERIC
+      : [...JERSEY_SIZE_LETTERS, 'Small', 'Medium', 'Large'];
+  const canonicalJerseySize = rawJerseySize
+    ? allowedJerseySizes.find((s) => s.toLowerCase() === rawJerseySize.toLowerCase()) || ''
+    : '';
+  if (rawJerseySize && !canonicalJerseySize) {
     return { ok: false, error: `Invalid ${sf.jersey_size.label}.` };
   }
   if (sf.jersey_name.enabled && sf.jersey_name.required && !jerseyName) {
@@ -245,7 +268,7 @@ export function validatePlayerRegistrationSubmission(
       phone,
       place,
       category: category || (sf.category.enabled ? '' : 'PLAYER'),
-      jerseySize: rawJerseySize,
+      jerseySize: canonicalJerseySize,
       jerseyName,
       jerseyNumber,
     },

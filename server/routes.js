@@ -22,6 +22,7 @@ import { drawFirstMatchesPerGroup, generateTournamentGroups } from './groupEngin
 import {
   normalizeRegistrationFormConfig,
   sanitizeCustomFieldValues,
+  VALID_JERSEY_SIZES,
   validatePlayerRegistrationSubmission,
 } from './registrationForm.js';
 import {
@@ -1521,6 +1522,7 @@ export function createApiRouter({ broadcastTournament }) {
     const basePrice = b.base_price ? Math.max(50, Number(b.base_price)) : defaultPrice;
     const customFieldsJson = JSON.stringify(sanitizeCustomFieldValues(b.custom_fields));
 
+    const defaultJerseySize = regConfig.standardFields?.jersey_size?.sizeMode === 'NUMERIC' ? '40' : 'M';
     await execute(
       `
       INSERT INTO players (
@@ -1537,7 +1539,7 @@ export function createApiRouter({ broadcastTournament }) {
         normalizePhone(b.phone || ''),
         String(b.place || '').toUpperCase(),
         String(b.category || 'ALLROUNDER').toUpperCase(),
-        String(b.jersey_size || 'Medium'),
+        String(b.jersey_size || defaultJerseySize),
         String(b.jersey_name || '').toUpperCase(),
         String(b.jersey_number || ''),
         finalPhoto,
@@ -1585,9 +1587,10 @@ export function createApiRouter({ broadcastTournament }) {
       const setFallback = getSetBasePrice(t, auctionSet, t.base_bid);
       const basePrice = row?.base_price && Number(row.base_price) >= 50 ? Math.floor(Number(row.base_price)) : setFallback;
       const photoUrl = sanitizeImageUrl(row?.photo_url || '') || makeDefaultAvatarSvg(name);
-      const validSizes = ['Small', 'Medium', 'Large', 'XL', 'XXL', 'XXXL'];
-      const rawSize = String(row?.jersey_size || 'Medium').trim();
-      const jerseySize = validSizes.find((s) => s.toLowerCase() === rawSize.toLowerCase()) || 'Medium';
+      const regConfig = normalizeRegistrationFormConfig(t.registration_form_json);
+      const fallbackSize = regConfig.standardFields?.jersey_size?.sizeMode === 'NUMERIC' ? '40' : 'M';
+      const rawSize = String(row?.jersey_size || fallbackSize).trim();
+      const jerseySize = VALID_JERSEY_SIZES.find((s) => s.toLowerCase() === rawSize.toLowerCase()) || fallbackSize;
 
       await execute(
         `

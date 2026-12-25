@@ -54,7 +54,7 @@ import {
   formatMoney,
   fromDatetimeLocalValue,
   getCategoriesForSport,
-  JERSEY_SIZES,
+  getJerseySizesForConfig,
   SPORTS_LIST,
   toDatetimeLocalValue,
 } from '../lib/format.js';
@@ -110,7 +110,7 @@ const emptyPlayerForm = {
   phone: '',
   place: '',
   category: '',
-  jersey_size: 'Medium',
+  jersey_size: '',
   jersey_name: '',
   jersey_number: '',
   auction_set: '',
@@ -481,6 +481,7 @@ export function AuctioneerConsole() {
         ...playerForm,
         lot_number: playerForm.id && playerForm.lot_number ? Math.max(1, Number(playerForm.lot_number)) : undefined,
         category: playerForm.category || cats[0],
+        jersey_size: playerForm.jersey_size || jerseySizes[1] || jerseySizes[0] || 'M',
         base_price: playerForm.base_price ? Number(playerForm.base_price) : tournament.base_bid,
       };
       if (playerForm.id) {
@@ -603,6 +604,7 @@ export function AuctioneerConsole() {
       : activePlayer?.base_price || tournament.base_bid;
 
   const categories = getCategoriesForSport(tournament.sport);
+  const jerseySizes = getJerseySizesForConfig(tournament.registration_form);
   const auctionSets = tournament.auction_sets || [];
   const inviteUrl = tournament.panel_invite_token
     ? `${window.location.origin}/t/${tournament.code}/join-panel?token=${tournament.panel_invite_token}`
@@ -1531,7 +1533,7 @@ export function AuctioneerConsole() {
                             phone: p.phone || '',
                             place: p.place || '',
                             category: p.category,
-                            jersey_size: p.jersey_size || 'Medium',
+                            jersey_size: p.jersey_size || jerseySizes[1] || jerseySizes[0] || 'M',
                             jersey_name: p.jersey_name || '',
                             jersey_number: p.jersey_number || '',
                             auction_set: p.auction_set || '',
@@ -2893,8 +2895,15 @@ export function AuctioneerConsole() {
             <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Jersey Size *</label>
-                <select value={playerForm.jersey_size} onChange={(e) => setPlayerForm({ ...playerForm, jersey_size: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-white">
-                  {JERSEY_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+                <select
+                  value={playerForm.jersey_size || jerseySizes[1] || jerseySizes[0] || 'M'}
+                  onChange={(e) => setPlayerForm({ ...playerForm, jersey_size: e.target.value })}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-white"
+                >
+                  {playerForm.jersey_size && !jerseySizes.includes(playerForm.jersey_size) && (
+                    <option value={playerForm.jersey_size}>{playerForm.jersey_size}</option>
+                  )}
+                  {jerseySizes.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               </div>
               <div>
