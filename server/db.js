@@ -121,6 +121,7 @@ const PG_SCHEMA_SQL = `
     registration_cap_basis TEXT NOT NULL DEFAULT 'REGISTERED',
     registration_form_json TEXT DEFAULT NULL,
     groups_data_json TEXT DEFAULT NULL,
+    auction_approved INTEGER NOT NULL DEFAULT 0,
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
     leading_team_id INTEGER DEFAULT NULL,
@@ -229,6 +230,7 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_cap_basis TEXT NOT NULL DEFAULT 'REGISTERED';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_form_json TEXT DEFAULT NULL;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS groups_data_json TEXT DEFAULT NULL;
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS auction_approved INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE players ADD COLUMN IF NOT EXISTS is_retained INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE players ADD COLUMN IF NOT EXISTS custom_fields_json TEXT DEFAULT '{}';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS photo_hash TEXT DEFAULT '';
@@ -311,6 +313,7 @@ const SQLITE_SCHEMA_SQL = `
     registration_cap_basis TEXT NOT NULL DEFAULT 'REGISTERED',
     registration_form_json TEXT DEFAULT NULL,
     groups_data_json TEXT DEFAULT NULL,
+    auction_approved INTEGER NOT NULL DEFAULT 0,
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
     leading_team_id INTEGER DEFAULT NULL,
@@ -437,6 +440,7 @@ function openSqliteAt(dbPath) {
   ensureColumn('tournaments', 'registration_cap_basis', "TEXT NOT NULL DEFAULT 'REGISTERED'");
   ensureColumn('tournaments', 'registration_form_json', 'TEXT DEFAULT NULL');
   ensureColumn('tournaments', 'groups_data_json', 'TEXT DEFAULT NULL');
+  ensureColumn('tournaments', 'auction_approved', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('players', 'is_retained', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('players', 'custom_fields_json', "TEXT DEFAULT '{}'");
   ensureColumn('players', 'photo_hash', "TEXT DEFAULT ''");
@@ -782,7 +786,7 @@ async function ensureDbReady() {
         attachDatabasePool(pgPool);
         // Lock-free schema check on cold start avoids DDL lock contention across serverless instances
         const colCheck = await pgPool.query(
-          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'players' AND column_name = 'payment_hash' LIMIT 1"
+          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = 'auction_approved' LIMIT 1"
         );
         if (colCheck.rowCount === 0) {
           await pgPool.query(PG_SCHEMA_SQL);
@@ -1085,6 +1089,7 @@ export async function listTournaments(viewerUser = null) {
       return {
         ...safe,
         ...rewriteTournamentMediaFields(t, parsedSponsors),
+        auction_approved: Boolean(Number(t.auction_approved)),
         visibility,
         ...(canManage ? { share_access_token } : {}),
         canManage,
@@ -1451,6 +1456,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     tournament: {
       ...safeTournament,
       ...rewriteTournamentMediaFields(tournament, parsedSponsors),
+      auction_approved: Boolean(Number(tournament.auction_approved)),
       visibility: normalizeVisibility(tournament.visibility),
       organiser_whatsapp: organiserWhatsapp,
       ...(includeOrganizerPrivate ? { panel_invite_token, share_access_token } : {}),

@@ -25,6 +25,7 @@ import {
   Crown,
   Download,
   FileSpreadsheet,
+  FileText,
   ImageDown,
   Flame,
   Trophy,
@@ -35,6 +36,7 @@ import {
 import { useTournamentLive, withShareKey } from '../lib/api.js';
 import { buildTournamentPath, formatMoney, formatNumber } from '../lib/format.js';
 import { AuthModal } from '../components/AuthModal.jsx';
+import { PlayerCardsPdfModal } from '../components/PlayerCardsPdfModal.jsx';
 import {
   downloadAllTeamsCsv,
   downloadAllTeamsExcel,
@@ -67,6 +69,7 @@ export function TournamentViewPage() {
   const [selectedTeamId, setSelectedTeamId] = useState(null);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
   const [showShare, setShowShare] = useState(false);
+  const [showCardsPdfModal, setShowCardsPdfModal] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
 
   const tournament = snapshot?.tournament;
@@ -502,20 +505,31 @@ export function TournamentViewPage() {
         {tab === 'PLAYERS' && (
           <div className="space-y-4">
             <SponsorDisplay tournament={tournament} placement="PLAYERS" variant="strip" />
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-2xl font-black uppercase text-white">Players</h2>
-              {regOpen ? (
-                <Link
-                  to={withShareKey(`/t/${tournament.code}/register`)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
-                >
-                  <UserPlus className="h-3.5 w-3.5" /> Register New Player
-                </Link>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-300">
-                  <Lock className="h-3.5 w-3.5" /> Registrations Closed
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {players.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCardsPdfModal(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-400/25 cursor-pointer"
+                  >
+                    <FileText className="h-3.5 w-3.5" /> Cards PDF
+                  </button>
+                )}
+                {regOpen ? (
+                  <Link
+                    to={withShareKey(`/t/${tournament.code}/register`)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" /> Register New Player
+                  </Link>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-300">
+                    <Lock className="h-3.5 w-3.5" /> Registrations Closed
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Most Expensive Player Highlight */}
@@ -1106,6 +1120,14 @@ export function TournamentViewPage() {
       <ShareTournamentModal
         tournament={showShare ? tournament : null}
         onClose={() => setShowShare(false)}
+      />
+      <PlayerCardsPdfModal
+        open={showCardsPdfModal}
+        onClose={() => setShowCardsPdfModal(false)}
+        tournament={tournament}
+        allPlayers={players}
+        filteredPlayers={filteredPlayers}
+        isOrganizer={false}
       />
     </div>
   );

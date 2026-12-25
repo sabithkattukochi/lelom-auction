@@ -31,7 +31,12 @@ export async function apiRequest(path, options = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    err.code = data.code || '';
+    err.whatsappUrl = data.whatsappUrl || '';
+    err.data = data;
+    throw err;
   }
   return data;
 }

@@ -18,6 +18,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  Unlock,
   UserCheck,
   UserPlus,
   Users,
@@ -246,6 +247,28 @@ export function SuperAdminPage() {
       setNotice(`${code} visibility changed to ${visibility}.`);
     } catch (err) {
       setError(err.message || 'Failed to update visibility.');
+    } finally {
+      setBusyKey('');
+    }
+  }
+
+  async function handleAuctionApproval(code, approved) {
+    setError('');
+    setNotice('');
+    setBusyKey(`approve:${code}`);
+    try {
+      const data = await apiRequest(`/super-admin/tournaments/${code}/auction-approval`, {
+        method: 'POST',
+        body: JSON.stringify({ approved }),
+      });
+      if (data?.overview) setOverview(data.overview);
+      setNotice(
+        approved
+          ? `Approved & unlocked live auction for ${code}.`
+          : `Locked live auction for ${code}.`
+      );
+    } catch (err) {
+      setError(err.message || 'Failed to update auction approval.');
     } finally {
       setBusyKey('');
     }
@@ -590,13 +613,14 @@ export function SuperAdminPage() {
             )}
 
             {/* Stats Summary */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
               {[
                 { label: 'Total Tournaments', val: stats.totalTournaments ?? 0, color: 'text-amber-400' },
+                { label: 'Pending Approval', val: stats.pendingAuctionApproval ?? 0, color: 'text-rose-400' },
                 { label: 'Live Auctions', val: stats.liveTournaments ?? 0, color: 'text-emerald-400' },
                 { label: 'Registered Users', val: stats.totalUsers ?? 0, color: 'text-sky-400' },
                 { label: 'Total Teams', val: stats.totalTeams ?? 0, color: 'text-purple-400' },
-                { label: 'Total Players', val: stats.totalPlayers ?? 0, color: 'text-rose-400' },
+                { label: 'Total Players', val: stats.totalPlayers ?? 0, color: 'text-amber-300' },
               ].map((s) => (
                 <div key={s.label} className="rounded-2xl border border-slate-800 bg-[#131722] p-4">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{s.label}</div>
@@ -695,6 +719,23 @@ export function SuperAdminPage() {
                               >
                                 {t.status}
                               </span>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                                  t.auction_approved
+                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                    : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                                }`}
+                              >
+                                {t.auction_approved ? (
+                                  <>
+                                    <ShieldCheck className="h-3 w-3" /> Auction Approved
+                                  </>
+                                ) : (
+                                  <>
+                                    <Lock className="h-3 w-3" /> Auction Locked
+                                  </>
+                                )}
+                              </span>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
@@ -718,6 +759,27 @@ export function SuperAdminPage() {
 
                           {/* Primary Actions */}
                           <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={busyKey === `approve:${t.code}`}
+                              onClick={() => handleAuctionApproval(t.code, !t.auction_approved)}
+                              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black uppercase shadow cursor-pointer disabled:opacity-50 ${
+                                t.auction_approved
+                                  ? 'border border-rose-500/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
+                                  : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                              }`}
+                            >
+                              {t.auction_approved ? (
+                                <>
+                                  <Lock className="h-4 w-4" /> Lock Auction
+                                </>
+                              ) : (
+                                <>
+                                  <Unlock className="h-4 w-4" /> Approve Auction
+                                </>
+                              )}
+                            </button>
+
                             <Link
                               to={`/t/${t.code}/console`}
                               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 shadow"

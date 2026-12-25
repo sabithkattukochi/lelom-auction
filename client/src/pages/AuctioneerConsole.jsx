@@ -29,7 +29,9 @@ import {
   Pencil,
   Copy,
   Download,
+  FileText,
   LogIn,
+  MessageCircle,
   Trophy,
   Timer,
   Hand,
@@ -80,6 +82,8 @@ import { SPONSOR_PLACEMENTS } from '../components/SponsorDisplay.jsx';
 import { GroupDrawPanel } from '../components/GroupDrawPanel.jsx';
 import { getNormalizedRegForm, RegistrationFormBuilder } from '../components/RegistrationFormBuilder.jsx';
 import { ColoredDateTimeInput } from '../components/ColoredDateTimeInput.jsx';
+import { PlayerCardsPdfModal } from '../components/PlayerCardsPdfModal.jsx';
+import { buildDeveloperWhatsAppUrl } from '../components/AppFooter.jsx';
 
 const emptyTeamForm = {
   id: null,
@@ -140,6 +144,8 @@ export function AuctioneerConsole() {
   const [copiedPaddleId, setCopiedPaddleId] = useState(null);
   const [playerSetFilter, setPlayerSetFilter] = useState('ALL');
   const [showShare, setShowShare] = useState(false);
+  const [showCardsPdfModal, setShowCardsPdfModal] = useState(false);
+  const [approvalLockModal, setApprovalLockModal] = useState(null);
 
   // Players tab state
   const [playerApprovalFilter, setPlayerApprovalFilter] = useState('PENDING'); // PENDING | APPROVED | REJECTED | ALL
@@ -262,6 +268,20 @@ export function AuctioneerConsole() {
     });
   }, [players, playerApprovalFilter, playerSetFilter]);
 
+  function promptDeveloperApproval(customMessage = '', customWhatsappUrl = '') {
+    const tName = tournament?.name || 'Tournament';
+    const tCode = tournament?.code || code;
+    const defaultWa = buildDeveloperWhatsAppUrl(
+      `Hi, please approve & unlock live auction for tournament "${tName}" (Code: ${tCode}) on LELOM.`
+    );
+    setApprovalLockModal({
+      message:
+        customMessage ||
+        'Auction bidding and selling are locked until approved by the developer. Please contact the developer on WhatsApp to unlock your live auction.',
+      whatsappUrl: customWhatsappUrl || defaultWa,
+    });
+  }
+
   async function apiCall(path, method = 'POST', body = {}) {
     setActionError('');
     setBusy(true);
@@ -275,8 +295,31 @@ export function AuctioneerConsole() {
       }
       return data;
     } catch (err) {
-      setActionError(err.message);
+      if (err.code === 'AUCTION_APPROVAL_REQUIRED') {
+        promptDeveloperApproval(err.message, err.whatsappUrl);
+      } else {
+        setActionError(err.message);
+      }
       throw err;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSuperAdminApproveAuction(approved = true) {
+    setActionError('');
+    setBusy(true);
+    try {
+      const data = await apiRequest(`/super-admin/tournaments/${code}/auction-approval`, {
+        method: 'POST',
+        body: JSON.stringify({ approved }),
+      });
+      if (data?.snapshot?.tournament) {
+        setSnapshot((prev) => ({ ...data.snapshot, isOrganizer: prev?.isOrganizer ?? true, isCreator: prev?.isCreator }));
+      }
+      if (approved) setApprovalLockModal(null);
+    } catch (err) {
+      setActionError(err.message);
     } finally {
       setBusy(false);
     }
@@ -295,6 +338,10 @@ export function AuctioneerConsole() {
   }
 
   async function handleSelectPlayer(payload = {}) {
+    if (!tournament?.auction_approved) {
+      promptDeveloperApproval();
+      return;
+    }
     try {
       const effectiveMode = String(payload.mode || tournament?.avail_mode || 'NEXT').toUpperCase();
       await apiCall('/auction/select-player', 'POST', { ...payload, auctionSet: selectedSet });
@@ -307,6 +354,10 @@ export function AuctioneerConsole() {
   }
 
   async function handleBidForTeam(teamId, overrideAmount = null) {
+    if (!tournament?.auction_approved) {
+      promptDeveloperApproval();
+      return;
+    }
     try {
       await apiCall('/auction/bid', 'POST', {
         teamId,
@@ -320,6 +371,10 @@ export function AuctioneerConsole() {
   }
 
   async function handleSold() {
+    if (!tournament?.auction_approved) {
+      promptDeveloperApproval();
+      return;
+    }
     try {
       await apiCall('/auction/sold', 'POST');
       if (soundOn) playSoldGavel();
@@ -329,6 +384,10 @@ export function AuctioneerConsole() {
   }
 
   async function handleUnsold() {
+    if (!tournament?.auction_approved) {
+      promptDeveloperApproval();
+      return;
+    }
     try {
       await apiCall('/auction/unsold', 'POST');
       if (soundOn) playUnsoldTone();
@@ -338,6 +397,10 @@ export function AuctioneerConsole() {
   }
 
   async function handleUndoSold(playerId = null) {
+    if (!tournament?.auction_approved) {
+      promptDeveloperApproval();
+      return;
+    }
     try {
       await apiCall('/auction/undo-sold', 'POST', playerId ? { playerId } : {});
     } catch {
@@ -356,12 +419,17 @@ export function AuctioneerConsole() {
 
   // Stage keyboard shortcuts: N = Next, S = Sold, U = Unsold, Z = Undo Bid, 1-9 = Bid for Team #1..9
   useEffect(() => {
-    if (!isOrganizer || tab !== 'STAGE' || showPlayerModal || showBulkImport || retainTarget || cropJob) return undefined;
+    if (!isOrganizer || tab !== 'STAGE' || showPlayerModal || showBulkImport || retainTarget || cropJob || approvalLockModal || showCardsPdfModal) return undefined;
     function onKeyDown(e) {
       const tag = String(e.target?.tagName || '').toUpperCase();
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
       if (e.metaKey || e.ctrlKey || e.altKey || busy) return;
       const k = e.key.toLowerCase();
+      if (!tournament?.auction_approved && ['n', 's', 'u'].includes(k)) {
+        e.preventDefault();
+        promptDeveloperApproval();
+        return;
+      }
       if (k === 'n') {
         e.preventDefault();
         handleSelectPlayer({});
@@ -644,6 +712,43 @@ export function AuctioneerConsole() {
         {/* TAB 1: LIVE STAGE (WITH CONFETTI, DRAW, RANDOM & MANUAL PLAYER SELECTION) */}
         {tab === 'STAGE' && (
           <div className="space-y-4">
+            {!tournament.auction_approved && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/45 bg-gradient-to-r from-rose-500/15 via-amber-500/10 to-[#131722] px-4 py-3 text-xs">
+                <div className="flex items-start gap-2.5">
+                  <Lock className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-black uppercase tracking-wider text-rose-200">
+                      Auction Locked — Developer Approval Required
+                    </div>
+                    <p className="text-[11px] text-slate-300 mt-0.5">
+                      You can manage players, teams &amp; settings now. Bidding and selling stay locked until approved by the developer.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={buildDeveloperWhatsAppUrl(
+                      `Hi, please approve & unlock live auction for tournament "${tournament.name}" (Code: ${tournament.code}) on LELOM.`
+                    )}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black uppercase text-slate-950 hover:bg-emerald-400 shadow"
+                  >
+                    <MessageCircle className="h-4 w-4" /> Contact Developer on WhatsApp
+                  </a>
+                  {user?.isSuperAdmin && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSuperAdminApproveAuction(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Unlock className="h-3.5 w-3.5" /> Super Admin: Approve &amp; Unlock
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-amber-400/10 px-4 py-2.5 text-xs">
               {mostExpensive ? (
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -867,7 +972,7 @@ export function AuctioneerConsole() {
 
                     <div className="grid grid-cols-2 gap-2.5">
                       <button
-                        disabled={busy || !leadingTeam}
+                        disabled={busy || (Boolean(tournament.auction_approved) && !leadingTeam)}
                         onClick={handleSold}
                         className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3.5 text-sm font-black uppercase text-slate-950 hover:bg-emerald-400 disabled:opacity-40 cursor-pointer"
                       >
@@ -953,7 +1058,7 @@ export function AuctioneerConsole() {
                   />
                   <button
                     type="button"
-                    disabled={busy || !activePlayer || !manualTeamId || !customBid}
+                    disabled={tournament.auction_approved ? (busy || !activePlayer || !manualTeamId || !customBid) : busy}
                     onClick={() => handleBidForTeam(Number(manualTeamId), Number(customBid))}
                     className="col-span-3 rounded-xl bg-amber-400 px-2 py-2 text-xs font-black text-slate-950 hover:bg-amber-300 disabled:opacity-40 cursor-pointer"
                   >
@@ -1032,7 +1137,8 @@ export function AuctioneerConsole() {
                       const isLeading = tournament.leading_team_id === tm.id;
                       const hasPaddle = paddleRequests.some((pr) => Number(pr.teamId) === tm.id);
                       const cannotAfford = targetAmount > tm.maxAllowedBid;
-                      const disabled = busy || !activePlayer || isLeading || tm.isSquadFull || cannotAfford;
+                      const lockedMode = !tournament.auction_approved;
+                      const disabled = lockedMode ? busy : busy || !activePlayer || isLeading || tm.isSquadFull || cannotAfford;
                       return (
                         <button
                           key={tm.id}
@@ -1262,12 +1368,21 @@ export function AuctioneerConsole() {
                   Registration Link →
                 </Link>
                 {players.length > 0 && (
-                  <button
-                    onClick={handleExportCsv}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-amber-400 cursor-pointer"
-                  >
-                    <Download className="h-3.5 w-3.5" /> Export CSV
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setShowCardsPdfModal(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-400/25 cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5" /> Player Cards PDF
+                    </button>
+                    <button
+                      onClick={handleExportCsv}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-amber-400 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Export CSV
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -2897,6 +3012,67 @@ export function AuctioneerConsole() {
         tournament={showShare ? tournament : null}
         onClose={() => setShowShare(false)}
       />
+      <PlayerCardsPdfModal
+        open={showCardsPdfModal}
+        onClose={() => setShowCardsPdfModal(false)}
+        tournament={tournament}
+        allPlayers={players}
+        filteredPlayers={managedPlayers}
+        isOrganizer
+      />
+      {approvalLockModal && (
+        <div
+          onClick={() => setApprovalLockModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-rose-500/40 bg-[#131722] p-6 shadow-2xl space-y-4 text-center"
+          >
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/15 border border-rose-500/35 text-rose-400">
+              <Lock className="h-7 w-7" />
+            </div>
+            <div>
+              <h3 className="font-display text-2xl font-black uppercase text-white">
+                Contact Developer to Start Auction
+              </h3>
+              <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                {approvalLockModal.message}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 px-4 py-2.5 text-xs text-slate-300">
+              Tournament: <strong className="text-white">{tournament.name}</strong> ({tournament.code})
+            </div>
+            <div className="space-y-2 pt-1">
+              <a
+                href={approvalLockModal.whatsappUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3.5 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-emerald-400 shadow-lg"
+              >
+                <MessageCircle className="h-4 w-4" /> Contact Developer on WhatsApp
+              </a>
+              {user?.isSuperAdmin && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleSuperAdminApproveAuction(true)}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-400 py-3 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+                >
+                  <Unlock className="h-4 w-4" /> Super Admin: Approve &amp; Unlock Now
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setApprovalLockModal(null)}
+                className="w-full rounded-2xl border border-slate-700 bg-slate-900 py-2.5 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

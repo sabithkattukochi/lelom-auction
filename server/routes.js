@@ -28,6 +28,7 @@ import {
   extractBearerUser,
   generateInviteToken,
   generateOtpCode,
+  getSuperAdminPhones,
   hashOtp,
   hashPassword,
   isSuperAdminSession,
@@ -233,6 +234,25 @@ export function createApiRouter({ broadcastTournament }) {
       return false;
     }
     return true;
+  }
+
+  function getDeveloperWhatsappNumber() {
+    const explicit = normalizePhone(process.env.DEVELOPER_WHATSAPP || '');
+    const source = explicit.length >= 7 ? explicit : getSuperAdminPhones()[0] || '7907740075';
+    const digits = String(source).replace(/\D/g, '');
+    return digits.length === 10 ? `91${digits}` : digits || '917907740075';
+  }
+
+  function requireAuctionApproved(tournament, res) {
+    if (Number(tournament?.auction_approved) === 1) return true;
+    const waNumber = getDeveloperWhatsappNumber();
+    const msg = `Hi, please approve & unlock live auction for tournament "${tournament.name}" (Code: ${tournament.code}) on LELOM.`;
+    res.status(403).json({
+      code: 'AUCTION_APPROVAL_REQUIRED',
+      error: 'Auction bidding and selling are locked until approved by the developer. Please contact the developer on WhatsApp.',
+      whatsappUrl: `https://wa.me/${waNumber}?text=${encodeURIComponent(msg)}`,
+    });
+    return false;
   }
 
   async function requireViewerAccess(tournament, req, res) {
@@ -1335,6 +1355,7 @@ export function createApiRouter({ broadcastTournament }) {
   router.post('/tournaments/:code/teams/:teamId/paddle-raise', paddleRaiseLimiter, async (req, res) => {
     const t = await requireTournament(req, res);
     if (!t) return;
+    if (!requireAuctionApproved(t, res)) return;
     const { paddleToken } = req.body || {};
     const teamRow = await queryOne('SELECT * FROM teams WHERE id = ? AND tournament_id = ?', [req.params.teamId, t.id]);
     if (!teamRow || !teamRow.paddle_token || String(paddleToken || '') !== teamRow.paddle_token) {
@@ -1757,6 +1778,7 @@ export function createApiRouter({ broadcastTournament }) {
     const t = await requireTournament(req, res);
     if (!t) return;
     if (!(await requireOrganizer(t, req, res))) return;
+    if (!requireAuctionApproved(t, res)) return;
 
     const { playerId, mode, auctionSet = '' } = req.body || {};
     const upperMode = String(mode || t.avail_mode || 'NEXT').toUpperCase();
@@ -1833,6 +1855,7 @@ export function createApiRouter({ broadcastTournament }) {
     const t = await requireTournament(req, res);
     if (!t) return;
     if (!(await requireOrganizer(t, req, res))) return;
+    if (!requireAuctionApproved(t, res)) return;
 
     const { teamId, amount } = req.body || {};
     const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true });
@@ -1931,6 +1954,7 @@ export function createApiRouter({ broadcastTournament }) {
     const t = await requireTournament(req, res);
     if (!t) return;
     if (!(await requireOrganizer(t, req, res))) return;
+    if (!requireAuctionApproved(t, res)) return;
 
     if (!t.active_player_id || !t.leading_team_id || !t.current_bid) {
       return res.status(400).json({ error: 'Need an active player and leading bid to mark SOLD.' });
@@ -1982,6 +2006,7 @@ export function createApiRouter({ broadcastTournament }) {
     const t = await requireTournament(req, res);
     if (!t) return;
     if (!(await requireOrganizer(t, req, res))) return;
+    if (!requireAuctionApproved(t, res)) return;
 
     const requestedId = req.body?.playerId ? Number(req.body.playerId) : null;
     const soldPlayer = requestedId
@@ -2034,6 +2059,7 @@ export function createApiRouter({ broadcastTournament }) {
     const t = await requireTournament(req, res);
     if (!t) return;
     if (!(await requireOrganizer(t, req, res))) return;
+    if (!requireAuctionApproved(t, res)) return;
     if (!t.active_player_id) return res.status(400).json({ error: 'No active player on stage.' });
 
     const player = await queryOne('SELECT * FROM players WHERE id = ? AND tournament_id = ?', [t.active_player_id, t.id]);
@@ -2284,6 +2310,7 @@ export function createApiRouter({ broadcastTournament }) {
           name: t.name,
           sport: t.sport,
           status: t.status,
+          auction_approved: Boolean(Number(t.auction_approved)),
           visibility: normalizeVisibility(t.visibility),
           venue: t.venue,
           date_time: t.date_time,
@@ -2305,6 +2332,7 @@ export function createApiRouter({ broadcastTournament }) {
       stats: {
         totalTournaments: tournaments.length,
         liveTournaments: tournaments.filter((t) => t.status === 'LIVE').length,
+        pendingAuctionApproval: tournaments.filter((t) => !t.auction_approved).length,
         totalUsers: allUsers.length,
         totalPlayers: tournaments.reduce((sum, t) => sum + t.playersCount, 0),
         totalTeams: tournaments.reduce((sum, t) => sum + t.teamsCount, 0),
@@ -2415,6 +2443,28 @@ export function createApiRouter({ broadcastTournament }) {
     await execute('UPDATE tournaments SET visibility = ? WHERE id = ?', [vis, t.id]);
     await emitSnapshot(t.code);
     res.json(await buildSuperAdminOverview(admin));
+  });
+
+  router.post('/super-admin/tournaments/:code/auction-approval', async (req, res) => {
+    const admin = await requireSuperAdmin(req, res);
+    if (!admin) return;
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    const approved = req.body?.approved !== false;
+    await execute('UPDATE tournaments SET auction_approved = ? WHERE id = ?', [approved ? 1 : 0, t.id]);
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: admin,
+      action: approved ? 'SUPER_ADMIN_APPROVE_AUCTION' : 'SUPER_ADMIN_LOCK_AUCTION',
+      details: `Super Admin (${admin.phone}) ${approved ? 'approved & unlocked' : 'locked'} live auction`,
+    });
+    await emitSnapshot(t.code);
+    res.json({
+      ok: true,
+      auction_approved: approved,
+      snapshot: await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }),
+      overview: await buildSuperAdminOverview(admin),
+    });
   });
 
   router.delete('/super-admin/tournaments/:code', async (req, res) => {

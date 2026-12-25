@@ -1,8 +1,12 @@
 import { MessageCircle } from 'lucide-react';
 
-const DEVELOPER_WHATSAPP_URL =
-  'https://wa.me/917907740075?text=' +
-  encodeURIComponent('Hi Sabith, I would like to contact you regarding LELOM Auction.');
+export function buildDeveloperWhatsAppUrl(
+  message = 'Hi Sabith, I would like to contact you regarding LELOM Auction.'
+) {
+  return `https://wa.me/917907740075?text=${encodeURIComponent(message)}`;
+}
+
+const DEVELOPER_WHATSAPP_URL = buildDeveloperWhatsAppUrl();
 
 export function AppFooter({ className = '' }) {
   return (
