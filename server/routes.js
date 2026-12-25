@@ -1078,6 +1078,35 @@ export function createApiRouter({ broadcastTournament }) {
       ]
     );
 
+    // Sync unsold default-priced players with the updated Minimum Bid / Set Base Prices
+    const nextBaseBid = b.base_bid !== undefined ? Math.max(50, Number(b.base_bid)) : t.base_bid;
+    let nextSetMap = {};
+    try {
+      nextSetMap = JSON.parse(setBasePricesJson || '{}') || {};
+    } catch {
+      nextSetMap = {};
+    }
+    if (b.reset_custom_base_prices) {
+      await execute(
+        "UPDATE players SET has_custom_base_price = 0, base_price = ? WHERE tournament_id = ? AND auction_status != 'SOLD'",
+        [nextBaseBid, t.id]
+      );
+    } else {
+      await execute(
+        "UPDATE players SET base_price = ? WHERE tournament_id = ? AND has_custom_base_price = 0 AND auction_status != 'SOLD'",
+        [nextBaseBid, t.id]
+      );
+    }
+    for (const [sName, sPrice] of Object.entries(nextSetMap)) {
+      const numPrice = Number(sPrice);
+      if (Number.isFinite(numPrice) && numPrice >= 50) {
+        await execute(
+          "UPDATE players SET base_price = ? WHERE tournament_id = ? AND has_custom_base_price = 0 AND auction_status != 'SOLD' AND auction_set = ?",
+          [Math.floor(numPrice), t.id, sName]
+        );
+      }
+    }
+
     await recordAuditLog({
       tournamentId: t.id,
       user: req._authUser,
@@ -1457,13 +1486,15 @@ export function createApiRouter({ broadcastTournament }) {
     const paymentStatus = paymentScreenshotUrl ? 'SUBMITTED' : t.payment_required ? 'SUBMITTED' : 'OPTIONAL_SKIPPED';
     const customFieldsJson = JSON.stringify(validation.customFields || {});
 
+    const auctionSetReg = String(b.auction_set || '');
+    const defaultRegBasePrice = getSetBasePrice(t, auctionSetReg, t.base_bid);
     const inserted = await insertRow(
       `
       INSERT INTO players (
         tournament_id, lot_number, player_code, name, phone, place, category,
         jersey_size, jersey_name, jersey_number, photo_url, photo_hash, payment_screenshot_url, payment_hash,
-        payment_status, approval_status, auction_status, auction_set, base_price, custom_fields_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 'YET_TO_CALL', ?, ?, ?)
+        payment_status, approval_status, auction_status, auction_set, base_price, has_custom_base_price, custom_fields_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 'YET_TO_CALL', ?, ?, 0, ?)
     `,
       [
         t.id,
@@ -1481,8 +1512,8 @@ export function createApiRouter({ broadcastTournament }) {
         paymentScreenshotUrl,
         mediaDigest(paymentScreenshotUrl),
         paymentStatus,
-        String(b.auction_set || ''),
-        t.base_bid,
+        auctionSetReg,
+        defaultRegBasePrice,
         customFieldsJson,
       ]
     );
@@ -1519,7 +1550,9 @@ export function createApiRouter({ broadcastTournament }) {
     const playerCode = String(b.player_code || `${t.sport.slice(0, 2).toUpperCase()}-${String(lotNumber).padStart(3, '0')}`);
     const auctionSet = String(b.auction_set || '');
     const defaultPrice = getSetBasePrice(t, auctionSet, t.base_bid);
-    const basePrice = b.base_price ? Math.max(50, Number(b.base_price)) : defaultPrice;
+    const hasCustomBasePrice =
+      b.base_price !== undefined && b.base_price !== '' && b.base_price !== null && Number(b.base_price) >= 50 ? 1 : 0;
+    const basePrice = hasCustomBasePrice ? Math.floor(Number(b.base_price)) : defaultPrice;
     const customFieldsJson = JSON.stringify(sanitizeCustomFieldValues(b.custom_fields));
 
     const defaultJerseySize = regConfig.standardFields?.jersey_size?.sizeMode === 'NUMERIC' ? '40' : 'M';
@@ -1528,8 +1561,8 @@ export function createApiRouter({ broadcastTournament }) {
       INSERT INTO players (
         tournament_id, lot_number, player_code, name, phone, place, category,
         jersey_size, jersey_name, jersey_number, photo_url, photo_hash, payment_status,
-        approval_status, auction_status, auction_set, base_price, stats_text, custom_fields_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ORGANISER_ADDED', 'APPROVED', 'YET_TO_CALL', ?, ?, ?, ?)
+        approval_status, auction_status, auction_set, base_price, has_custom_base_price, stats_text, custom_fields_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ORGANISER_ADDED', 'APPROVED', 'YET_TO_CALL', ?, ?, ?, ?, ?)
     `,
       [
         t.id,
@@ -1546,6 +1579,7 @@ export function createApiRouter({ broadcastTournament }) {
         mediaDigest(finalPhoto),
         auctionSet,
         basePrice,
+        hasCustomBasePrice,
         String(b.stats_text || ''),
         customFieldsJson,
       ]
@@ -1585,7 +1619,8 @@ export function createApiRouter({ broadcastTournament }) {
       const playerCode = `${t.sport.slice(0, 2).toUpperCase()}-${String(lotNumber).padStart(3, '0')}`;
       const auctionSet = String(row?.auction_set || '').trim();
       const setFallback = getSetBasePrice(t, auctionSet, t.base_bid);
-      const basePrice = row?.base_price && Number(row.base_price) >= 50 ? Math.floor(Number(row.base_price)) : setFallback;
+      const hasCustomBase = Boolean(row?.base_price && Number(row.base_price) >= 50);
+      const basePrice = hasCustomBase ? Math.floor(Number(row.base_price)) : setFallback;
       const photoUrl = sanitizeImageUrl(row?.photo_url || '') || makeDefaultAvatarSvg(name);
       const regConfig = normalizeRegistrationFormConfig(t.registration_form_json);
       const fallbackSize = regConfig.standardFields?.jersey_size?.sizeMode === 'NUMERIC' ? '40' : 'M';
@@ -1597,8 +1632,8 @@ export function createApiRouter({ broadcastTournament }) {
         INSERT INTO players (
           tournament_id, lot_number, player_code, name, phone, place, category,
           jersey_size, jersey_name, jersey_number, photo_url, photo_hash, payment_status,
-          approval_status, auction_status, auction_set, base_price, stats_text
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ORGANISER_ADDED', 'APPROVED', 'YET_TO_CALL', ?, ?, ?)
+          approval_status, auction_status, auction_set, base_price, has_custom_base_price, stats_text
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ORGANISER_ADDED', 'APPROVED', 'YET_TO_CALL', ?, ?, ?, ?)
       `,
         [
           t.id,
@@ -1615,6 +1650,7 @@ export function createApiRouter({ broadcastTournament }) {
           mediaDigest(photoUrl),
           auctionSet,
           basePrice,
+          hasCustomBase ? 1 : 0,
           String(row?.stats_text || '').trim(),
         ]
       );
@@ -1713,12 +1749,31 @@ export function createApiRouter({ broadcastTournament }) {
     const nextPhotoUrl =
       b.photo_url !== undefined ? resolveUpdatedImageUrl(b.photo_url, p.photo_url, sanitizeImageUrl) : p.photo_url;
 
+    const nextSet = b.auction_set !== undefined ? String(b.auction_set) : p.auction_set;
+    const defaultPriceForSet = getSetBasePrice(t, nextSet, t.base_bid);
+    let nextHasCustomBase = Number(p.has_custom_base_price) || 0;
+    let nextBasePrice = p.base_price;
+    if (b.base_price === '' || b.base_price === null) {
+      nextHasCustomBase = 0;
+      nextBasePrice = defaultPriceForSet;
+    } else if (b.base_price !== undefined && Number.isFinite(Number(b.base_price))) {
+      const incomingNum = Math.max(50, Math.floor(Number(b.base_price)));
+      if (!nextHasCustomBase && incomingNum === Number(p.base_price)) {
+        nextBasePrice = defaultPriceForSet;
+      } else {
+        nextHasCustomBase = 1;
+        nextBasePrice = incomingNum;
+      }
+    } else if (!nextHasCustomBase) {
+      nextBasePrice = defaultPriceForSet;
+    }
+
     await execute(
       `
       UPDATE players SET
         lot_number = ?, name = ?, phone = ?, place = ?, category = ?,
         jersey_size = ?, jersey_name = ?, jersey_number = ?, photo_url = ?, photo_hash = ?,
-        auction_set = ?, base_price = ?, approval_status = ?, stats_text = ?, custom_fields_json = ?
+        auction_set = ?, base_price = ?, has_custom_base_price = ?, approval_status = ?, stats_text = ?, custom_fields_json = ?
       WHERE id = ?
     `,
       [
@@ -1732,8 +1787,9 @@ export function createApiRouter({ broadcastTournament }) {
         b.jersey_number !== undefined ? String(b.jersey_number) : p.jersey_number,
         nextPhotoUrl,
         mediaDigest(nextPhotoUrl),
-        b.auction_set !== undefined ? String(b.auction_set) : p.auction_set,
-        b.base_price !== undefined ? Math.max(50, Number(b.base_price)) : p.base_price,
+        nextSet,
+        nextBasePrice,
+        nextHasCustomBase,
         nextApproval,
         b.stats_text !== undefined ? String(b.stats_text) : p.stats_text,
         nextCustomFieldsJson,

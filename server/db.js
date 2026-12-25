@@ -183,6 +183,7 @@ const PG_SCHEMA_SQL = `
     auction_status TEXT NOT NULL DEFAULT 'YET_TO_CALL',
     auction_set TEXT DEFAULT '',
     base_price INTEGER NOT NULL DEFAULT 1000,
+    has_custom_base_price INTEGER NOT NULL DEFAULT 0,
     sold_price INTEGER NOT NULL DEFAULT 0,
     sold_team_id INTEGER DEFAULT NULL,
     sold_at TEXT DEFAULT NULL,
@@ -237,6 +238,7 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE players ADD COLUMN IF NOT EXISTS custom_fields_json TEXT DEFAULT '{}';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS photo_hash TEXT DEFAULT '';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS payment_hash TEXT DEFAULT '';
+  ALTER TABLE players ADD COLUMN IF NOT EXISTS has_custom_base_price INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT DEFAULT '';
   CREATE INDEX IF NOT EXISTS idx_players_tournament_lot ON players(tournament_id, lot_number, id);
   CREATE INDEX IF NOT EXISTS idx_teams_tournament ON teams(tournament_id, id);
@@ -379,6 +381,7 @@ const SQLITE_SCHEMA_SQL = `
     auction_status TEXT NOT NULL DEFAULT 'YET_TO_CALL',
     auction_set TEXT DEFAULT '',
     base_price INTEGER NOT NULL DEFAULT 1000,
+    has_custom_base_price INTEGER NOT NULL DEFAULT 0,
     sold_price INTEGER NOT NULL DEFAULT 0,
     sold_team_id INTEGER DEFAULT NULL,
     sold_at TEXT DEFAULT NULL,
@@ -449,6 +452,7 @@ function openSqliteAt(dbPath) {
   ensureColumn('players', 'custom_fields_json', "TEXT DEFAULT '{}'");
   ensureColumn('players', 'photo_hash', "TEXT DEFAULT ''");
   ensureColumn('players', 'payment_hash', "TEXT DEFAULT ''");
+  ensureColumn('players', 'has_custom_base_price', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('users', 'password_hash', "TEXT DEFAULT ''");
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_players_tournament_lot ON players(tournament_id, lot_number, id);
@@ -711,7 +715,7 @@ async function migrateBlobSqliteToPostgresIfEmpty() {
             `INSERT INTO players (
               id, tournament_id, lot_number, player_code, name, phone, place, category,
               jersey_size, jersey_name, jersey_number, photo_url, photo_hash, payment_screenshot_url, payment_hash,
-              payment_status, approval_status, auction_status, auction_set, base_price,
+              payment_status, approval_status, auction_status, auction_set, base_price, has_custom_base_price,
               sold_price, sold_team_id, sold_at, is_retained, stats_text, custom_fields_json, created_at
             ) VALUES (
               $1,$2,$3,$4,$5,$6,$7,$8,
@@ -790,7 +794,7 @@ async function ensureDbReady() {
         attachDatabasePool(pgPool);
         // Lock-free schema check on cold start avoids DDL lock contention across serverless instances
         const colCheck = await pgPool.query(
-          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = 'auction_date_time' LIMIT 1"
+          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'players' AND column_name = 'has_custom_base_price' LIMIT 1"
         );
         if (colCheck.rowCount === 0) {
           await pgPool.query(PG_SCHEMA_SQL);
@@ -1131,7 +1135,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
               CASE WHEN payment_screenshot_url LIKE 'data:%' THEN '' ELSE payment_screenshot_url END AS payment_url_raw,
               CASE WHEN payment_screenshot_url != '' THEN 1 ELSE 0 END AS has_payment_proof,
               payment_hash,
-              payment_status, approval_status, auction_status, auction_set, base_price,
+              payment_status, approval_status, auction_status, auction_set, base_price, has_custom_base_price,
               sold_price, sold_team_id, sold_at, is_retained, stats_text, custom_fields_json, created_at
        FROM players WHERE tournament_id = ? ORDER BY lot_number ASC, id ASC`,
       [tournament.id]
@@ -1216,6 +1220,15 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
   });
 
   const registrationFormConfig = normalizeRegistrationFormConfig(tournament.registration_form_json);
+  const setBasePricesMap = parseJsonSafe(tournament.set_base_prices_json, {});
+  const resolveEffectiveBasePrice = (p) => {
+    if (Number(p.has_custom_base_price) === 1 || p.auction_status === 'SOLD') {
+      return Number(p.base_price) || Number(tournament.base_bid) || 1000;
+    }
+    const setOverride = p.auction_set ? Number(setBasePricesMap?.[p.auction_set]) : 0;
+    if (Number.isFinite(setOverride) && setOverride >= 50) return setOverride;
+    return Number(tournament.base_bid) || 1000;
+  };
 
   const conflicts = includeOrganizerPrivate ? findPlayerConflicts(allPlayers) : null;
   const visiblePlayers = includeOrganizerPrivate
@@ -1225,6 +1238,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
   const enrichedPlayers = visiblePlayers.map((p) => {
     const soldTeam = p.sold_team_id ? teamMap.get(p.sold_team_id) : null;
     const rawCustom = sanitizeCustomFieldValues(p.custom_fields_json);
+    const effectiveBasePrice = resolveEffectiveBasePrice(p);
     const baseObj = {
       id: p.id,
       tournament_id: p.tournament_id,
@@ -1241,7 +1255,8 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
       approval_status: p.approval_status,
       auction_status: p.auction_status,
       auction_set: p.auction_set,
-      base_price: p.base_price,
+      base_price: effectiveBasePrice,
+      has_custom_base_price: Boolean(Number(p.has_custom_base_price)),
       sold_price: p.sold_price,
       sold_team_id: p.sold_team_id,
       sold_at: p.sold_at,

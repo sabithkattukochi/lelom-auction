@@ -482,7 +482,10 @@ export function AuctioneerConsole() {
         lot_number: playerForm.id && playerForm.lot_number ? Math.max(1, Number(playerForm.lot_number)) : undefined,
         category: playerForm.category || cats[0],
         jersey_size: playerForm.jersey_size || jerseySizes[1] || jerseySizes[0] || 'M',
-        base_price: playerForm.base_price ? Number(playerForm.base_price) : tournament.base_bid,
+        base_price:
+          playerForm.base_price !== '' && playerForm.base_price !== null && playerForm.base_price !== undefined
+            ? Number(playerForm.base_price)
+            : '',
       };
       if (playerForm.id) {
         await apiCall(`/players/${playerForm.id}`, 'PATCH', payload);
@@ -504,6 +507,7 @@ export function AuctioneerConsole() {
         ...infoForm,
         registration_deadline: fromDatetimeLocalValue(infoForm.registration_deadline),
       });
+      setInfoForm((prev) => (prev ? { ...prev, reset_custom_base_prices: false } : prev));
       setInfoSaved(true);
       setTimeout(() => setInfoSaved(false), 3000);
     } catch {
@@ -1537,7 +1541,7 @@ export function AuctioneerConsole() {
                             jersey_name: p.jersey_name || '',
                             jersey_number: p.jersey_number || '',
                             auction_set: p.auction_set || '',
-                            base_price: p.base_price,
+                            base_price: p.has_custom_base_price ? p.base_price : '',
                             photo_url: p.photo_url,
                             stats_text: p.stats_text || '',
                             custom_fields: p.custom_fields || {},
@@ -2115,6 +2119,20 @@ export function AuctioneerConsole() {
                         <div>
                           <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Minimum Bid</label>
                           <input type="number" value={infoForm.base_bid} onChange={(e) => setInfoForm({ ...infoForm, base_bid: Number(e.target.value) })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white" />
+                          <p className="mt-1 text-[10px] text-slate-400">
+                            Automatically updates all unsold players using the default base price.
+                          </p>
+                          <label className="mt-1.5 flex items-center gap-1.5 text-[10px] font-semibold text-amber-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(infoForm.reset_custom_base_prices)}
+                              onChange={(e) =>
+                                setInfoForm({ ...infoForm, reset_custom_base_prices: e.target.checked })
+                              }
+                              className="accent-amber-400 h-3.5 w-3.5"
+                            />
+                            Also reset custom player base prices
+                          </label>
                         </div>
                         <div>
                           <label className="block text-xs font-bold uppercase text-slate-400 mb-1">Increasing Bid</label>
@@ -2923,8 +2941,28 @@ export function AuctioneerConsole() {
 
             <div className={`grid gap-2 ${auctionSets.length > 0 ? 'grid-cols-2' : 'grid-cols-1'}`}>
               <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Custom Base Bid (Optional)</label>
-                <input type="number" value={playerForm.base_price} onChange={(e) => setPlayerForm({ ...playerForm, base_price: e.target.value })} placeholder="Uses tournament default" className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white" />
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[10px] font-bold uppercase text-slate-400">Custom Base Bid (Optional)</label>
+                  {playerForm.base_price !== '' && (
+                    <button
+                      type="button"
+                      onClick={() => setPlayerForm({ ...playerForm, base_price: '' })}
+                      className="text-[10px] font-bold text-amber-400 hover:underline cursor-pointer"
+                    >
+                      Use Default
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="number"
+                  value={playerForm.base_price}
+                  onChange={(e) => setPlayerForm({ ...playerForm, base_price: e.target.value })}
+                  placeholder={`Tournament default (${formatMoney(
+                    (playerForm.auction_set && tournament.set_base_prices?.[playerForm.auction_set]) || tournament.base_bid,
+                    tournament.currency_symbol
+                  )})`}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
+                />
               </div>
               {auctionSets.length > 0 && (
                 <div>
