@@ -345,7 +345,7 @@ export async function downloadPlayerCardsPdf(
     doc.setTextColor(148, 163, 184);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
-    doc.text('LELOM Sports Auction • developed by sabith kattukochi', marginX, pageH - 8);
+    doc.text('LELOM Sports Auction • DEVELOPED BY SABITH KATTUKOCHI', marginX, pageH - 8);
     doc.setFont('helvetica', 'normal');
     doc.text(`${cardsPerPage} card${cardsPerPage > 1 ? 's' : ''} / page`, pageW - marginX, pageH - 8, { align: 'right' });
   };
