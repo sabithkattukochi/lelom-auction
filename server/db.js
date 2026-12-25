@@ -1045,7 +1045,14 @@ export async function listTournaments(viewerUser = null) {
       const approvedCount = Number(approvedRow?.c || 0);
       const registrationStatus = evaluateRegistrationStatus(t, { activeCount, approvedCount });
 
-      const { panel_invite_token: _tok, share_access_token, last_event_json: _lastEv, ...safe } = t;
+      const {
+        panel_invite_token: _tok,
+        share_access_token,
+        last_event_json: _lastEv,
+        groups_data_json: _groupsRaw,
+        sponsors_json: _spRaw,
+        ...safe
+      } = t;
       const parsedSponsors = parseJsonSafe(t.sponsors_json, []);
       return {
         ...safe,
@@ -1339,8 +1346,45 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
   };
 
   const organiserWhatsapp = tournament.helpline || tournament.upi_phone || creator?.phone || '';
-  const { panel_invite_token, share_access_token, last_event_json: _rawLastEv, ...safeTournament } = tournament;
+  const {
+    panel_invite_token,
+    share_access_token,
+    last_event_json: _rawLastEv,
+    groups_data_json: _rawGroups,
+    sponsors_json: _rawSponsors,
+    ...safeTournament
+  } = tournament;
   const parsedSponsors = parseJsonSafe(tournament.sponsors_json, []);
+  const teamLogoById = new Map(enrichedTeams.map((tm) => [Number(tm.id), tm.logo_url || '']));
+  const rewriteGroupTeamLogo = (tm) => {
+    if (!tm || typeof tm !== 'object') return tm;
+    const rawLogo = String(tm.logo_url || '');
+    if (!rawLogo.startsWith('data:')) return tm;
+    return { ...tm, logo_url: teamLogoById.get(Number(tm.id)) || '' };
+  };
+  let parsedGroupsData = parseJsonSafe(tournament.groups_data_json, null);
+  if (parsedGroupsData && typeof parsedGroupsData === 'object') {
+    parsedGroupsData = {
+      ...parsedGroupsData,
+      ...(Array.isArray(parsedGroupsData.groups)
+        ? {
+            groups: parsedGroupsData.groups.map((grp) => ({
+              ...grp,
+              teams: Array.isArray(grp.teams) ? grp.teams.map(rewriteGroupTeamLogo) : [],
+            })),
+          }
+        : {}),
+      ...(Array.isArray(parsedGroupsData.matches)
+        ? {
+            matches: parsedGroupsData.matches.map((m) => ({
+              ...m,
+              ...(m.teamA ? { teamA: rewriteGroupTeamLogo(m.teamA) } : {}),
+              ...(m.teamB ? { teamB: rewriteGroupTeamLogo(m.teamB) } : {}),
+            })),
+          }
+        : {}),
+    };
+  }
   const rawPaddleRequests = parseJsonSafe(tournament.paddle_requests_json, []);
   const paddleRequests = Array.isArray(rawPaddleRequests)
     ? rawPaddleRequests.filter((r) => !activePlayer || Number(r.playerId) === Number(activePlayer.id))
@@ -1378,7 +1422,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
           ? 'APPROVED'
           : 'REGISTERED',
       registration_form: registrationFormConfig,
-      groups_data: parseJsonSafe(tournament.groups_data_json, null),
+      groups_data: parsedGroupsData,
       sponsor_config: normalizeSponsorConfig(tournament.sponsor_config_json),
       auction_sets: parseJsonSafe(tournament.auction_sets_json, []),
       set_base_prices: parseJsonSafe(tournament.set_base_prices_json, {}),
