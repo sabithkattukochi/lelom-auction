@@ -817,7 +817,7 @@ async function ensureDbReady() {
         attachDatabasePool(pgPool);
         // Lock-free schema check on cold start avoids DDL lock contention across serverless instances
         const colCheck = await pgPool.query(
-          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = 'sync_version' LIMIT 1"
+          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = 'registration_approved' LIMIT 1"
         );
         if (colCheck.rowCount === 0) {
           await pgPool.query(PG_SCHEMA_SQL);
