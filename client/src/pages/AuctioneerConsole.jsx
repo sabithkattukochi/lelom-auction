@@ -52,6 +52,7 @@ import { apiRequest, useTournamentLive } from '../lib/api.js';
 import { getStoredUser } from '../lib/auth.js';
 import {
   buildTournamentPath,
+  copyToClipboard,
   formatMoney,
   fromDatetimeLocalValue,
   getCategoriesForSport,
@@ -2007,7 +2008,7 @@ export function AuctioneerConsole() {
                           type="button"
                           onClick={() => {
                             const url = `${window.location.origin}/t/${tournament.code}/paddle/${tm.id}?token=${tm.paddle_token}`;
-                            navigator.clipboard?.writeText(url);
+                            copyToClipboard(url);
                             setCopiedPaddleId(tm.id);
                             setTimeout(() => setCopiedPaddleId(null), 1800);
                           }}
@@ -2917,7 +2918,7 @@ export function AuctioneerConsole() {
                       <button
                         type="button"
                         onClick={() => {
-                          navigator.clipboard?.writeText(inviteUrl);
+                          copyToClipboard(inviteUrl);
                           setCopiedInvite(true);
                           setTimeout(() => setCopiedInvite(false), 1800);
                         }}

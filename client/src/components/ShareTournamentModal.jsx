@@ -16,7 +16,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { getShareKeyFromUrl } from '../lib/api.js';
-import { buildTournamentPath } from '../lib/format.js';
+import { buildTournamentPath, copyToClipboard } from '../lib/format.js';
 
 export function ShareTournamentModal({ tournament, onClose }) {
   const [qrDataUrl, setQrDataUrl] = useState('');
@@ -53,7 +53,7 @@ export function ShareTournamentModal({ tournament, onClose }) {
 
   function copyLink(key, value) {
     if (!value) return;
-    navigator.clipboard?.writeText(value);
+    copyToClipboard(value);
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(''), 1800);
   }

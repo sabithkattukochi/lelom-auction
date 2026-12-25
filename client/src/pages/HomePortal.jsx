@@ -163,27 +163,27 @@ export function HomePortal() {
 
       {/* Top Header */}
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0b0d12]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2.5 px-3 sm:px-4 py-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <img
               src="/lelom-logo.jpg"
               alt="LELOM Auction Logo"
-              className="h-11 w-11 rounded-xl object-cover shadow-lg shadow-amber-500/20 border border-amber-400/50 shrink-0"
+              className="h-9 w-9 sm:h-11 sm:w-11 rounded-xl object-cover shadow-lg shadow-amber-500/20 border border-amber-400/50 shrink-0"
             />
-            <div>
-              <div className="font-display text-xl font-black tracking-wide text-white leading-none">
+            <div className="min-w-0">
+              <div className="font-display text-lg sm:text-xl font-black tracking-wide text-white leading-none">
                 LEL<span className="text-amber-400">OM</span>
               </div>
-              <div className="text-[11px] font-medium text-slate-400">
+              <div className="text-[10px] sm:text-[11px] font-medium text-slate-400 truncate">
                 Sports Player Auction Platform
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <ThemeControls showPalette />
             {user ? (
-              <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-[#131722] px-3 py-1.5 text-xs">
+              <div className="flex items-center gap-1.5 sm:gap-2 rounded-xl border border-slate-800 bg-[#131722] px-2 sm:px-3 py-1.5 text-xs">
                 <div className="hidden sm:block text-right">
                   <div className="font-bold text-white leading-tight flex items-center justify-end gap-1.5">
                     <span>{user.name}</span>
@@ -206,19 +206,21 @@ export function HomePortal() {
             ) : (
               <button
                 onClick={() => setShowAuth(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#131722] px-3.5 py-2 text-xs font-bold text-slate-200 hover:border-amber-400 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#131722] px-2.5 sm:px-3.5 py-2 text-xs font-bold text-slate-200 hover:border-amber-400 cursor-pointer"
               >
                 <LogIn className="h-3.5 w-3.5 text-amber-400" />
-                Login / Sign Up
+                <span className="sm:hidden">Login</span>
+                <span className="hidden sm:inline">Login / Sign Up</span>
               </button>
             )}
 
             <button
               onClick={handleCreateClick}
-              className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs sm:text-sm font-extrabold text-slate-950 hover:bg-amber-300 transition shadow-lg cursor-pointer"
+              className="inline-flex items-center gap-1.5 sm:gap-2 rounded-xl bg-amber-400 px-3 sm:px-4 py-2 text-xs sm:text-sm font-extrabold text-slate-950 hover:bg-amber-300 transition shadow-lg cursor-pointer"
             >
               <Plus className="h-4 w-4" />
-              Create Tournament
+              <span className="sm:hidden">Create</span>
+              <span className="hidden sm:inline">Create Tournament</span>
             </button>
           </div>
         </div>

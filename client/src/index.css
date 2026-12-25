@@ -8,19 +8,56 @@
 }
 
 @layer base {
+  html,
   body {
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background-color: var(--lelom-bg-dark);
     background-image: var(--lelom-glow);
-    background-attachment: fixed;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom);
     color: #f8fafc;
     transition: background-color 0.25s ease, color 0.2s ease;
+  }
+
+  button,
+  a,
+  [role='button'],
+  summary {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 
   input[type='date'],
   input[type='time'],
   input[type='datetime-local'] {
     color-scheme: dark;
+  }
+
+  html[data-mode='light'] input[type='date'],
+  html[data-mode='light'] input[type='time'],
+  html[data-mode='light'] input[type='datetime-local'] {
+    color-scheme: light;
+  }
+
+  @media (min-width: 1024px) and (hover: hover) {
+    body {
+      background-attachment: fixed;
+    }
+  }
+
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
   }
 
   input[type='date']::-webkit-calendar-picker-indicator {
@@ -33,6 +70,11 @@
     cursor: pointer;
     filter: invert(76%) sepia(62%) saturate(900%) hue-rotate(175deg) brightness(102%) contrast(98%);
   }
+}
+
+.min-h-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .font-display {
@@ -152,7 +194,13 @@ html[data-mode="dark"] .bg-\[\#0b0d12\],
 html[data-mode="dark"] .bg-\[\#07090e\] {
   background-color: var(--lelom-bg-dark) !important;
   background-image: var(--lelom-glow);
-  background-attachment: fixed;
+}
+
+@media (min-width: 1024px) and (hover: hover) {
+  html[data-mode="dark"] .bg-\[\#0b0d12\],
+  html[data-mode="dark"] .bg-\[\#07090e\] {
+    background-attachment: fixed;
+  }
 }
 
 html[data-mode="dark"] .bg-\[\#131722\] {

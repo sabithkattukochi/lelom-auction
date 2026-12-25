@@ -79,7 +79,7 @@ export function ThemeControls({ tournamentUiTheme = 'MIDNIGHT_GOLD', showPalette
       {openPalette && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpenPalette(false)} />
-          <div className="absolute right-0 top-11 z-50 w-72 rounded-2xl border border-slate-700 bg-[#131722] p-3.5 shadow-2xl space-y-3">
+          <div className="fixed left-3 right-3 top-14 sm:left-auto sm:absolute sm:right-0 sm:top-11 z-50 sm:w-72 max-h-[80dvh] overflow-y-auto rounded-2xl border border-slate-700 bg-[#131722] p-3.5 shadow-2xl space-y-3">
             <div className="flex items-center justify-between border-b border-slate-800 pb-2">
               <span className="text-[11px] font-black uppercase tracking-wider text-amber-400">
                 Interface &amp; Card Theme

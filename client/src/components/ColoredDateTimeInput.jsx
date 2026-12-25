@@ -43,7 +43,7 @@ export function ColoredDateTimeInput({
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <div>
+      <div className="min-w-0">
         <label className="block text-xs font-bold uppercase text-slate-400 mb-1">{dateLabel}</label>
         <div className="flex items-center gap-2 rounded-xl border border-amber-400/35 bg-slate-900 px-2.5 py-1.5 focus-within:border-amber-400 transition">
           <span
@@ -57,12 +57,12 @@ export function ColoredDateTimeInput({
             type="date"
             value={date}
             onChange={(e) => update(e.target.value, time)}
-            className="w-full bg-transparent text-xs sm:text-sm font-semibold text-amber-100 focus:outline-none"
+            className="min-w-0 w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-100 focus:outline-none"
           />
         </div>
       </div>
 
-      <div>
+      <div className="min-w-0">
         <label className="block text-xs font-bold uppercase text-slate-400 mb-1">{timeLabel}</label>
         <div className="flex items-center gap-2 rounded-xl border border-sky-400/35 bg-slate-900 px-2.5 py-1.5 focus-within:border-sky-400 transition">
           <span
@@ -76,7 +76,7 @@ export function ColoredDateTimeInput({
             type="time"
             value={time}
             onChange={(e) => update(date, e.target.value)}
-            className="w-full bg-transparent text-xs sm:text-sm font-semibold text-sky-100 focus:outline-none"
+            className="min-w-0 w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-100 focus:outline-none"
           />
         </div>
       </div>

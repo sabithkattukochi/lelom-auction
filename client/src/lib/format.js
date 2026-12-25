@@ -177,3 +177,33 @@ export function buildTournamentPath(tournament, subPath = '', explicitKey = '') 
   const keyParam = visibility === 'UNLISTED' && explicitKey ? `?key=${encodeURIComponent(explicitKey)}` : '';
   return slug ? `/t/${code}/${slug}${cleanSub}${keyParam}` : `/t/${code}${cleanSub}${keyParam}`;
 }
+
+export async function copyToClipboard(text) {
+  const val = String(text ?? '');
+  if (!val) return false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(val);
+      return true;
+    }
+  } catch {
+    // Fallback for iOS Safari / non-HTTPS contexts
+  }
+  try {
+    const el = document.createElement('textarea');
+    el.value = val;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.opacity = '0';
+    el.style.left = '-9999px';
+    document.body.appendChild(el);
+    el.focus();
+    el.select();
+    el.setSelectionRange(0, val.length);
+    const ok = document.execCommand('copy');
+    el.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}

@@ -165,7 +165,7 @@ export function TournamentViewPage() {
   const regOpen = tournament.registrationStatus?.isOpen !== false;
 
   return (
-    <div className="min-h-screen bg-[#0b0d12] text-slate-100 pb-24">
+    <div className="min-h-screen bg-[#0b0d12] text-slate-100 pb-[calc(6rem+env(safe-area-inset-bottom))]">
       <StageEffectsOverlay
         event={snapshot.lastEvent}
         currencySymbol={tournament.currency_symbol}
@@ -174,17 +174,17 @@ export function TournamentViewPage() {
       />
 
       <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#0b0d12]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 sm:py-3">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <HomeButton />
             {tournament.logo_url ? (
-              <img src={tournament.logo_url} alt="Logo" className="h-9 w-9 rounded-lg object-contain bg-slate-950 p-0.5 border border-slate-700 shrink-0" />
+              <img src={tournament.logo_url} alt="Logo" className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg object-contain bg-slate-950 p-0.5 border border-slate-700 shrink-0" />
             ) : (
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-400 text-xs font-black text-slate-950 uppercase">
                 {tournament.sport.slice(0, 2)}
               </div>
             )}
-            <div className="truncate font-display text-base font-extrabold uppercase tracking-wide text-white">
+            <div className="truncate font-display text-sm sm:text-base font-extrabold uppercase tracking-wide text-white">
               {tournament.name}
             </div>
           </div>
@@ -195,27 +195,29 @@ export function TournamentViewPage() {
             <button
               type="button"
               onClick={() => setShowShare(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-400/10 px-2.5 py-1.5 text-[11px] font-bold text-amber-300 hover:bg-amber-400/20 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-400/10 p-1.5 sm:px-2.5 sm:py-1.5 text-[11px] font-bold text-amber-300 hover:bg-amber-400/20 cursor-pointer"
               title="Share Viewer Link & QR"
             >
-              <Share2 className="h-3.5 w-3.5" /> Share
+              <Share2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Share</span>
             </button>
             {regOpen ? (
               <Link
                 to={withShareKey(buildTournamentPath(tournament, 'register'))}
-                className="rounded-lg bg-amber-400 px-2.5 py-1.5 text-[11px] font-black text-slate-950 hover:bg-amber-300"
+                className="rounded-lg bg-amber-400 px-2 sm:px-2.5 py-1.5 text-[11px] font-black text-slate-950 hover:bg-amber-300"
               >
-                + Player Reg
+                <span className="sm:hidden">+ Reg</span>
+                <span className="hidden sm:inline">+ Player Reg</span>
               </Link>
             ) : tournament.registrationStatus?.reason === 'DEV_APPROVAL' ? (
               <Link
                 to={withShareKey(buildTournamentPath(tournament, 'register'))}
-                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-[10px] font-extrabold text-rose-200 hover:bg-rose-500/25"
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2 sm:px-2.5 py-1.5 text-[10px] font-extrabold text-rose-200 hover:bg-rose-500/25"
               >
                 <Lock className="h-3 w-3" /> Reg Approval
               </Link>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-[10px] font-extrabold text-rose-300">
+              <span className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2 sm:px-2.5 py-1.5 text-[10px] font-extrabold text-rose-300">
                 <Lock className="h-3 w-3" /> Reg Closed
               </span>
             )}
@@ -859,7 +861,7 @@ export function TournamentViewPage() {
       </main>
 
       {/* Bottom 4-Module Nav */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-slate-800 bg-[#0b0d12]/95 backdrop-blur-md">
+      <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-slate-800 bg-[#0b0d12]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto grid max-w-3xl grid-cols-4">
           {[
             { key: 'LIVE', label: 'LIVE', icon: Zap },

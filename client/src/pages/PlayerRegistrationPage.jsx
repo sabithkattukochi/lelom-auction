@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, useTournamentLive, withShareKey } from '../lib/api.js';
 import {
+  copyToClipboard,
   formatMoney,
   getCategoriesForSport,
   getDefaultCategoryForSport,
@@ -189,7 +190,7 @@ export function PlayerRegistrationPage() {
 
   function copyValue(label, value) {
     if (!value) return;
-    navigator.clipboard?.writeText(value);
+    copyToClipboard(value);
     setCopiedField(label);
     setTimeout(() => setCopiedField(''), 1800);
   }

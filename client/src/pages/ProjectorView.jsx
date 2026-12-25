@@ -49,10 +49,22 @@ export function ProjectorView() {
   }, [snapshot?.lastEvent, soundOn]);
 
   function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => {});
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (!fsEl) {
+      const el = document.documentElement;
+      const req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (req) {
+        Promise.resolve(req.call(el))
+          .then(() => setIsFullscreen(true))
+          .catch(() => {});
+      }
     } else {
-      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {});
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exit) {
+        Promise.resolve(exit.call(document))
+          .then(() => setIsFullscreen(false))
+          .catch(() => {});
+      }
     }
   }
 
@@ -68,7 +80,7 @@ export function ProjectorView() {
 
   return (
     <div
-      className="min-h-screen bg-[#07090e] text-slate-100 flex flex-col justify-between p-4 lg:p-6 overflow-hidden relative"
+      className="min-h-screen bg-[#07090e] text-slate-100 flex flex-col justify-between p-3 sm:p-4 lg:p-6 overflow-x-hidden overflow-y-auto lg:overflow-hidden relative"
       style={{
         backgroundImage: `radial-gradient(circle at 75% 35%, ${glowColor}22 0%, transparent 52%), radial-gradient(circle at 20% 25%, #eab30818 0%, transparent 45%)`,
       }}
@@ -80,7 +92,7 @@ export function ProjectorView() {
         tournamentLogo={tournament.logo_url}
       />
 
-      <header className="flex items-center justify-between gap-4 border-b border-slate-800/80 pb-3">
+      <header className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-4 border-b border-slate-800/80 pb-3">
         <div className="flex items-center gap-3 min-w-0">
           <HomeButton />
           <Link to={withShareKey(`/t/${tournament.code}`)} className="rounded-xl border border-slate-800 bg-slate-900/80 p-2 text-slate-400 hover:text-white" title="Back to Tournament">
@@ -136,7 +148,7 @@ export function ProjectorView() {
         {activePlayer ? (
           <>
             <div className="lg:col-span-6 flex justify-center h-full">
-              <div className="w-full h-[58vh] lg:h-[66vh] flex flex-col overflow-hidden rounded-[2rem] border-2 border-slate-800 bg-[#0d111a] shadow-2xl">
+              <div className="w-full h-[46dvh] sm:h-[56dvh] lg:h-[66dvh] flex flex-col overflow-hidden rounded-[2rem] border-2 border-slate-800 bg-[#0d111a] shadow-2xl">
                 {/* Pure unobstructed player image frame — full image always visible */}
                 <div className="flex-1 min-h-0 flex items-center justify-center bg-[#07090e] p-2 sm:p-3">
                   <img
