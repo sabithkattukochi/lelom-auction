@@ -17,7 +17,13 @@ import {
   Lock,
 } from 'lucide-react';
 import { apiRequest, useTournamentLive, withShareKey } from '../lib/api.js';
-import { formatMoney, getCategoriesForSport, getJerseySizesForConfig } from '../lib/format.js';
+import {
+  formatMoney,
+  getCategoriesForSport,
+  getDefaultCategoryForSport,
+  getDefaultJerseySizeForConfig,
+  getJerseySizesForConfig,
+} from '../lib/format.js';
 import { downloadPlayerCardImage } from '../lib/exportSquad.js';
 import { generateUpiQrSvg } from '../lib/image.js';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
@@ -58,13 +64,15 @@ export function PlayerRegistrationPage() {
 
   const categories = getCategoriesForSport(tournament?.sport || 'cricket');
   const jerseySizes = useMemo(() => getJerseySizesForConfig(regConfig), [regConfig]);
-  const activeCategory = sf.category.enabled ? form.category || categories[0] || '' : '';
+  const defaultCategory = getDefaultCategoryForSport(tournament?.sport || 'cricket');
+  const defaultJerseySize = getDefaultJerseySizeForConfig(regConfig);
+  const activeCategory = sf.category.enabled ? form.category || defaultCategory : '';
   const selectedJerseyValid = jerseySizes.includes(form.jersey_size);
   const activeJerseySize = sf.jersey_size.enabled
     ? selectedJerseyValid
       ? form.jersey_size
       : sf.jersey_size.required
-      ? jerseySizes[1] || jerseySizes[0] || ''
+      ? defaultJerseySize
       : ''
     : '';
   const paymentCompulsory = Boolean(tournament?.payment_required);

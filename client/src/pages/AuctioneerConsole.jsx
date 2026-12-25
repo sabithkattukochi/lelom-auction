@@ -54,6 +54,8 @@ import {
   formatMoney,
   fromDatetimeLocalValue,
   getCategoriesForSport,
+  getDefaultCategoryForSport,
+  getDefaultJerseySizeForConfig,
   getJerseySizesForConfig,
   SPORTS_LIST,
   toDatetimeLocalValue,
@@ -475,13 +477,12 @@ export function AuctioneerConsole() {
 
   async function handleSavePlayer(e) {
     e.preventDefault();
-    const cats = getCategoriesForSport(tournament.sport);
     try {
       const payload = {
         ...playerForm,
         lot_number: playerForm.id && playerForm.lot_number ? Math.max(1, Number(playerForm.lot_number)) : undefined,
-        category: playerForm.category || cats[0],
-        jersey_size: playerForm.jersey_size || jerseySizes[1] || jerseySizes[0] || 'M',
+        category: playerForm.category || getDefaultCategoryForSport(tournament.sport),
+        jersey_size: playerForm.jersey_size || getDefaultJerseySizeForConfig(tournament.registration_form),
         base_price:
           playerForm.base_price !== '' && playerForm.base_price !== null && playerForm.base_price !== undefined
             ? Number(playerForm.base_price)
@@ -609,6 +610,8 @@ export function AuctioneerConsole() {
 
   const categories = getCategoriesForSport(tournament.sport);
   const jerseySizes = getJerseySizesForConfig(tournament.registration_form);
+  const defaultCategory = getDefaultCategoryForSport(tournament.sport);
+  const defaultJerseySize = getDefaultJerseySizeForConfig(tournament.registration_form);
   const auctionSets = tournament.auction_sets || [];
   const inviteUrl = tournament.panel_invite_token
     ? `${window.location.origin}/t/${tournament.code}/join-panel?token=${tournament.panel_invite_token}`
@@ -1537,7 +1540,7 @@ export function AuctioneerConsole() {
                             phone: p.phone || '',
                             place: p.place || '',
                             category: p.category,
-                            jersey_size: p.jersey_size || jerseySizes[1] || jerseySizes[0] || 'M',
+                            jersey_size: p.jersey_size || defaultJerseySize,
                             jersey_name: p.jersey_name || '',
                             jersey_number: p.jersey_number || '',
                             auction_set: p.auction_set || '',
@@ -2904,7 +2907,7 @@ export function AuctioneerConsole() {
               </div>
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Playing Category *</label>
-                <select value={playerForm.category || categories[0]} onChange={(e) => setPlayerForm({ ...playerForm, category: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
+                <select value={playerForm.category || defaultCategory} onChange={(e) => setPlayerForm({ ...playerForm, category: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
                   {categories.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </div>
@@ -2914,7 +2917,7 @@ export function AuctioneerConsole() {
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Jersey Size *</label>
                 <select
-                  value={playerForm.jersey_size || jerseySizes[1] || jerseySizes[0] || 'M'}
+                  value={playerForm.jersey_size || defaultJerseySize}
                   onChange={(e) => setPlayerForm({ ...playerForm, jersey_size: e.target.value })}
                   className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-white"
                 >

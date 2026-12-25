@@ -39,8 +39,18 @@ export function getJerseySizesForConfig(regConfig) {
     : JERSEY_SIZES_LETTERS;
 }
 
+export function getDefaultJerseySizeForConfig(regConfig) {
+  return regConfig?.standardFields?.jersey_size?.sizeMode === 'NUMERIC' ? '40' : 'M';
+}
+
 export function getCategoriesForSport(sport) {
   return SPORT_CATEGORIES[String(sport || 'cricket').toLowerCase()] || SPORT_CATEGORIES.cricket;
+}
+
+export function getDefaultCategoryForSport(sport) {
+  const categories = getCategoriesForSport(sport);
+  if (categories.includes('ALLROUNDER')) return 'ALLROUNDER';
+  return categories[0] || '';
 }
 
 export function toDatetimeLocalValue(raw) {
