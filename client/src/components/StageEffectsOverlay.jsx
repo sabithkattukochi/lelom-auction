@@ -47,7 +47,7 @@ export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
             <img
               src={event.photoUrl}
               alt={event.playerName}
-              className="mx-auto mt-4 h-44 w-36 rounded-2xl object-cover object-top border-2 border-amber-400/60 shadow-lg"
+              className="mx-auto mt-4 h-48 w-44 rounded-2xl object-contain bg-slate-950 p-1 border-2 border-amber-400/60 shadow-lg"
             />
           )}
           <div className="mt-4 font-display text-3xl font-black uppercase text-white">
@@ -95,7 +95,7 @@ export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
           <img
             src={event.photoUrl}
             alt={event.playerName}
-            className={`mx-auto my-3 h-44 w-36 rounded-2xl object-cover object-top border-2 shadow-2xl ${
+            className={`mx-auto my-3 h-48 w-44 rounded-2xl object-contain bg-slate-950 p-1 border-2 shadow-2xl ${
               isSold ? 'border-emerald-400/75' : 'border-rose-400/60'
             }`}
           />

@@ -127,44 +127,56 @@ export function ProjectorView() {
         {activePlayer ? (
           <>
             <div className="lg:col-span-6 flex justify-center h-full">
-              <div className="relative w-full h-[56vh] lg:h-[64vh] overflow-hidden rounded-[2rem] border-2 border-slate-800 bg-[#121622] shadow-2xl">
-                <img src={activePlayer.photo_url} alt={activePlayer.name} className="h-full w-full object-cover object-top" />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#07090e] via-[#07090e]/20 to-transparent" />
-
-                <div
-                  className="absolute top-0 right-0 flex h-24 w-24 items-start justify-end bg-rose-600 p-3.5 shadow-xl"
-                  style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%)' }}
-                >
-                  <span className="text-2xl font-black text-white">#{activePlayer.lot_number}</span>
+              <div className="w-full h-[58vh] lg:h-[66vh] flex flex-col overflow-hidden rounded-[2rem] border-2 border-slate-800 bg-[#0d111a] shadow-2xl">
+                {/* Pure unobstructed player image frame — full image always visible */}
+                <div className="flex-1 min-h-0 flex items-center justify-center bg-[#07090e] p-2 sm:p-3">
+                  <img
+                    src={activePlayer.photo_url}
+                    alt={activePlayer.name}
+                    className="h-full w-full object-contain"
+                  />
                 </div>
 
-                <div className="absolute bottom-0 inset-x-0 p-6 flex flex-wrap items-end justify-between gap-4">
-                  <div>
-                    {activePlayer.place && (
-                      <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-black/80 border border-white/10 backdrop-blur px-4 py-1 text-sm font-bold uppercase text-white">
-                        <MapPin className="h-4 w-4 text-amber-400" />
-                        {activePlayer.place}
+                {/* Dedicated player info bar strictly below the image (never overlapping photo) */}
+                <div className="shrink-0 border-t border-slate-800/90 bg-[#111520] px-5 py-3 flex items-center justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="shrink-0 rounded-xl bg-rose-600 px-2.5 py-0.5 text-sm sm:text-base font-black text-white shadow">
+                        #{activePlayer.lot_number}
+                      </span>
+                      <div className="font-display text-xl sm:text-2xl lg:text-3xl font-black uppercase tracking-wide text-white leading-tight break-words">
+                        {activePlayer.name}
                       </div>
-                    )}
-                    <div className="font-display text-4xl lg:text-5xl font-black uppercase tracking-wide text-white leading-none">
-                      {activePlayer.name}
                     </div>
-                    <div className="mt-2 inline-flex items-center gap-2 text-lg font-black uppercase tracking-widest text-amber-400">
-                      <Zap className="h-5 w-5 fill-amber-400" />
-                      {activePlayer.category}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm font-bold">
+                      <span className="inline-flex items-center gap-1.5 uppercase tracking-wider text-amber-400">
+                        <Zap className="h-4 w-4 fill-amber-400" />
+                        {activePlayer.category}
+                      </span>
+                      {activePlayer.place && (
+                        <span className="inline-flex items-center gap-1 uppercase text-slate-300">
+                          <MapPin className="h-3.5 w-3.5 text-amber-400" />
+                          {activePlayer.place}
+                        </span>
+                      )}
+                      {(activePlayer.jersey_name || activePlayer.jersey_size) && (
+                        <span className="inline-flex items-center gap-1.5 text-slate-300">
+                          <Shirt className="h-3.5 w-3.5 text-amber-400" />
+                          {activePlayer.jersey_name ? `${activePlayer.jersey_name} • ` : ''}
+                          {activePlayer.jersey_size}
+                        </span>
+                      )}
+                      {activePlayer.auction_set && (
+                        <span className="rounded-md border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-[11px] uppercase text-slate-300">
+                          {activePlayer.auction_set}
+                        </span>
+                      )}
                     </div>
-                    {(activePlayer.jersey_name || activePlayer.jersey_size) && (
-                      <div className="mt-1.5 text-sm text-slate-300 flex items-center gap-2">
-                        <Shirt className="h-4 w-4 text-amber-400" />
-                        {activePlayer.jersey_name ? `${activePlayer.jersey_name} • ` : ''}
-                        {activePlayer.jersey_size}
-                      </div>
-                    )}
                   </div>
 
-                  <div className="rounded-2xl border border-white/10 bg-black/75 backdrop-blur px-4 py-2.5 text-right">
-                    <div className="text-[11px] font-bold uppercase text-slate-400">Base Price</div>
-                    <div className="text-2xl font-black text-slate-100">
+                  <div className="shrink-0 rounded-2xl border border-slate-700/80 bg-[#090c14] px-3.5 py-2 text-right">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Base Price</div>
+                    <div className="text-xl sm:text-2xl font-black text-slate-100">
                       {formatMoney(activePlayer.base_price, tournament.currency_symbol)}
                     </div>
                   </div>
