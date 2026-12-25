@@ -2861,9 +2861,24 @@ export function AuctioneerConsole() {
 
               {/* Co-Organiser Audit Log */}
               <div className="rounded-3xl border border-slate-800 bg-[#131722] p-5 space-y-3">
-                <div className="flex items-center gap-2">
-                  <History className="h-4 w-4 text-amber-400" />
-                  <h3 className="font-display text-lg font-black uppercase text-white">Organiser Activity Log</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <History className="h-4 w-4 text-amber-400" />
+                    <h3 className="font-display text-lg font-black uppercase text-white">Organiser Activity Log</h3>
+                  </div>
+                  {auditLogs.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (!window.confirm('Clear all entries from Organiser Activity Log?')) return;
+                        await apiCall('/audit-logs', 'DELETE');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold uppercase text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" /> Clear
+                    </button>
+                  )}
                 </div>
                 {auditLogs.length === 0 ? (
                   <div className="text-xs text-slate-500">No logged actions yet.</div>

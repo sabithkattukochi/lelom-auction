@@ -1155,6 +1155,15 @@ export function createApiRouter({ broadcastTournament }) {
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
   });
 
+  router.delete('/tournaments/:code/audit-logs', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+    await execute('DELETE FROM audit_logs WHERE tournament_id = ?', [t.id]);
+    await emitSnapshot(t.code);
+    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+  });
+
   router.delete('/tournaments/:code', async (req, res) => {
     const t = await requireTournament(req, res);
     if (!t) return;
@@ -1908,7 +1917,7 @@ export function createApiRouter({ broadcastTournament }) {
     const revealEvent =
       upperMode === 'DRAW' || upperMode === 'CONFETTI'
         ? JSON.stringify({
-            id: Date.now(),
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
             type: 'REVEAL',
             revealMode: upperMode,
             playerId: chosen.id,
@@ -2055,7 +2064,7 @@ export function createApiRouter({ broadcastTournament }) {
     ]);
 
     const lastEvent = {
-      id: Date.now(),
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       type: 'SOLD',
       playerId: player.id,
       playerName: player.name,
@@ -2115,9 +2124,18 @@ export function createApiRouter({ broadcastTournament }) {
       [soldPlayer.id]
     );
     await execute('DELETE FROM bids WHERE tournament_id = ? AND player_id = ?', [t.id, soldPlayer.id]);
+    await execute(
+      "DELETE FROM audit_logs WHERE tournament_id = ? AND ((action = 'SOLD' AND details LIKE ?) OR (action = 'RETAIN_PLAYER' AND details LIKE ?) OR (action = 'UNDO_BID' AND details = ?))",
+      [
+        t.id,
+        `#${soldPlayer.lot_number} ${soldPlayer.name} SOLD%`,
+        `Retained #${soldPlayer.lot_number} ${soldPlayer.name} ->%`,
+        `Reverted last bid on player #${soldPlayer.id}`,
+      ]
+    );
 
     const lastEvent = {
-      id: Date.now(),
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       type: 'UNDO_SOLD',
       playerId: soldPlayer.id,
       playerName: soldPlayer.name,
@@ -2126,7 +2144,14 @@ export function createApiRouter({ broadcastTournament }) {
       photoUrl: String(soldPlayer.photo_url || '').startsWith('data:') ? '' : soldPlayer.photo_url,
       timestamp: new Date().toISOString(),
     };
-    await execute('UPDATE tournaments SET last_event_json = ? WHERE id = ?', [JSON.stringify(lastEvent), t.id]);
+    if (t.active_player_id === soldPlayer.id) {
+      await execute(
+        "UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL, bid_deadline_at = NULL, paddle_requests_json = '[]', last_event_json = ? WHERE id = ?",
+        [JSON.stringify(lastEvent), t.id]
+      );
+    } else {
+      await execute('UPDATE tournaments SET last_event_json = ? WHERE id = ?', [JSON.stringify(lastEvent), t.id]);
+    }
 
     await recordAuditLog({
       tournamentId: t.id,
@@ -2152,7 +2177,7 @@ export function createApiRouter({ broadcastTournament }) {
     await execute('DELETE FROM bids WHERE tournament_id = ? AND player_id = ?', [t.id, player.id]);
 
     const lastEvent = {
-      id: Date.now(),
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       type: 'UNSOLD',
       playerId: player.id,
       playerName: player.name,

@@ -1,15 +1,42 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { Gavel, Sparkles, Dices, XCircle } from 'lucide-react';
 import { formatMoney } from '../lib/format.js';
 
 export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
   const [visibleEventId, setVisibleEventId] = useState(null);
+  const handledEventIdRef = useRef(null);
+  const timerRef = useRef(null);
+
+  function dismissOverlay() {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setVisibleEventId(null);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!event?.id) return;
+    if (handledEventIdRef.current === event.id) return;
+
     const ageMs = Date.now() - new Date(event.timestamp).getTime();
+    handledEventIdRef.current = event.id;
     if (ageMs > 10000) return;
+
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
 
     setVisibleEventId(event.id);
 
@@ -22,8 +49,10 @@ export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
     }
 
     const duration = event.type === 'REVEAL' ? 2200 : 3400;
-    const timer = setTimeout(() => setVisibleEventId(null), duration);
-    return () => clearTimeout(timer);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      setVisibleEventId(null);
+    }, duration);
   }, [event]);
 
   if (!event || visibleEventId !== event.id) return null;
@@ -33,7 +62,7 @@ export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
     const isConfetti = event.revealMode === 'CONFETTI';
     return (
       <div
-        onClick={() => setVisibleEventId(null)}
+        onClick={dismissOverlay}
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 cursor-pointer"
       >
         <div className="animate-draw-reveal max-w-sm w-full rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-[#1a2234] to-[#0b0d12] p-7 text-center shadow-2xl">
@@ -64,7 +93,7 @@ export function StageEffectsOverlay({ event, currencySymbol = '₹' }) {
   const isSold = event.type === 'SOLD';
   return (
     <div
-      onClick={() => setVisibleEventId(null)}
+      onClick={dismissOverlay}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 cursor-pointer"
     >
       <div

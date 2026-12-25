@@ -1154,7 +1154,13 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
         )
       : Promise.resolve([]),
     queryOne(
-      'SELECT player_id, COUNT(*) AS bid_count FROM bids WHERE tournament_id = ? GROUP BY player_id ORDER BY bid_count DESC, MAX(id) DESC LIMIT 1',
+      `SELECT b.player_id, COUNT(*) AS bid_count
+       FROM bids b
+       JOIN players p ON p.id = b.player_id
+       WHERE b.tournament_id = ? AND p.approval_status = 'APPROVED' AND p.auction_status = 'SOLD'
+       GROUP BY b.player_id
+       ORDER BY bid_count DESC, MAX(b.id) DESC
+       LIMIT 1`,
       [tournament.id]
     ),
   ]);
