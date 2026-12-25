@@ -555,10 +555,20 @@ async function backfillPlayerMediaHashes() {
 
 async function migrateBlobSqliteToPostgresIfEmpty() {
   if (!isPostgres || !process.env.BLOB_READ_WRITE_TOKEN) return;
+
+  // Lock-free fast-path: skip connecting/locking once Postgres already has users or tournaments
+  try {
+    const existsRes = await pgPool.query(
+      'SELECT (EXISTS(SELECT 1 FROM users) OR EXISTS(SELECT 1 FROM tournaments)) AS has_data'
+    );
+    if (existsRes.rows[0]?.has_data) return;
+  } catch {
+    return;
+  }
+
   const client = await pgPool.connect();
   const tmpPath = `/tmp/lelom-blob-migrate-${process.pid}.db`;
   try {
-    await client.query('SELECT pg_advisory_lock(88421077)');
     const countsRes = await client.query(
       'SELECT (SELECT COUNT(*)::int FROM users) AS uc, (SELECT COUNT(*)::int FROM tournaments) AS tc'
     );
@@ -596,8 +606,17 @@ async function migrateBlobSqliteToPostgresIfEmpty() {
 
       if (usersRows.length === 0 && tournamentRows.length === 0) return;
 
-      await client.query('BEGIN');
       try {
+        await client.query('BEGIN');
+        // Transaction-scoped advisory lock avoids holding session locks over PgBouncer
+        await client.query('SELECT pg_advisory_xact_lock(88421077)');
+        const doubleCheck = await client.query(
+          'SELECT (EXISTS(SELECT 1 FROM users) OR EXISTS(SELECT 1 FROM tournaments)) AS has_data'
+        );
+        if (doubleCheck.rows[0]?.has_data) {
+          await client.query('ROLLBACK');
+          return;
+        }
         for (const r of usersRows) {
           await client.query(
             'INSERT INTO users (id, name, phone, email, password_hash, created_at) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING',
@@ -742,7 +761,6 @@ async function migrateBlobSqliteToPostgresIfEmpty() {
   } catch (err) {
     console.warn('[LELOM Migration Warning]', err?.message || err);
   } finally {
-    await client.query('SELECT pg_advisory_unlock(88421077)').catch(() => {});
     client.release();
   }
 }
@@ -756,9 +774,19 @@ async function ensureDbReady() {
           connectionString: PG_URL,
           ssl: isLocalPg ? false : { rejectUnauthorized: false },
           max: 5,
+          connectionTimeoutMillis: 10000,
+          idleTimeoutMillis: 15000,
+          statement_timeout: 20000,
+          query_timeout: 20000,
         });
         attachDatabasePool(pgPool);
-        await pgPool.query(PG_SCHEMA_SQL);
+        // Lock-free schema check on cold start avoids DDL lock contention across serverless instances
+        const colCheck = await pgPool.query(
+          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'players' AND column_name = 'payment_hash' LIMIT 1"
+        );
+        if (colCheck.rowCount === 0) {
+          await pgPool.query(PG_SCHEMA_SQL);
+        }
         await migrateBlobSqliteToPostgresIfEmpty();
         await backfillPlayerMediaHashes();
       } else {
@@ -864,7 +892,7 @@ export async function recordAuditLog({ tournamentId, user = null, action, detail
 }
 
 export async function notifyTournamentUpdate(code) {
-  if (!isPostgres || !code) return;
+  if (!isPostgres || !code || process.env.VERCEL) return;
   try {
     await ensureDbReady();
     await pgPool.query("SELECT pg_notify('lelom_auction', $1)", [String(code).toUpperCase()]);
@@ -874,7 +902,7 @@ export async function notifyTournamentUpdate(code) {
 }
 
 export function startPgListener(onTournamentCode) {
-  if (!isPostgres || listenerStarted || !PG_DIRECT_URL) return;
+  if (!isPostgres || listenerStarted || !PG_DIRECT_URL || process.env.VERCEL) return;
   listenerStarted = true;
 
   const connect = async () => {
@@ -1381,6 +1409,20 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
               ...(m.teamA ? { teamA: rewriteGroupTeamLogo(m.teamA) } : {}),
               ...(m.teamB ? { teamB: rewriteGroupTeamLogo(m.teamB) } : {}),
             })),
+          }
+        : {}),
+      ...(parsedGroupsData.firstMatchDraw && typeof parsedGroupsData.firstMatchDraw === 'object'
+        ? {
+            firstMatchDraw: {
+              ...parsedGroupsData.firstMatchDraw,
+              matches: Array.isArray(parsedGroupsData.firstMatchDraw.matches)
+                ? parsedGroupsData.firstMatchDraw.matches.map((m) => ({
+                    ...m,
+                    ...(m.teamA ? { teamA: rewriteGroupTeamLogo(m.teamA) } : {}),
+                    ...(m.teamB ? { teamB: rewriteGroupTeamLogo(m.teamB) } : {}),
+                  }))
+                : [],
+            },
           }
         : {}),
     };

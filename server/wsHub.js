@@ -110,7 +110,7 @@ export async function broadcastTournament(code, snapshot) {
 }
 
 export function attachRealtimeServer(server) {
-  if (server._lelomRealtimeAttached) return;
+  if (process.env.VERCEL || server._lelomRealtimeAttached) return;
   server._lelomRealtimeAttached = true;
 
   const wss = new WebSocketServer({ server, path: '/ws' });
