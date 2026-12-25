@@ -62,6 +62,13 @@ export function registerSseClient(code, res, authInfo = {}) {
   };
 }
 
+export function hasRealtimeSubscribers(code) {
+  const roomKey = String(code || '').toUpperCase();
+  const wsClients = wsRooms.get(roomKey);
+  const sseClients = sseRooms.get(roomKey);
+  return Boolean((wsClients && wsClients.size > 0) || (sseClients && sseClients.size > 0));
+}
+
 export async function broadcastTournament(code, snapshot) {
   const roomKey = String(code || '').toUpperCase();
   const wsClients = wsRooms.get(roomKey);

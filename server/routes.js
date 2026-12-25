@@ -19,7 +19,7 @@ import {
   queryOne,
   recordAuditLog,
 } from './db.js';
-import { registerSseClient } from './wsHub.js';
+import { hasRealtimeSubscribers, registerSseClient } from './wsHub.js';
 import { computeNextBidAmount, evaluateRegistrationStatus, validateBidAttempt } from './auctionEngine.js';
 import { drawFirstMatchesPerGroup, generateTournamentGroups } from './groupEngine.js';
 import {
@@ -277,6 +277,10 @@ export function createApiRouter({ broadcastTournament }) {
 
   async function emitSnapshot(code) {
     await bumpTournamentSyncVersion(code);
+    if (!hasRealtimeSubscribers(code)) {
+      await notifyTournamentUpdate(String(code || '').toUpperCase());
+      return null;
+    }
     const publicSnap = await getTournamentSnapshot(code, { includeOrganizerPrivate: false });
     if (publicSnap) {
       await broadcastTournament(publicSnap.tournament.code, publicSnap);
