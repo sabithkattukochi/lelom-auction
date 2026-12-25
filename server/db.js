@@ -134,6 +134,7 @@ const PG_SCHEMA_SQL = `
     sync_version BIGINT NOT NULL DEFAULT 1,
     auction_approved INTEGER NOT NULL DEFAULT 0,
     registration_approved INTEGER NOT NULL DEFAULT 0,
+    crowd_saver_mode INTEGER NOT NULL DEFAULT 0,
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
     leading_team_id INTEGER DEFAULT NULL,
@@ -245,6 +246,7 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS groups_data_json TEXT DEFAULT NULL;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS auction_approved INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS registration_approved INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS crowd_saver_mode INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS auction_date_time TEXT DEFAULT '';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS ui_theme TEXT NOT NULL DEFAULT 'MIDNIGHT_GOLD';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS card_theme TEXT NOT NULL DEFAULT 'ROYAL_GOLD';
@@ -338,6 +340,7 @@ const SQLITE_SCHEMA_SQL = `
     sync_version INTEGER NOT NULL DEFAULT 1,
     auction_approved INTEGER NOT NULL DEFAULT 0,
     registration_approved INTEGER NOT NULL DEFAULT 0,
+    crowd_saver_mode INTEGER NOT NULL DEFAULT 0,
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
     leading_team_id INTEGER DEFAULT NULL,
@@ -467,6 +470,7 @@ function openSqliteAt(dbPath) {
   ensureColumn('tournaments', 'groups_data_json', 'TEXT DEFAULT NULL');
   ensureColumn('tournaments', 'auction_approved', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('tournaments', 'registration_approved', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('tournaments', 'crowd_saver_mode', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('tournaments', 'auction_date_time', "TEXT DEFAULT ''");
   ensureColumn('tournaments', 'ui_theme', "TEXT NOT NULL DEFAULT 'MIDNIGHT_GOLD'");
   ensureColumn('tournaments', 'card_theme', "TEXT NOT NULL DEFAULT 'ROYAL_GOLD'");
@@ -817,7 +821,7 @@ async function ensureDbReady() {
         attachDatabasePool(pgPool);
         // Lock-free schema check on cold start avoids DDL lock contention across serverless instances
         const colCheck = await pgPool.query(
-          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = 'registration_approved' LIMIT 1"
+          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = 'crowd_saver_mode' LIMIT 1"
         );
         if (colCheck.rowCount === 0) {
           await pgPool.query(PG_SCHEMA_SQL);
@@ -1156,6 +1160,7 @@ export async function listTournaments(viewerUser = null) {
         ...rewriteTournamentMediaFields(t, parsedSponsors),
         auction_approved: Boolean(Number(t.auction_approved)),
         registration_approved: Boolean(Number(t.registration_approved === undefined ? 1 : t.registration_approved)),
+        crowd_saver_mode: Boolean(Number(t.crowd_saver_mode || 0)),
         visibility,
         ...(canManage ? { share_access_token } : {}),
         canManage,
@@ -1561,6 +1566,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
       ...rewriteTournamentMediaFields(tournament, parsedSponsors),
       auction_approved: Boolean(Number(tournament.auction_approved)),
       registration_approved: Boolean(Number(tournament.registration_approved === undefined ? 1 : tournament.registration_approved)),
+      crowd_saver_mode: Boolean(Number(tournament.crowd_saver_mode || 0)),
       visibility: normalizeVisibility(tournament.visibility),
       organiser_whatsapp: organiserWhatsapp,
       ...(includeOrganizerPrivate ? { panel_invite_token, share_access_token } : {}),

@@ -5,6 +5,7 @@ import {
   Cpu,
   Crown,
   Database,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
@@ -31,6 +32,7 @@ import { apiRequest } from '../lib/api.js';
 import { clearAuthSession, getAuthToken, getStoredUser, saveAuthSession } from '../lib/auth.js';
 import { AuthModal } from '../components/AuthModal.jsx';
 import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
+import { downloadTournamentBackupJson } from '../lib/exportSquad.js';
 
 function formatShortDate(raw) {
   if (!raw) return '—';
@@ -319,6 +321,33 @@ export function SuperAdminPage() {
       setNotice(`Deleted tournament ${code}.`);
     } catch (err) {
       setError(err.message || 'Failed to delete tournament.');
+    } finally {
+      setBusyKey('');
+    }
+  }
+
+  async function handleStorageCleanup(code, mode) {
+    const label =
+      mode === 'ARCHIVE_MEDIA'
+        ? `Archive all player photos & payment proofs for ${code}? Sold results & names stay intact, and photos turn into lightweight avatars.`
+        : `Clear uploaded payment screenshots for ${code}? Player photos and auction data stay intact.`;
+    if (!window.confirm(label)) return;
+    setError('');
+    setNotice('');
+    setBusyKey(`clean:${code}`);
+    try {
+      const data = await apiRequest(`/super-admin/tournaments/${code}/storage/cleanup`, {
+        method: 'POST',
+        body: JSON.stringify({ mode }),
+      });
+      if (data?.overview) setOverview(data.overview);
+      setNotice(
+        mode === 'ARCHIVE_MEDIA'
+          ? `Archived media for ${data.clearedCount || 0} player(s) in ${code}.`
+          : `Cleared ${data.clearedCount || 0} payment screenshot(s) in ${code}.`
+      );
+    } catch (err) {
+      setError(err.message || 'Storage cleanup failed.');
     } finally {
       setBusyKey('');
     }
@@ -982,6 +1011,35 @@ export function SuperAdminPage() {
                               <option value="UNLISTED">UNLISTED</option>
                               <option value="PRIVATE">PRIVATE</option>
                             </select>
+
+                            <button
+                              type="button"
+                              onClick={() => downloadTournamentBackupJson(t.code).catch((e) => setError(e.message))}
+                              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-sky-300 hover:border-sky-400 cursor-pointer"
+                              title="Download full JSON backup"
+                            >
+                              <Download className="h-3.5 w-3.5" /> Backup
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={busyKey === `clean:${t.code}`}
+                              onClick={() => handleStorageCleanup(t.code, 'PAYMENT_PROOFS')}
+                              className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-amber-300 hover:border-amber-400 disabled:opacity-40 cursor-pointer"
+                              title="Free storage by clearing payment screenshots"
+                            >
+                              Clear Proofs
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={busyKey === `clean:${t.code}`}
+                              onClick={() => handleStorageCleanup(t.code, 'ARCHIVE_MEDIA')}
+                              className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-purple-300 hover:border-purple-400 disabled:opacity-40 cursor-pointer"
+                              title="Archive player photos on completed tournament to free Neon MB"
+                            >
+                              Archive Photos
+                            </button>
 
                             <button
                               type="button"

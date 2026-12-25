@@ -48,6 +48,7 @@ import {
 import { isEmailOtpConfigured, sendEmailOtp } from './mailer.js';
 import { createRateLimiter, getClientIp, sanitizeImageUrl } from './security.js';
 import {
+  buildMediaUrl,
   decodeDataImageUrl,
   mediaDigest,
   resolveUpdatedImageUrl,
@@ -362,7 +363,7 @@ export function createApiRouter({ broadcastTournament }) {
     const match = Array.isArray(list) ? list.find((sp) => mediaDigest(sp?.logo_url) === digest) : null;
     if (!match?.logo_url) return res.status(404).end();
     return sendDecodedMedia(res, match.logo_url, {
-      isPublic: normalizeVisibility(row.visibility) === 'PUBLIC',
+      isPublic: normalizeVisibility(row.visibility) !== 'PRIVATE',
     });
   });
 
@@ -384,7 +385,7 @@ export function createApiRouter({ broadcastTournament }) {
     const row = await queryOne(`SELECT visibility, ${col} AS img FROM tournaments WHERE id = ?`, [tid]);
     if (!row?.img) return res.status(404).end();
     return sendDecodedMedia(res, row.img, {
-      isPublic: normalizeVisibility(row.visibility) === 'PUBLIC',
+      isPublic: normalizeVisibility(row.visibility) !== 'PRIVATE',
     });
   });
 
@@ -411,7 +412,7 @@ export function createApiRouter({ broadcastTournament }) {
     );
     if (!row?.img) return res.status(404).end();
     return sendDecodedMedia(res, row.img, {
-      isPublic: normalizeVisibility(row.visibility) === 'PUBLIC',
+      isPublic: normalizeVisibility(row.visibility) !== 'PRIVATE',
     });
   });
 
@@ -435,7 +436,7 @@ export function createApiRouter({ broadcastTournament }) {
     );
     if (!row?.img) return res.status(404).end();
     return sendDecodedMedia(res, row.img, {
-      isPublic: field !== 'payment_screenshot' && normalizeVisibility(row.visibility) === 'PUBLIC',
+      isPublic: field !== 'payment_screenshot' && normalizeVisibility(row.visibility) !== 'PRIVATE',
     });
   });
 
@@ -1066,6 +1067,8 @@ export function createApiRouter({ broadcastTournament }) {
         ? Math.max(0, Math.min(180, Number(b.shot_clock_seconds) || 0))
         : Number(t.shot_clock_seconds) || 0;
     const nextPaddleMode = b.paddle_mode !== undefined ? (b.paddle_mode ? 1 : 0) : Number(t.paddle_mode) || 0;
+    const nextCrowdSaverMode =
+      b.crowd_saver_mode !== undefined ? (b.crowd_saver_mode ? 1 : 0) : Number(t.crowd_saver_mode) || 0;
     const nextVisibility = b.visibility !== undefined ? normalizeVisibility(b.visibility) : normalizeVisibility(t.visibility);
     const nextShareToken = b.regenerate_share_token ? generateInviteToken() : t.share_access_token || generateInviteToken();
     const nextRegLocked =
@@ -1113,7 +1116,7 @@ export function createApiRouter({ broadcastTournament }) {
         upi_id = ?, upi_payee_name = ?, upi_phone = ?, upi_qr_url = ?,
         auctioneer_name = ?, auctioneer_image_url = ?, sponsors_json = ?, sponsor_config_json = ?,
         prize_pool = ?, match_format = ?, helpline = ?, avail_mode = ?,
-        shot_clock_seconds = ?, paddle_mode = ?, visibility = ?, share_access_token = ?,
+        shot_clock_seconds = ?, paddle_mode = ?, crowd_saver_mode = ?, visibility = ?, share_access_token = ?,
         registration_locked = ?, registration_deadline = ?, registration_lock_on_max = ?, registration_cap_basis = ?,
         registration_form_json = ?, ui_theme = ?, card_theme = ?
       WHERE id = ?
@@ -1157,6 +1160,7 @@ export function createApiRouter({ broadcastTournament }) {
         nextAvailMode,
         nextShotClock,
         nextPaddleMode,
+        nextCrowdSaverMode,
         nextVisibility,
         nextShareToken,
         nextRegLocked,
@@ -1535,6 +1539,161 @@ export function createApiRouter({ broadcastTournament }) {
     await execute('UPDATE tournaments SET paddle_requests_json = ? WHERE id = ?', [JSON.stringify(reqs.slice(0, 12)), t.id]);
     await emitSnapshot(t.code);
     res.json({ ok: true, paddle_requests: reqs });
+  });
+
+  // Public Player Registration Status Lookup by Phone Number
+  router.get('/tournaments/:code/players/lookup', registerPlayerLimiter, async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireViewerAccess(t, req, res))) return;
+
+    const cleanInput = normalizePhone(req.query.phone || '');
+    if (!cleanInput || cleanInput.length < 7) {
+      return res.status(400).json({ error: 'Enter at least 7 digits of your registered phone number.' });
+    }
+    const last10 = cleanInput.slice(-10);
+
+    const rows = await queryAll(
+      `
+      SELECT p.id, p.lot_number, p.player_code, p.name, p.phone, p.place, p.category,
+             p.jersey_size, p.jersey_name, p.jersey_number, p.photo_url, p.photo_hash,
+             p.payment_status, p.approval_status, p.auction_status, p.auction_set,
+             p.base_price, p.sold_price, p.is_retained, tm.name AS sold_team_name
+      FROM players p
+      LEFT JOIN teams tm ON tm.id = p.sold_team_id
+      WHERE p.tournament_id = ?
+      ORDER BY p.lot_number ASC, p.id ASC
+    `,
+      [t.id]
+    );
+
+    const matched = rows
+      .filter((r) => {
+        const rp = normalizePhone(r.phone || '');
+        return rp && (rp === cleanInput || (last10.length >= 10 && rp.slice(-10) === last10));
+      })
+      .map((p) => ({
+        id: p.id,
+        lot_number: p.lot_number,
+        player_code: p.player_code,
+        name: p.name,
+        category: p.category,
+        place: p.place,
+        jersey_size: p.jersey_size,
+        jersey_name: p.jersey_name,
+        jersey_number: p.jersey_number,
+        photo_url:
+          String(p.photo_url || '').startsWith('data:')
+            ? buildMediaUrl({
+                kind: 'player',
+                tournamentId: t.id,
+                recordId: p.id,
+                field: 'photo',
+                digest: p.photo_hash,
+                rawUrl: p.photo_url,
+              })
+            : p.photo_url || '',
+        payment_status: p.payment_status,
+        approval_status: p.approval_status,
+        auction_status: p.auction_status,
+        auction_set: p.auction_set,
+        base_price: p.base_price,
+        sold_price: p.sold_price,
+        sold_team_name: p.sold_team_name || null,
+        is_retained: Boolean(p.is_retained),
+      }));
+
+    res.json({ players: matched });
+  });
+
+  // Storage Cleanup (Clear Payment Proofs or Archive Player Photos)
+  async function runTournamentMediaCleanup(t, actorUser, mode) {
+    const cleanMode = String(mode || '').toUpperCase();
+    if (cleanMode !== 'PAYMENT_PROOFS' && cleanMode !== 'ARCHIVE_MEDIA') {
+      throw new Error('Cleanup mode must be PAYMENT_PROOFS or ARCHIVE_MEDIA.');
+    }
+
+    if (cleanMode === 'PAYMENT_PROOFS') {
+      const targetRow = await queryOne(
+        "SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND payment_screenshot_url != ''",
+        [t.id]
+      );
+      await execute(
+        "UPDATE players SET payment_screenshot_url = '', payment_hash = '' WHERE tournament_id = ?",
+        [t.id]
+      );
+      const cleared = Number(targetRow?.c || 0);
+      await recordAuditLog({
+        tournamentId: t.id,
+        user: actorUser,
+        action: 'CLEANUP_PAYMENT_PROOFS',
+        details: `Cleared ${cleared} player payment screenshot(s) to free DB storage`,
+      });
+      await emitSnapshot(t.code);
+      return { mode: cleanMode, clearedCount: cleared };
+    }
+
+    const playersRows = await queryAll('SELECT id, name FROM players WHERE tournament_id = ?', [t.id]);
+    let archived = 0;
+    for (const p of playersRows) {
+      const avatar = makeDefaultAvatarSvg(p.name || 'Player');
+      await execute(
+        "UPDATE players SET photo_url = ?, photo_hash = ?, payment_screenshot_url = '', payment_hash = '' WHERE id = ?",
+        [avatar, mediaDigest(avatar), p.id]
+      );
+      archived += 1;
+    }
+    await recordAuditLog({
+      tournamentId: t.id,
+      user: actorUser,
+      action: 'ARCHIVE_TOURNAMENT_MEDIA',
+      details: `Archived photos & payment screenshots for ${archived} player(s) to free DB storage`,
+    });
+    await emitSnapshot(t.code);
+    return { mode: cleanMode, clearedCount: archived };
+  }
+
+  router.post('/tournaments/:code/storage/cleanup', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+    try {
+      const result = await runTournamentMediaCleanup(t, req._authUser, req.body?.mode);
+      const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true });
+      res.json({ ok: true, ...result, ...snap });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  // Full Tournament Backup JSON Download
+  router.get('/tournaments/:code/backup', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+
+    const [organizers, teams, players, bids, auditLogs] = await Promise.all([
+      queryAll('SELECT * FROM tournament_organizers WHERE tournament_id = ? ORDER BY id ASC', [t.id]),
+      queryAll('SELECT * FROM teams WHERE tournament_id = ? ORDER BY id ASC', [t.id]),
+      queryAll('SELECT * FROM players WHERE tournament_id = ? ORDER BY lot_number ASC, id ASC', [t.id]),
+      queryAll('SELECT * FROM bids WHERE tournament_id = ? ORDER BY id ASC', [t.id]),
+      queryAll('SELECT * FROM audit_logs WHERE tournament_id = ? ORDER BY id DESC', [t.id]),
+    ]);
+
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      platform: 'LELOM',
+      version: 1,
+      tournament: t,
+      organizers,
+      teams,
+      players,
+      bids,
+      auditLogs,
+    };
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${t.code}-backup.json"`);
+    res.send(JSON.stringify(payload, null, 2));
   });
 
   // ---------------- PLAYERS MODULE (PUBLIC REGISTRATION + ORGANISER CRUD/APPROVAL) ----------------
@@ -2307,18 +2466,52 @@ export function createApiRouter({ broadcastTournament }) {
     if (!t) return;
     if (!(await requireOrganizer(t, req, res))) return;
 
-    await execute(
-      "UPDATE players SET auction_status = 'YET_TO_CALL' WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'UNSOLD'",
+    const b = req.body || {};
+    const basePriceMode = String(b.basePriceMode || 'KEEP').toUpperCase();
+    const customBase = Math.max(50, Math.floor(Number(b.customBasePrice) || Number(t.base_bid) || 50));
+
+    const unsoldRows = await queryAll(
+      "SELECT id, base_price, auction_set FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'UNSOLD'",
       [t.id]
     );
+
+    if (unsoldRows.length === 0) {
+      return res.status(400).json({ error: 'No unsold players found to re-open.' });
+    }
+
+    if (basePriceMode === 'KEEP') {
+      await execute(
+        "UPDATE players SET auction_status = 'YET_TO_CALL' WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'UNSOLD'",
+        [t.id]
+      );
+    } else {
+      for (const p of unsoldRows) {
+        let nextPrice = Number(p.base_price) || Number(t.base_bid) || 50;
+        if (basePriceMode === 'HALF') {
+          nextPrice = Math.max(50, Math.floor((nextPrice / 2) / 50) * 50 || Math.floor(nextPrice / 2));
+        } else if (basePriceMode === 'TOURNAMENT_BASE') {
+          nextPrice = getSetBasePrice(t, p.auction_set, t.base_bid);
+        } else if (basePriceMode === 'CUSTOM') {
+          nextPrice = customBase;
+        }
+        await execute(
+          "UPDATE players SET auction_status = 'YET_TO_CALL', base_price = ?, has_custom_base_price = 1 WHERE id = ?",
+          [nextPrice, p.id]
+        );
+      }
+    }
+
     await recordAuditLog({
       tournamentId: t.id,
       user: req._authUser,
       action: 'REQUEUE_UNSOLD',
-      details: 'Moved all UNSOLD players back into auction queue',
+      details: `Re-opened ${unsoldRows.length} UNSOLD player(s) for Round 2 (Base: ${basePriceMode})`,
     });
     await emitSnapshot(t.code);
-    res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
+    res.json({
+      reopenedCount: unsoldRows.length,
+      ...(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true })),
+    });
   });
 
   // ---------------- GROUPS & FIRST MATCH DRAW ----------------
@@ -2677,6 +2870,19 @@ export function createApiRouter({ broadcastTournament }) {
       snapshot: await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }),
       overview: await buildSuperAdminOverview(admin),
     });
+  });
+
+  router.post('/super-admin/tournaments/:code/storage/cleanup', async (req, res) => {
+    const admin = await requireSuperAdmin(req, res);
+    if (!admin) return;
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    try {
+      const result = await runTournamentMediaCleanup(t, admin, req.body?.mode);
+      res.json({ ok: true, ...result, overview: await buildSuperAdminOverview(admin) });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
   });
 
   router.delete('/super-admin/tournaments/:code', async (req, res) => {

@@ -15,6 +15,7 @@ import {
   MessageCircle,
   Download,
   Lock,
+  Search,
 } from 'lucide-react';
 import { apiRequest, useTournamentLive, withShareKey } from '../lib/api.js';
 import {
@@ -58,6 +59,11 @@ export function PlayerRegistrationPage() {
   const [copiedField, setCopiedField] = useState('');
   const [cropJob, setCropJob] = useState(null);
   const [includeBaseInCard, setIncludeBaseInCard] = useState(true);
+  const [lookupOpen, setLookupOpen] = useState(false);
+  const [lookupPhone, setLookupPhone] = useState('');
+  const [lookupResults, setLookupResults] = useState(null);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState('');
 
   const [form, setForm] = useState(emptyRegForm);
 
@@ -196,6 +202,131 @@ export function PlayerRegistrationPage() {
     setTimeout(() => setCopiedField(''), 1800);
   }
 
+  async function handleStatusLookup(e) {
+    e.preventDefault();
+    setLookupError('');
+    const digits = lookupPhone.replace(/[\s\-()]/g, '');
+    if (digits.length < 7) {
+      setLookupError('Enter at least 7 digits of your registered phone number.');
+      return;
+    }
+    setLookupLoading(true);
+    try {
+      const data = await apiRequest(
+        `/tournaments/${encodeURIComponent(code)}/players/lookup?phone=${encodeURIComponent(lookupPhone.trim())}`
+      );
+      setLookupResults(Array.isArray(data?.players) ? data.players : []);
+    } catch (err) {
+      setLookupError(err.message || 'Unable to check registration status.');
+      setLookupResults(null);
+    } finally {
+      setLookupLoading(false);
+    }
+  }
+
+  function renderStatusLookupPanel() {
+    return (
+      <div className="mb-4 rounded-2xl border border-sky-500/35 bg-[#131722] p-3.5 text-left space-y-3 shadow-lg">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wide text-sky-300">
+            <Search className="h-3.5 w-3.5" /> Already Registered? Check Status &amp; Card
+          </div>
+          <button
+            type="button"
+            onClick={() => setLookupOpen((o) => !o)}
+            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:border-sky-400 cursor-pointer"
+          >
+            {lookupOpen ? 'Hide' : 'Check Status'}
+          </button>
+        </div>
+
+        {lookupOpen && (
+          <div className="space-y-2.5 border-t border-slate-800 pt-2.5">
+            <form onSubmit={handleStatusLookup} className="flex gap-2">
+              <input
+                type="tel"
+                value={lookupPhone}
+                onChange={(e) => setLookupPhone(e.target.value)}
+                placeholder="Enter registered phone number..."
+                className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={lookupLoading}
+                className="rounded-xl bg-sky-400 px-4 py-2 text-xs font-black uppercase text-slate-950 hover:bg-sky-300 disabled:opacity-50 cursor-pointer"
+              >
+                {lookupLoading ? 'Checking...' : 'Check'}
+              </button>
+            </form>
+            {lookupError && <div className="text-[11px] font-semibold text-rose-400">{lookupError}</div>}
+            {Array.isArray(lookupResults) && lookupResults.length === 0 && (
+              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-2.5 text-xs text-slate-400">
+                No player registration found with that phone number in this tournament.
+              </div>
+            )}
+            {Array.isArray(lookupResults) && lookupResults.length > 0 && (
+              <div className="space-y-2">
+                {lookupResults.map((p) => {
+                  const statusTone =
+                    p.approval_status === 'APPROVED'
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                      : p.approval_status === 'REJECTED'
+                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                      : 'bg-amber-400/20 text-amber-300 border-amber-400/40';
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-700 bg-slate-900/80 p-2.5"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {p.photo_url && (
+                          <img
+                            src={p.photo_url}
+                            alt={p.name}
+                            className="h-11 w-11 rounded-lg object-cover border border-slate-700 shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                              #{p.lot_number}
+                            </span>
+                            <span className="text-xs font-black uppercase text-white truncate">{p.name}</span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                            <span className={`rounded-full border px-2 py-0.5 font-extrabold uppercase ${statusTone}`}>
+                              {p.approval_status}
+                            </span>
+                            {p.approval_status === 'APPROVED' && (
+                              <span className="rounded-full bg-slate-800 px-2 py-0.5 font-bold text-slate-300">
+                                {p.auction_status === 'SOLD'
+                                  ? `SOLD → ${p.sold_team_name || 'TEAM'} (${formatMoney(p.sold_price, tournament.currency_symbol)})`
+                                  : p.auction_status === 'UNSOLD'
+                                  ? 'UNSOLD'
+                                  : 'IN AUCTION POOL'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => downloadPlayerCardImage(tournament, p, { showBasePrice: includeBaseInCard })}
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-bold text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+                      >
+                        <Download className="h-3.5 w-3.5" /> Card PNG
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (loading) {
     return <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center text-slate-400">Loading registration...</div>;
   }
@@ -254,6 +385,7 @@ export function PlayerRegistrationPage() {
           >
             Back to Tournament
           </Link>
+          {renderStatusLookupPanel()}
         </div>
       </div>
     );
@@ -381,6 +513,7 @@ export function PlayerRegistrationPage() {
           </div>
         )}
         <SponsorDisplay tournament={tournament} placement="REGISTRATION" variant="strip" className="mb-4" />
+        {renderStatusLookupPanel()}
         {tournament.banner_url && (
           <div className="relative mb-5 aspect-[16/9] overflow-hidden rounded-2xl border border-slate-800 bg-[#090b10]">
             <img src={tournament.banner_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover blur-md scale-110 opacity-30" />

@@ -70,6 +70,7 @@ import {
   downloadTeamCsv,
   downloadTeamExcel,
   downloadTeamImage,
+  downloadTournamentBackupJson,
   downloadTournamentSummaryPoster,
 } from '../lib/exportSquad.js';
 import { compressImageFile } from '../lib/image.js';
@@ -155,6 +156,7 @@ export function AuctioneerConsole() {
   const [showCardsPdfModal, setShowCardsPdfModal] = useState(false);
   const [showBasePriceInCard, setShowBasePriceInCard] = useState(true);
   const [approvalLockModal, setApprovalLockModal] = useState(null);
+  const [reopenModal, setReopenModal] = useState(null);
 
   // Players tab state
   const [playerApprovalFilter, setPlayerApprovalFilter] = useState('PENDING'); // PENDING | APPROVED | REJECTED | ALL
@@ -237,6 +239,7 @@ export function AuctioneerConsole() {
         avail_mode: tournament.avail_mode || 'NEXT',
         shot_clock_seconds: Number(tournament.shot_clock_seconds) || 0,
         paddle_mode: Boolean(tournament.paddle_mode),
+        crowd_saver_mode: Boolean(tournament.crowd_saver_mode),
         visibility: tournament.visibility || 'PUBLIC',
         registration_locked: Boolean(tournament.registration_locked),
         registration_deadline: toDatetimeLocalValue(tournament.registration_deadline),
@@ -944,11 +947,17 @@ export function AuctioneerConsole() {
 
               {queueFilter === 'UNSOLD' && snapshot.counts.unsold > 0 && (
                 <button
+                  type="button"
                   disabled={busy}
-                  onClick={() => apiCall('/auction/requeue-unsold', 'POST')}
-                  className="mb-2 inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 py-1.5 text-xs font-bold text-amber-300 cursor-pointer"
+                  onClick={() =>
+                    setReopenModal({
+                      basePriceMode: 'KEEP',
+                      customBasePrice: String(tournament.base_bid || 500),
+                    })
+                  }
+                  className="mb-2 inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/15 py-1.5 text-xs font-black text-amber-300 hover:bg-amber-500/25 cursor-pointer"
                 >
-                  <RefreshCw className="h-3 w-3" /> Re-queue All Unsold
+                  <RefreshCw className="h-3 w-3" /> Re-Open All Unsold (Round 2)
                 </button>
               )}
 
@@ -1215,6 +1224,23 @@ export function AuctioneerConsole() {
                       const cannotAfford = targetAmount > tm.maxAllowedBid;
                       const lockedMode = !tournament.auction_approved;
                       const disabled = lockedMode ? busy : busy || !activePlayer || isLeading || tm.isSquadFull || cannotAfford;
+                      const rb = tm.roleBreakdown || {};
+                      const sportKey = String(tournament.sport || '').toLowerCase();
+                      const keyRole =
+                        sportKey === 'cricket'
+                          ? 'WK'
+                          : sportKey === 'football'
+                          ? 'GOALKEEPER'
+                          : sportKey === 'volleyball'
+                          ? 'LIBERO'
+                          : '';
+                      const missingKeyRole = Boolean(
+                        keyRole && tm.playersNeeded > 0 && tm.playersNeeded <= 3 && !(Number(rb[keyRole]) > 0)
+                      );
+                      const roleSummary = Object.entries(rb)
+                        .slice(0, 3)
+                        .map(([r, c]) => `${r.slice(0, 3)}:${c}`)
+                        .join(' • ');
                       return (
                         <button
                           key={tm.id}
@@ -1246,7 +1272,17 @@ export function AuctioneerConsole() {
                             </div>
                             <span className="text-[11px] font-bold text-slate-400 shrink-0">{tm.playersCount}/{tm.maxSquad}</span>
                           </div>
-                          <div className="mt-2.5 flex items-end justify-between w-full">
+                          {(roleSummary || missingKeyRole) && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                              {roleSummary && <span className="text-slate-400 font-semibold">{roleSummary}</span>}
+                              {missingKeyRole && (
+                                <span className="rounded bg-amber-400/15 border border-amber-400/40 px-1.5 py-0.5 font-black uppercase text-amber-300">
+                                  Needs {keyRole === 'GOALKEEPER' ? 'GK' : keyRole}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          <div className="mt-2 flex items-end justify-between w-full">
                             <div className="text-[11px] text-slate-400">
                               <div>Purse: <span className="font-bold text-emerald-400">{formatMoney(tm.remainingPurse, tournament.currency_symbol)}</span></div>
                               <div>Max: <span className="font-bold text-slate-200">{formatMoney(tm.maxAllowedBid, tournament.currency_symbol)}</span></div>
@@ -2429,6 +2465,23 @@ export function AuctioneerConsole() {
                         </label>
                       </div>
 
+                      <label className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase text-emerald-300">
+                            <Wifi className="h-3.5 w-3.5" /> Crowd-Saver Mode (9s Viewer Sync)
+                          </div>
+                          <div className="text-[11px] text-slate-300 mt-0.5">
+                            Recommended for 150+ concurrent viewers on free plans — slows public viewer polling from 4s to 9s while keeping Console fast.
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(infoForm.crowd_saver_mode)}
+                          onChange={(e) => setInfoForm({ ...infoForm, crowd_saver_mode: e.target.checked })}
+                          className="h-5 w-5 accent-emerald-400 cursor-pointer shrink-0"
+                        />
+                      </label>
+
                       {/* Auctioneer Details */}
                       <div className="grid sm:grid-cols-2 gap-3">
                         <div>
@@ -2966,6 +3019,45 @@ export function AuctioneerConsole() {
                       Changes across all settings categories are saved together.
                     </span>
                   </div>
+
+                  {/* Backup & Storage Maintenance Tools */}
+                  <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
+                    <div className="text-xs font-extrabold uppercase text-white">Backup &amp; Storage Maintenance</div>
+                    <p className="text-[11px] text-slate-400">
+                      Download a complete JSON backup before live rounds, or clear heavy screenshots/photos after the event to keep your free database under 1 GB.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => downloadTournamentBackupJson(tournament.code).catch((err) => setActionError(err.message))}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3.5 py-2 text-xs font-bold text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+                      >
+                        <Download className="h-3.5 w-3.5" /> Download Backup (.json)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (!window.confirm('Clear all uploaded payment screenshots for this tournament? Player photos & auction data stay intact.')) return;
+                          await apiCall('/storage/cleanup', 'POST', { mode: 'PAYMENT_PROOFS' });
+                        }}
+                        className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500/20 disabled:opacity-40 cursor-pointer"
+                      >
+                        Clear Payment Screenshots
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (!window.confirm('Archive all player photos into lightweight avatars? Recommended only AFTER the auction ends.')) return;
+                          await apiCall('/storage/cleanup', 'POST', { mode: 'ARCHIVE_MEDIA' });
+                        }}
+                        className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/20 disabled:opacity-40 cursor-pointer"
+                      >
+                        Archive Player Photos
+                      </button>
+                    </div>
+                  </div>
                 </form>
               )}
             </div>
@@ -3351,6 +3443,96 @@ export function AuctioneerConsole() {
         filteredPlayers={managedPlayers}
         isOrganizer
       />
+      {reopenModal && (
+        <div
+          onClick={() => setReopenModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-amber-400/35 bg-[#131722] p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-2xl font-black uppercase text-white">
+                Re-Open Unsold Players ({snapshot.counts.unsold})
+              </h3>
+              <button type="button" onClick={() => setReopenModal(null)} className="text-slate-400 hover:text-white cursor-pointer">
+                <XCircle className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-300">
+              Move all <strong>{snapshot.counts.unsold}</strong> unsold players back into the auction queue for Round 2 and choose their base price:
+            </p>
+            <div className="space-y-2 text-xs">
+              {[
+                { key: 'KEEP', label: 'Keep Existing Base Price', sub: 'Each player keeps their current base bid' },
+                { key: 'HALF', label: '50% Discounted Base Price', sub: 'Halves each unsold player’s base bid (min 50)' },
+                { key: 'TOURNAMENT_BASE', label: 'Reset to Tournament / Set Base', sub: `Uses default ${formatMoney(tournament.base_bid, tournament.currency_symbol)} (or set price)` },
+                { key: 'CUSTOM', label: 'Set Custom Base Bid for All', sub: 'Apply one fixed Round 2 base amount to all unsold players' },
+              ].map((opt) => (
+                <label
+                  key={opt.key}
+                  className={`flex items-start gap-2.5 rounded-2xl border p-3 cursor-pointer ${
+                    reopenModal.basePriceMode === opt.key
+                      ? 'border-amber-400 bg-amber-400/15'
+                      : 'border-slate-800 bg-slate-900/70'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="reopenBaseMode"
+                    checked={reopenModal.basePriceMode === opt.key}
+                    onChange={() => setReopenModal((m) => ({ ...m, basePriceMode: opt.key }))}
+                    className="mt-0.5 accent-amber-400"
+                  />
+                  <div>
+                    <div className="font-bold text-white">{opt.label}</div>
+                    <div className="text-[11px] text-slate-400">{opt.sub}</div>
+                  </div>
+                </label>
+              ))}
+              {reopenModal.basePriceMode === 'CUSTOM' && (
+                <input
+                  type="number"
+                  min="50"
+                  value={reopenModal.customBasePrice}
+                  onChange={(e) => setReopenModal((m) => ({ ...m, customBasePrice: e.target.value }))}
+                  placeholder="Custom Round 2 Base Price"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+                />
+              )}
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  try {
+                    await apiCall('/auction/requeue-unsold', 'POST', {
+                      basePriceMode: reopenModal.basePriceMode,
+                      customBasePrice: reopenModal.customBasePrice,
+                    });
+                    setReopenModal(null);
+                    setQueueFilter('YET_TO_CALL');
+                  } catch {
+                    // handled
+                  }
+                }}
+                className="flex-1 rounded-2xl bg-amber-400 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'Re-Opening...' : 'Confirm Round 2 Re-Open'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setReopenModal(null)}
+                className="rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3 text-xs font-bold text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {approvalLockModal && (
         <div
           onClick={() => setApprovalLockModal(null)}

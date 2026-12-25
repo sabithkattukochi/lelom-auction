@@ -37,3 +37,30 @@ export function loadLelomHomeQrImage() {
   }
   return cachedImagePromise;
 }
+
+export function pickFeaturedSponsor(tournament) {
+  const sponsors = Array.isArray(tournament?.sponsors) ? tournament.sponsors : [];
+  if (sponsors.length === 0) return null;
+  const featured = sponsors.find((sp) => {
+    const t = String(sp?.tier || '').toUpperCase();
+    return t.includes('TITLE') || t.includes('MAIN') || t.includes('PRESENT') || t.includes('POWER') || t.includes('GOLD');
+  });
+  return featured || sponsors[0] || null;
+}
+
+export function imageToJpegDataUrl(img, maxDim = 96) {
+  if (!img || typeof document === 'undefined') return '';
+  try {
+    const c = document.createElement('canvas');
+    const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    c.width = Math.max(1, Math.round((img.width || maxDim) * ratio));
+    c.height = Math.max(1, Math.round((img.height || maxDim) * ratio));
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.9);
+  } catch {
+    return '';
+  }
+}

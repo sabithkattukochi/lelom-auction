@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { formatMoney, layoutFittedCanvasText } from './format.js';
-import { loadLelomHomeQrImage } from './lelomQr.js';
+import { imageToJpegDataUrl, loadLelomHomeQrImage, pickFeaturedSponsor } from './lelomQr.js';
 
 const LAYOUT_SPECS = {
   1: { orientation: 'portrait', cols: 1, rows: 1, cardW: 660, cardH: 920 },
@@ -362,11 +362,29 @@ export async function downloadPlayerCardsPdf(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.text('LELOM Sports Auction • DEVELOPED BY SABITH KATTUKOCHI', marginX, pageH - 8);
+    if (featuredSponsor) {
+      const spText = `${String(featuredSponsor.tier || 'TITLE SPONSOR').toUpperCase()}: ${String(featuredSponsor.name || '').toUpperCase()}`.slice(0, 42);
+      const centerX = pageW / 2;
+      if (sponsorDataUrl) {
+        doc.addImage(sponsorDataUrl, 'JPEG', centerX - 75, pageH - 19, 12, 12);
+      }
+      doc.setTextColor(217, 119, 6);
+      doc.setFontSize(7.2);
+      doc.text(spText, sponsorDataUrl ? centerX - 59 : centerX, pageH - 9, sponsorDataUrl ? undefined : { align: 'center' });
+    }
+    doc.setTextColor(148, 163, 184);
     doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
     doc.text(`${cardsPerPage} card${cardsPerPage > 1 ? 's' : ''} / page`, pageW - marginX, pageH - 8, { align: 'right' });
   };
 
-  const [tLogo, qrImg] = await Promise.all([loadImgSafe(tournament?.logo_url), loadLelomHomeQrImage()]);
+  const featuredSponsor = pickFeaturedSponsor(tournament);
+  const [tLogo, qrImg, sponsorImg] = await Promise.all([
+    loadImgSafe(tournament?.logo_url),
+    loadLelomHomeQrImage(),
+    featuredSponsor?.logo_url ? loadImgSafe(featuredSponsor.logo_url) : Promise.resolve(null),
+  ]);
+  const sponsorDataUrl = imageToJpegDataUrl(sponsorImg, 64);
   const canvas = document.createElement('canvas');
   canvas.width = spec.cardW;
   canvas.height = spec.cardH;

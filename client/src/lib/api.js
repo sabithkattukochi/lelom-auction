@@ -50,6 +50,8 @@ export function useTournamentLive(code) {
   const versionRef = useRef(0);
   const statusRef = useRef('UPCOMING');
   const hasActivePlayerRef = useRef(false);
+  const crowdSaverRef = useRef(false);
+  const isOrganizerRef = useRef(false);
 
   const applySnapshotState = useCallback((data) => {
     if (!data || data.unchanged) return;
@@ -60,6 +62,8 @@ export function useTournamentLive(code) {
       statusRef.current = data.tournament.status;
     }
     hasActivePlayerRef.current = Boolean(data?.activePlayer);
+    crowdSaverRef.current = Boolean(data?.tournament?.crowd_saver_mode);
+    isOrganizerRef.current = Boolean(data?.isOrganizer);
     setSnapshot(data);
   }, []);
 
@@ -114,6 +118,8 @@ export function useTournamentLive(code) {
         if (incomingVer) versionRef.current = incomingVer;
         if (data?.tournament?.status) statusRef.current = data.tournament.status;
         hasActivePlayerRef.current = Boolean(data?.activePlayer);
+        crowdSaverRef.current = Boolean(data?.tournament?.crowd_saver_mode);
+        isOrganizerRef.current = false;
         return { ...data, isOrganizer: false, isCreator: false };
       });
       setError('');
@@ -135,7 +141,8 @@ export function useTournamentLive(code) {
       if (closed) return;
       if (pollTimer) clearTimeout(pollTimer);
       const isLive = statusRef.current === 'LIVE' || hasActivePlayerRef.current;
-      const delayMs = isLive ? 4000 : statusRef.current === 'COMPLETED' ? 45000 : 15000;
+      const liveInterval = !isOrganizerRef.current && crowdSaverRef.current ? 9000 : 4000;
+      const delayMs = isLive ? liveInterval : statusRef.current === 'COMPLETED' ? 45000 : 15000;
       pollTimer = setTimeout(async () => {
         if (closed) return;
         if (document.visibilityState !== 'hidden') {
