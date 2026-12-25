@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { formatMoney } from './format.js';
+import { formatMoney, layoutFittedCanvasText } from './format.js';
 
 const LAYOUT_SPECS = {
   1: { orientation: 'portrait', cols: 1, rows: 1, cardW: 660, cardH: 920 },
@@ -76,38 +76,58 @@ function renderPlayerCardDataUrl(canvas, tournament, player, tLogo, pImg, { show
     lineWidth: Math.max(2, Math.round(3 * s)),
   });
 
-  // Top Header Bar
-  const headerH = Math.round(56 * s);
+  // Top Header Bar (auto-fit full tournament name without truncation)
+  const textLeft = pad + Math.round(14 * s);
+  const logoSize = Math.round(36 * s);
+  const titleX = tLogo ? textLeft + logoSize + Math.round(10 * s) : textLeft;
+  const badgeW = Math.round(78 * s);
+  const badgeH = Math.round(36 * s);
+  const badgeX = pad + innerW - badgeW - Math.round(10 * s);
+  const maxTitleW = Math.max(Math.round(120 * s), badgeX - titleX - Math.round(10 * s));
+
+  const titleLayout = layoutFittedCanvasText(
+    ctx,
+    String(tournament?.name || 'LELOM AUCTION').toUpperCase(),
+    maxTitleW,
+    { maxFont: Math.round(15 * s), minFont: Math.round(11 * s), weight: '900' }
+  );
+  const isTwoLineTitle = titleLayout.lines.length > 1;
+  const headerH = Math.round((isTwoLineTitle ? 68 : 56) * s);
+
   drawRoundedRect(ctx, pad + 2, pad + 2, innerW - 4, headerH, Math.round(14 * s), {
     fill: '#1b2233',
   });
 
-  const textLeft = pad + Math.round(14 * s);
-  let titleX = textLeft;
   if (tLogo) {
-    const logoSize = Math.round(36 * s);
-    ctx.drawImage(tLogo, textLeft, pad + Math.round(10 * s), logoSize, logoSize);
-    titleX += logoSize + Math.round(10 * s);
+    ctx.drawImage(tLogo, textLeft, pad + Math.round((headerH - logoSize) / 2), logoSize, logoSize);
   }
 
   ctx.fillStyle = '#f5c443';
-  ctx.font = `bold ${Math.round(11 * s)}px Arial, sans-serif`;
-  ctx.fillText(String(tournament?.sport || 'LELOM').toUpperCase(), titleX, pad + Math.round(23 * s));
+  ctx.font = `bold ${Math.round(10.5 * s)}px Arial, sans-serif`;
+  ctx.fillText(
+    String(tournament?.sport || 'LELOM').toUpperCase(),
+    titleX,
+    pad + Math.round((isTwoLineTitle ? 19 : 23) * s)
+  );
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = `900 ${Math.round(15 * s)}px Arial, sans-serif`;
-  ctx.fillText(String(tournament?.name || 'LELOM AUCTION').toUpperCase().slice(0, 22), titleX, pad + Math.round(43 * s));
+  ctx.font = `900 ${titleLayout.fontSize}px Arial, sans-serif`;
+  if (isTwoLineTitle) {
+    const lineStep = Math.round((titleLayout.fontSize + 3) * s);
+    ctx.fillText(titleLayout.lines[0], titleX, pad + Math.round(37 * s));
+    ctx.fillText(titleLayout.lines[1], titleX, pad + Math.round(37 * s) + lineStep);
+  } else {
+    ctx.fillText(titleLayout.lines[0], titleX, pad + Math.round(43 * s));
+  }
 
   // Lot Serial Badge
-  const badgeW = Math.round(78 * s);
-  const badgeH = Math.round(36 * s);
-  drawRoundedRect(ctx, pad + innerW - badgeW - Math.round(10 * s), pad + Math.round(10 * s), badgeW, badgeH, Math.round(10 * s), {
+  drawRoundedRect(ctx, badgeX, pad + Math.round((headerH - badgeH) / 2), badgeW, badgeH, Math.round(10 * s), {
     fill: '#e11d48',
   });
   ctx.fillStyle = '#ffffff';
   ctx.font = `900 ${Math.round(18 * s)}px Arial, sans-serif`;
   ctx.textAlign = 'center';
-  ctx.fillText(`#${player.lot_number || '-'}`, pad + innerW - badgeW / 2 - Math.round(10 * s), pad + Math.round(35 * s));
+  ctx.fillText(`#${player.lot_number || '-'}`, badgeX + badgeW / 2, pad + Math.round((headerH + 13 * s) / 2));
   ctx.textAlign = 'left';
 
   // Portrait Box
@@ -281,14 +301,17 @@ export async function downloadPlayerCardsPdf(
     doc.setFillColor(245, 196, 67);
     doc.rect(0, 32, pageW, 2, 'F');
 
-    doc.setTextColor(245, 196, 67);
+    const chromeHeader = `${String(tournament?.name || 'LELOM').toUpperCase()}  •  ${scopeLabel.toUpperCase()} (${players.length})`;
+    const maxChromeW = pageW - marginX * 2 - 80;
+    let chromeFont = 9;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.text(
-      `${String(tournament?.name || 'LELOM').toUpperCase().slice(0, 40)}  •  ${scopeLabel.toUpperCase()} (${players.length})`,
-      marginX,
-      21
-    );
+    doc.setFontSize(chromeFont);
+    while (chromeFont > 6.5 && doc.getTextWidth(chromeHeader) > maxChromeW) {
+      chromeFont -= 0.5;
+      doc.setFontSize(chromeFont);
+    }
+    doc.setTextColor(245, 196, 67);
+    doc.text(chromeHeader, marginX, 21, { maxWidth: maxChromeW });
 
     doc.setTextColor(203, 213, 225);
     doc.setFontSize(8.5);

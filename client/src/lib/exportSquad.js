@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
-import { formatMoney } from './format.js';
+import { formatMoney, layoutFittedCanvasText } from './format.js';
 
 function triggerBlobDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -340,28 +340,44 @@ export async function downloadPlayerCardImage(tournament, player) {
   ctx.lineWidth = 4;
   ctx.strokeRect(28, 28, width - 56, height - 56);
 
+  const tLogo = await loadImgSafe(tournament?.logo_url);
+  const titleX = tLogo ? 122 : 52;
+  const maxTitleW = width - 170 - titleX;
+  const titleLayout = layoutFittedCanvasText(
+    ctx,
+    String(tournament?.name || 'LELOM AUCTION').toUpperCase(),
+    maxTitleW,
+    { maxFont: 26, minFont: 16, weight: '900' }
+  );
+  const isTwoLine = titleLayout.lines.length > 1;
+  const bannerH = isTwoLine ? 98 : 86;
+
   // Top banner bar
   ctx.fillStyle = '#1b2233';
-  ctx.fillRect(30, 30, width - 60, 86);
+  ctx.fillRect(30, 30, width - 60, bannerH);
 
-  const tLogo = await loadImgSafe(tournament?.logo_url);
-  if (tLogo) ctx.drawImage(tLogo, 50, 44, 58, 58);
+  if (tLogo) ctx.drawImage(tLogo, 50, isTwoLine ? 50 : 44, 58, 58);
 
   ctx.fillStyle = '#f5c443';
   ctx.font = 'bold 16px Arial, sans-serif';
-  ctx.fillText(String(tournament?.sport || 'LELOM').toUpperCase(), tLogo ? 122 : 52, 66);
+  ctx.fillText(String(tournament?.sport || 'LELOM').toUpperCase(), titleX, isTwoLine ? 58 : 66);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 26px Arial, sans-serif';
-  ctx.fillText(String(tournament?.name || 'LELOM AUCTION').toUpperCase().slice(0, 30), tLogo ? 122 : 52, 98);
+  ctx.font = `900 ${titleLayout.fontSize}px Arial, sans-serif`;
+  if (isTwoLine) {
+    ctx.fillText(titleLayout.lines[0], titleX, 86);
+    ctx.fillText(titleLayout.lines[1], titleX, 86 + titleLayout.fontSize + 4);
+  } else {
+    ctx.fillText(titleLayout.lines[0], titleX, 98);
+  }
 
   // Lot serial corner badge
   ctx.fillStyle = '#e11d48';
-  ctx.fillRect(width - 155, 42, 110, 56);
+  ctx.fillRect(width - 155, 30 + Math.round((bannerH - 56) / 2), 110, 56);
   ctx.fillStyle = '#ffffff';
   ctx.font = '900 28px Arial, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`#${player.lot_number || '-'}`, width - 100, 80);
+  ctx.fillText(`#${player.lot_number || '-'}`, width - 100, 30 + Math.round((bannerH + 20) / 2));
   ctx.textAlign = 'left';
 
   // Player portrait

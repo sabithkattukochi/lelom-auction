@@ -53,6 +53,66 @@ export function getDefaultCategoryForSport(sport) {
   return categories[0] || '';
 }
 
+/**
+ * Computes auto-fitted font size and 1-2 line layout so a long title renders
+ * in full within maxWidth on a Canvas 2D context without truncation.
+ */
+export function layoutFittedCanvasText(
+  ctx,
+  rawText,
+  maxWidth,
+  { maxFont = 26, minFont = 13, weight = '900', family = 'Arial, sans-serif' } = {}
+) {
+  const text = String(rawText || '').trim();
+  if (!text) return { lines: [''], fontSize: maxFont };
+
+  for (let size = Math.floor(maxFont); size >= Math.floor(minFont); size -= 1) {
+    ctx.font = `${weight} ${size}px ${family}`;
+    if (ctx.measureText(text).width <= maxWidth) {
+      return { lines: [text], fontSize: size };
+    }
+  }
+
+  // Wrap cleanly into up to 2 lines at a fitted font size
+  const words = text.split(/\s+/).filter(Boolean);
+  for (let size = Math.floor(minFont); size >= Math.max(8, Math.floor(minFont * 0.7)); size -= 1) {
+    ctx.font = `${weight} ${size}px ${family}`;
+    if (words.length >= 2) {
+      let bestSplit = null;
+      let bestMaxLineW = Infinity;
+      for (let i = 1; i < words.length; i += 1) {
+        const line1 = words.slice(0, i).join(' ');
+        const line2 = words.slice(i).join(' ');
+        const w1 = ctx.measureText(line1).width;
+        const w2 = ctx.measureText(line2).width;
+        const peak = Math.max(w1, w2);
+        if (peak <= maxWidth && peak < bestMaxLineW) {
+          bestMaxLineW = peak;
+          bestSplit = [line1, line2];
+        }
+      }
+      if (bestSplit) {
+        return { lines: bestSplit, fontSize: size };
+      }
+    }
+    if (ctx.measureText(text).width <= maxWidth) {
+      return { lines: [text], fontSize: size };
+    }
+  }
+
+  // Last-resort character split into 2 lines so nothing is clipped off-canvas
+  const finalSize = Math.max(8, Math.floor(minFont * 0.7));
+  ctx.font = `${weight} ${finalSize}px ${family}`;
+  let cut = text.length;
+  while (cut > 1 && ctx.measureText(text.slice(0, cut)).width > maxWidth) {
+    cut -= 1;
+  }
+  return {
+    lines: [text.slice(0, cut).trimEnd(), text.slice(cut).trimStart()].filter(Boolean),
+    fontSize: finalSize,
+  };
+}
+
 export function toDatetimeLocalValue(raw) {
   if (!raw) return '';
   const d = new Date(raw);
