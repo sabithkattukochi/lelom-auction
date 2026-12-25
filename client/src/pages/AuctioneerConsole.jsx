@@ -82,7 +82,7 @@ import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
 import { BulkImportModal } from '../components/BulkImportModal.jsx';
 import { RetainPlayerModal } from '../components/RetainPlayerModal.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
-import { SPONSOR_PLACEMENTS } from '../components/SponsorDisplay.jsx';
+import { SPONSOR_PLACEMENTS, SponsorDisplay } from '../components/SponsorDisplay.jsx';
 import { GroupDrawPanel } from '../components/GroupDrawPanel.jsx';
 import { getNormalizedRegForm, RegistrationFormBuilder } from '../components/RegistrationFormBuilder.jsx';
 import { ColoredDateTimeInput } from '../components/ColoredDateTimeInput.jsx';
@@ -544,14 +544,32 @@ export function AuctioneerConsole() {
     e.preventDefault();
     setInfoSaved(false);
     try {
+      let sponsorsToSave = Array.isArray(infoForm?.sponsors) ? infoForm.sponsors : [];
+      if (newSponsor.name.trim() || newSponsor.logo_url) {
+        sponsorsToSave = [
+          ...sponsorsToSave,
+          {
+            ...newSponsor,
+            name: newSponsor.name.trim() || newSponsor.tier || 'Official Sponsor',
+          },
+        ];
+        setNewSponsor({ name: '', tier: 'SPONSOR', logo_url: '', placements: [] });
+      }
       const data = await apiCall('', 'PATCH', {
         ...infoForm,
+        sponsors: sponsorsToSave,
         registration_deadline: fromDatetimeLocalValue(infoForm.registration_deadline),
       });
       const savedCode = data?.tournament?.code;
       setInfoForm((prev) =>
         prev
-          ? { ...prev, code: savedCode || prev.code, reset_custom_base_prices: false }
+          ? {
+              ...prev,
+              code: savedCode || prev.code,
+              sponsors: Array.isArray(data?.tournament?.sponsors) ? data.tournament.sponsors : sponsorsToSave,
+              sponsor_config: data?.tournament?.sponsor_config || prev.sponsor_config,
+              reset_custom_base_prices: false,
+            }
           : prev
       );
       setInfoSaved(true);
@@ -2730,11 +2748,11 @@ export function AuctioneerConsole() {
 
                       {/* Add New Sponsor */}
                       <div className="grid sm:grid-cols-4 gap-2">
-                        <input value={newSponsor.name} onChange={(e) => setNewSponsor({ ...newSponsor, name: e.target.value })} placeholder="Sponsor Name" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
-                        <input value={newSponsor.tier} onChange={(e) => setNewSponsor({ ...newSponsor, tier: e.target.value })} placeholder="Tier" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                        <input value={newSponsor.name} onChange={(e) => setNewSponsor({ ...newSponsor, name: e.target.value })} placeholder="Sponsor Name *" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
+                        <input value={newSponsor.tier} onChange={(e) => setNewSponsor({ ...newSponsor, tier: e.target.value })} placeholder="Tier (e.g. Title Sponsor)" className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white" />
                         <div className="flex gap-1">
-                          <input value={newSponsor.logo_url} onChange={(e) => setNewSponsor({ ...newSponsor, logo_url: e.target.value })} placeholder="Logo" className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white" />
-                          <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
+                          <input value={newSponsor.logo_url} onChange={(e) => setNewSponsor({ ...newSponsor, logo_url: e.target.value })} placeholder="Logo URL / Upload" className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white" />
+                          <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer" title="Upload Logo">
                             <Upload className="h-3.5 w-3.5" />
                             <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setNewSponsor((ns) => ({ ...ns, logo_url: u })), { aspect: '1:1', title: 'Adjust Sponsor Logo' }, e)} />
                           </label>
@@ -2742,11 +2760,15 @@ export function AuctioneerConsole() {
                         <button
                           type="button"
                           onClick={() => {
-                            if (!newSponsor.name.trim()) return;
-                            setInfoForm((s) => ({ ...s, sponsors: [...(s.sponsors || []), newSponsor] }));
+                            if (!newSponsor.name.trim() && !newSponsor.logo_url) return;
+                            const entry = {
+                              ...newSponsor,
+                              name: newSponsor.name.trim() || newSponsor.tier || 'Official Sponsor',
+                            };
+                            setInfoForm((s) => ({ ...s, sponsors: [...(s.sponsors || []), entry] }));
                             setNewSponsor({ name: '', tier: 'SPONSOR', logo_url: '', placements: [] });
                           }}
-                          className="rounded-xl bg-amber-400 px-3 py-2 text-xs font-black text-slate-950 cursor-pointer"
+                          className="rounded-xl bg-amber-400 px-3 py-2 text-xs font-black text-slate-950 hover:bg-amber-300 cursor-pointer"
                         >
                           + Add Sponsor
                         </button>
@@ -2756,20 +2778,26 @@ export function AuctioneerConsole() {
                         <div className="space-y-2">
                           {infoForm.sponsors.map((sp, idx) => {
                             const customList = Array.isArray(sp.placements) ? sp.placements : [];
+                            const effectivePlaces = customList.length > 0 ? customList : infoForm.sponsor_config?.placements || ['INFO'];
                             const isEditingPlaces = editingSponsorIdx === idx;
                             return (
-                              <div key={idx} className="rounded-xl border border-slate-700 bg-slate-950 p-2.5 text-xs space-y-2">
+                              <div key={idx} className="rounded-2xl border border-slate-700/80 bg-slate-950 p-3 text-xs space-y-2">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    {sp.logo_url && <img src={sp.logo_url} alt={sp.name} className="h-7 w-7 rounded object-contain bg-white p-0.5 shrink-0" />}
-                                    <strong className="text-white truncate">{sp.name}</strong>
-                                    <span className="text-amber-400 text-[11px] font-bold">{sp.tier}</span>
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    {sp.logo_url && <img src={sp.logo_url} alt={sp.name} className="h-9 w-9 rounded-lg object-contain bg-white p-1 shrink-0" />}
+                                    <div className="min-w-0">
+                                      <div className="text-[10px] font-black uppercase tracking-wider text-amber-400">{sp.tier || 'SPONSOR'}</div>
+                                      <strong className="text-white text-sm truncate block">{sp.name}</strong>
+                                      <div className="text-[10px] text-slate-400 truncate">
+                                        Showing in: {effectivePlaces.length > 0 ? effectivePlaces.join(', ') : 'None selected'}
+                                      </div>
+                                    </div>
                                   </div>
                                   <div className="flex items-center gap-2">
                                     <button
                                       type="button"
                                       onClick={() => setEditingSponsorIdx(isEditingPlaces ? null : idx)}
-                                      className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-bold text-sky-300 hover:border-sky-400 cursor-pointer"
+                                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-sky-300 hover:border-sky-400 cursor-pointer"
                                     >
                                       {customList.length > 0 ? `Custom (${customList.length} places)` : 'Using Default Places'} ▾
                                     </button>
@@ -2779,7 +2807,7 @@ export function AuctioneerConsole() {
                                         if (editingSponsorIdx === idx) setEditingSponsorIdx(null);
                                         setInfoForm((s) => ({ ...s, sponsors: s.sponsors.filter((_, i) => i !== idx) }));
                                       }}
-                                      className="text-rose-400 font-bold px-1 cursor-pointer"
+                                      className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-rose-300 font-bold hover:bg-rose-500/20 cursor-pointer"
                                     >
                                       ×
                                     </button>
@@ -2835,6 +2863,33 @@ export function AuctioneerConsole() {
                               </div>
                             );
                           })}
+                        </div>
+                      )}
+
+                      {(infoForm.sponsors || []).length > 0 && (
+                        <div className="space-y-3 pt-2 border-t border-slate-800/80">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                              Live Showcase Preview ({infoForm.sponsors.length} sponsor{infoForm.sponsors.length > 1 ? 's' : ''})
+                            </div>
+                            <button
+                              type="submit"
+                              disabled={busy}
+                              className="rounded-xl bg-emerald-500 px-3.5 py-1.5 text-[11px] font-black uppercase text-slate-950 hover:bg-emerald-400 cursor-pointer disabled:opacity-50"
+                            >
+                              Save Sponsors &amp; Locations
+                            </button>
+                          </div>
+                          <SponsorDisplay
+                            tournament={{
+                              ...tournament,
+                              sponsors: infoForm.sponsors.map((sp) => ({ ...sp, placements: ['__PREVIEW__'] })),
+                              sponsor_config: { mode: infoForm.sponsor_config?.mode || 'STATIC', placements: ['__PREVIEW__'] },
+                            }}
+                            placement="__PREVIEW__"
+                            variant="grid"
+                            title="Tournament Sponsors Preview"
+                          />
                         </div>
                       )}
                     </div>

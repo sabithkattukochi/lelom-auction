@@ -57,12 +57,24 @@ import {
 
 function sanitizeSponsorsArray(rawList) {
   if (!Array.isArray(rawList)) return [];
-  return rawList.map((sp) => ({
-    ...sp,
-    name: String(sp?.name || '').trim(),
-    tier: String(sp?.tier || 'SPONSOR').trim(),
-    logo_url: sanitizeImageUrl(sp?.logo_url || ''),
-  }));
+  return rawList
+    .map((sp) => {
+      const logoUrl = sanitizeImageUrl(sp?.logo_url || '');
+      const rawName = String(sp?.name || '').trim();
+      const rawTier = String(sp?.tier || 'SPONSOR').trim() || 'SPONSOR';
+      if (!rawName && !logoUrl) return null;
+      const placements = Array.isArray(sp?.placements)
+        ? [...new Set(sp.placements.map((p) => String(p || '').toUpperCase().trim()).filter(Boolean))]
+        : [];
+      return {
+        ...sp,
+        name: rawName || rawTier,
+        tier: rawTier,
+        logo_url: logoUrl,
+        placements,
+      };
+    })
+    .filter(Boolean);
 }
 
 function sanitizeSlug(code) {
@@ -855,7 +867,9 @@ export function createApiRouter({ broadcastTournament }) {
       b.sponsor_config && typeof b.sponsor_config === 'object'
         ? {
             mode: String(b.sponsor_config.mode || 'STATIC').toUpperCase() === 'DYNAMIC' ? 'DYNAMIC' : 'STATIC',
-            placements: Array.isArray(b.sponsor_config.placements) ? b.sponsor_config.placements : ['INFO'],
+            placements: Array.isArray(b.sponsor_config.placements)
+              ? [...new Set(b.sponsor_config.placements.map((p) => String(p || '').toUpperCase().trim()).filter(Boolean))]
+              : ['INFO'],
           }
         : { mode: 'STATIC', placements: ['INFO'] }
     );
@@ -1032,7 +1046,7 @@ export function createApiRouter({ broadcastTournament }) {
         ? JSON.stringify({
             mode: String(b.sponsor_config.mode || 'STATIC').toUpperCase() === 'DYNAMIC' ? 'DYNAMIC' : 'STATIC',
             placements: Array.isArray(b.sponsor_config.placements)
-              ? b.sponsor_config.placements.map((p) => String(p).toUpperCase()).filter(Boolean)
+              ? [...new Set(b.sponsor_config.placements.map((p) => String(p || '').toUpperCase().trim()).filter(Boolean))]
               : ['INFO'],
           })
         : t.sponsor_config_json || JSON.stringify({ mode: 'STATIC', placements: ['INFO'] });
