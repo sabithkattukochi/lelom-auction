@@ -15,6 +15,7 @@ import {
   normalizeRegistrationFormConfig,
   sanitizeCustomFieldValues,
 } from './registrationForm.js';
+import { buildMediaUrl, mediaDigest } from './media.js';
 
 const { Pool, Client } = pg;
 
@@ -172,7 +173,9 @@ const PG_SCHEMA_SQL = `
     jersey_name TEXT DEFAULT '',
     jersey_number TEXT DEFAULT '',
     photo_url TEXT NOT NULL DEFAULT '',
+    photo_hash TEXT DEFAULT '',
     payment_screenshot_url TEXT DEFAULT '',
+    payment_hash TEXT DEFAULT '',
     payment_status TEXT NOT NULL DEFAULT 'NOT_REQUIRED',
     approval_status TEXT NOT NULL DEFAULT 'PENDING',
     auction_status TEXT NOT NULL DEFAULT 'YET_TO_CALL',
@@ -228,7 +231,14 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS groups_data_json TEXT DEFAULT NULL;
   ALTER TABLE players ADD COLUMN IF NOT EXISTS is_retained INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE players ADD COLUMN IF NOT EXISTS custom_fields_json TEXT DEFAULT '{}';
+  ALTER TABLE players ADD COLUMN IF NOT EXISTS photo_hash TEXT DEFAULT '';
+  ALTER TABLE players ADD COLUMN IF NOT EXISTS payment_hash TEXT DEFAULT '';
   ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT DEFAULT '';
+  CREATE INDEX IF NOT EXISTS idx_players_tournament_lot ON players(tournament_id, lot_number, id);
+  CREATE INDEX IF NOT EXISTS idx_teams_tournament ON teams(tournament_id, id);
+  CREATE INDEX IF NOT EXISTS idx_bids_tournament_player ON bids(tournament_id, player_id, id);
+  CREATE INDEX IF NOT EXISTS idx_audit_tournament ON audit_logs(tournament_id, id);
+  CREATE INDEX IF NOT EXISTS idx_organizers_tournament ON tournament_organizers(tournament_id);
 `;
 
 const SQLITE_SCHEMA_SQL = `
@@ -355,7 +365,9 @@ const SQLITE_SCHEMA_SQL = `
     jersey_name TEXT DEFAULT '',
     jersey_number TEXT DEFAULT '',
     photo_url TEXT NOT NULL DEFAULT '',
+    photo_hash TEXT DEFAULT '',
     payment_screenshot_url TEXT DEFAULT '',
+    payment_hash TEXT DEFAULT '',
     payment_status TEXT NOT NULL DEFAULT 'NOT_REQUIRED',
     approval_status TEXT NOT NULL DEFAULT 'PENDING',
     auction_status TEXT NOT NULL DEFAULT 'YET_TO_CALL',
@@ -427,7 +439,16 @@ function openSqliteAt(dbPath) {
   ensureColumn('tournaments', 'groups_data_json', 'TEXT DEFAULT NULL');
   ensureColumn('players', 'is_retained', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('players', 'custom_fields_json', "TEXT DEFAULT '{}'");
+  ensureColumn('players', 'photo_hash', "TEXT DEFAULT ''");
+  ensureColumn('players', 'payment_hash', "TEXT DEFAULT ''");
   ensureColumn('users', 'password_hash', "TEXT DEFAULT ''");
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_players_tournament_lot ON players(tournament_id, lot_number, id);
+    CREATE INDEX IF NOT EXISTS idx_teams_tournament ON teams(tournament_id, id);
+    CREATE INDEX IF NOT EXISTS idx_bids_tournament_player ON bids(tournament_id, player_id, id);
+    CREATE INDEX IF NOT EXISTS idx_audit_tournament ON audit_logs(tournament_id, id);
+    CREATE INDEX IF NOT EXISTS idx_organizers_tournament ON tournament_organizers(tournament_id);
+  `);
   sqliteDb = db;
   return db;
 }
@@ -495,6 +516,237 @@ async function persistDbToBlobUnlocked() {
   lastBlobSyncAt = Date.now();
 }
 
+async function backfillPlayerMediaHashes() {
+  const rows = await (isPostgres
+    ? pgPool
+        .query(
+          "SELECT id, photo_url, payment_screenshot_url, photo_hash, payment_hash FROM players WHERE (photo_url LIKE 'data:%' AND (photo_hash IS NULL OR photo_hash = '')) OR (payment_screenshot_url LIKE 'data:%' AND (payment_hash IS NULL OR payment_hash = ''))"
+        )
+        .then((r) => r.rows)
+    : Promise.resolve(
+        sqliteDb
+          .prepare(
+            "SELECT id, photo_url, payment_screenshot_url, photo_hash, payment_hash FROM players WHERE (photo_url LIKE 'data:%' AND (photo_hash IS NULL OR photo_hash = '')) OR (payment_screenshot_url LIKE 'data:%' AND (payment_hash IS NULL OR payment_hash = ''))"
+          )
+          .all()
+      ));
+
+  if (!rows || rows.length === 0) return;
+
+  for (const r of rows) {
+    const pHash = r.photo_hash || mediaDigest(r.photo_url);
+    const payHash = r.payment_hash || mediaDigest(r.payment_screenshot_url);
+    if (isPostgres) {
+      await pgPool.query('UPDATE players SET photo_hash = $1, payment_hash = $2 WHERE id = $3', [
+        pHash,
+        payHash,
+        r.id,
+      ]);
+    } else {
+      sqliteDb
+        .prepare('UPDATE players SET photo_hash = ?, payment_hash = ? WHERE id = ?')
+        .run(pHash, payHash, r.id);
+    }
+  }
+  if (!isPostgres && hasBlobStorage) {
+    await withBlobLock(() => persistDbToBlobUnlocked());
+  }
+}
+
+async function migrateBlobSqliteToPostgresIfEmpty() {
+  if (!isPostgres || !process.env.BLOB_READ_WRITE_TOKEN) return;
+  const client = await pgPool.connect();
+  const tmpPath = `/tmp/lelom-blob-migrate-${process.pid}.db`;
+  try {
+    await client.query('SELECT pg_advisory_lock(88421077)');
+    const countsRes = await client.query(
+      'SELECT (SELECT COUNT(*)::int FROM users) AS uc, (SELECT COUNT(*)::int FROM tournaments) AS tc'
+    );
+    const { uc, tc } = countsRes.rows[0] || { uc: 0, tc: 0 };
+    if (uc > 0 || tc > 0) return;
+
+    const blobRes = await get(BLOB_DB_KEY, { access: 'private', useCache: false });
+    if (!blobRes || blobRes.statusCode !== 200 || !blobRes.stream) return;
+
+    const ab = await new Response(blobRes.stream).arrayBuffer();
+    const buf = Buffer.from(ab);
+    if (buf.length === 0) return;
+
+    fs.writeFileSync(tmpPath, buf);
+    const { DatabaseSync } = await import('node:sqlite');
+    const srcDb = new DatabaseSync(tmpPath);
+
+    try {
+      const safeAll = (table) => {
+        try {
+          return srcDb.prepare(`SELECT * FROM ${table}`).all();
+        } catch {
+          return [];
+        }
+      };
+
+      const usersRows = safeAll('users');
+      const otpRows = safeAll('auth_otps');
+      const tournamentRows = safeAll('tournaments');
+      const orgRows = safeAll('tournament_organizers');
+      const teamRows = safeAll('teams');
+      const playerRows = safeAll('players');
+      const bidRows = safeAll('bids');
+      const auditRows = safeAll('audit_logs');
+
+      if (usersRows.length === 0 && tournamentRows.length === 0) return;
+
+      await client.query('BEGIN');
+      try {
+        for (const r of usersRows) {
+          await client.query(
+            'INSERT INTO users (id, name, phone, email, password_hash, created_at) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING',
+            [r.id, r.name, r.phone, r.email || '', r.password_hash || '', r.created_at || new Date().toISOString()]
+          );
+        }
+        for (const r of otpRows) {
+          await client.query(
+            'INSERT INTO auth_otps (id, phone, otp_hash, expires_at, attempts, used, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING',
+            [r.id, r.phone, r.otp_hash, r.expires_at, r.attempts || 0, r.used || 0, r.created_at || new Date().toISOString()]
+          );
+        }
+        for (const r of tournamentRows) {
+          await client.query(
+            `INSERT INTO tournaments (
+              id, code, name, sport, status, date_time, venue, currency_symbol, max_teams, max_players,
+              budget_per_team, base_bid, bid_increment, increment_rules_json, auction_sets_json, set_base_prices_json,
+              min_squad_size, max_squad_size, logo_url, banner_url, payment_required, registration_fee,
+              upi_id, upi_payee_name, upi_phone, upi_qr_url, auctioneer_name, auctioneer_image_url,
+              sponsors_json, sponsor_config_json, prize_pool, match_format, helpline, organiser_whatsapp,
+              avail_mode, shot_clock_seconds, bid_deadline_at, paddle_mode, paddle_requests_json,
+              owner_user_id, panel_invite_token, visibility, share_access_token,
+              registration_locked, registration_deadline, registration_lock_on_max, registration_cap_basis,
+              registration_form_json, groups_data_json, active_player_id, current_bid, leading_team_id,
+              last_event_json, created_at
+            ) VALUES (
+              $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
+              $11,$12,$13,$14,$15,$16,
+              $17,$18,$19,$20,$21,$22,
+              $23,$24,$25,$26,$27,$28,
+              $29,$30,$31,$32,$33,$34,
+              $35,$36,$37,$38,$39,
+              $40,$41,$42,$43,
+              $44,$45,$46,$47,
+              $48,$49,$50,$51,$52,
+              $53,$54
+            ) ON CONFLICT (id) DO NOTHING`,
+            [
+              r.id, r.code, r.name, r.sport || 'cricket', r.status || 'UPCOMING', r.date_time || '', r.venue || '',
+              r.currency_symbol || '₹', r.max_teams ?? 12, r.max_players ?? 120,
+              r.budget_per_team ?? 100000, r.base_bid ?? 1000, r.bid_increment ?? 1000,
+              r.increment_rules_json || '[]', r.auction_sets_json || '[]', r.set_base_prices_json || '{}',
+              r.min_squad_size ?? 7, r.max_squad_size ?? 11, r.logo_url || '', r.banner_url || '',
+              r.payment_required ?? 1, r.registration_fee ?? 500,
+              r.upi_id || '', r.upi_payee_name || '', r.upi_phone || '', r.upi_qr_url || '',
+              r.auctioneer_name || '', r.auctioneer_image_url || '',
+              r.sponsors_json || '[]', r.sponsor_config_json || '{"mode":"STATIC","placements":["INFO"]}',
+              r.prize_pool || '', r.match_format || '', r.helpline || '', r.organiser_whatsapp || '',
+              r.avail_mode || 'NEXT', r.shot_clock_seconds ?? 0, r.bid_deadline_at ?? null,
+              r.paddle_mode ?? 0, r.paddle_requests_json || '[]',
+              r.owner_user_id, r.panel_invite_token, r.visibility || 'PUBLIC', r.share_access_token || '',
+              r.registration_locked ?? 0, r.registration_deadline || '', r.registration_lock_on_max ?? 1,
+              r.registration_cap_basis || 'REGISTERED', r.registration_form_json ?? null, r.groups_data_json ?? null,
+              r.active_player_id ?? null, r.current_bid ?? 0, r.leading_team_id ?? null,
+              r.last_event_json ?? null, r.created_at || new Date().toISOString(),
+            ]
+          );
+        }
+        for (const r of orgRows) {
+          await client.query(
+            'INSERT INTO tournament_organizers (id, tournament_id, user_id, name, phone, email, role, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO NOTHING',
+            [r.id, r.tournament_id, r.user_id ?? null, r.name, r.phone, r.email || '', r.role || 'PANEL', r.created_at || new Date().toISOString()]
+          );
+        }
+        for (const r of teamRows) {
+          await client.query(
+            `INSERT INTO teams (
+              id, tournament_id, name, short_name, color, logo_url, owner_name, owner_image_url,
+              co_owner_name, co_owner_image_url, sponsor_name, sponsor_logo_url,
+              icon_name, icon_image_url, icon_role, paddle_token, budget, created_at
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) ON CONFLICT (id) DO NOTHING`,
+            [
+              r.id, r.tournament_id, r.name, r.short_name || '', r.color || '#eab308', r.logo_url || '',
+              r.owner_name || '', r.owner_image_url || '', r.co_owner_name || '', r.co_owner_image_url || '',
+              r.sponsor_name || '', r.sponsor_logo_url || '', r.icon_name || '', r.icon_image_url || '',
+              r.icon_role || '', r.paddle_token || '', r.budget ?? 100000, r.created_at || new Date().toISOString(),
+            ]
+          );
+        }
+        for (const r of playerRows) {
+          const pHash = r.photo_hash || mediaDigest(r.photo_url);
+          const payHash = r.payment_hash || mediaDigest(r.payment_screenshot_url);
+          await client.query(
+            `INSERT INTO players (
+              id, tournament_id, lot_number, player_code, name, phone, place, category,
+              jersey_size, jersey_name, jersey_number, photo_url, photo_hash, payment_screenshot_url, payment_hash,
+              payment_status, approval_status, auction_status, auction_set, base_price,
+              sold_price, sold_team_id, sold_at, is_retained, stats_text, custom_fields_json, created_at
+            ) VALUES (
+              $1,$2,$3,$4,$5,$6,$7,$8,
+              $9,$10,$11,$12,$13,$14,$15,
+              $16,$17,$18,$19,$20,
+              $21,$22,$23,$24,$25,$26,$27
+            ) ON CONFLICT (id) DO NOTHING`,
+            [
+              r.id, r.tournament_id, r.lot_number ?? 1, r.player_code || '', r.name, r.phone || '', r.place || '',
+              r.category || 'ALLROUNDER', r.jersey_size || 'Medium', r.jersey_name || '', r.jersey_number || '',
+              r.photo_url || '', pHash, r.payment_screenshot_url || '', payHash,
+              r.payment_status || 'NOT_REQUIRED', r.approval_status || 'PENDING', r.auction_status || 'YET_TO_CALL',
+              r.auction_set || '', r.base_price ?? 1000, r.sold_price ?? 0, r.sold_team_id ?? null, r.sold_at ?? null,
+              r.is_retained ?? 0, r.stats_text || '', r.custom_fields_json || '{}', r.created_at || new Date().toISOString(),
+            ]
+          );
+        }
+        for (const r of bidRows) {
+          await client.query(
+            'INSERT INTO bids (id, tournament_id, player_id, team_id, amount, created_at) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING',
+            [r.id, r.tournament_id, r.player_id, r.team_id, r.amount, r.created_at || new Date().toISOString()]
+          );
+        }
+        for (const r of auditRows) {
+          await client.query(
+            'INSERT INTO audit_logs (id, tournament_id, actor_user_id, actor_name, action, details, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING',
+            [r.id, r.tournament_id, r.actor_user_id ?? null, r.actor_name || 'System', r.action, r.details || '', r.created_at || new Date().toISOString()]
+          );
+        }
+
+        for (const table of ['users', 'auth_otps', 'tournaments', 'tournament_organizers', 'teams', 'players', 'bids', 'audit_logs']) {
+          await client.query(
+            `SELECT setval(pg_get_serial_sequence('${table}', 'id'), COALESCE((SELECT MAX(id) FROM ${table}), 1), (SELECT COUNT(*) > 0 FROM ${table}))`
+          );
+        }
+
+        await client.query('COMMIT');
+        console.log(
+          `[LELOM Migration] Migrated ${usersRows.length} users, ${tournamentRows.length} tournaments, ${teamRows.length} teams, ${playerRows.length} players from Vercel Blob SQLite to Postgres.`
+        );
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      }
+    } finally {
+      try {
+        srcDb.close();
+      } catch {
+        // ignore
+      }
+      if (fs.existsSync(tmpPath)) {
+        fs.unlinkSync(tmpPath);
+      }
+    }
+  } catch (err) {
+    console.warn('[LELOM Migration Warning]', err?.message || err);
+  } finally {
+    await client.query('SELECT pg_advisory_unlock(88421077)').catch(() => {});
+    client.release();
+  }
+}
+
 async function ensureDbReady() {
   if (!initPromise) {
     initPromise = (async () => {
@@ -507,6 +759,8 @@ async function ensureDbReady() {
         });
         attachDatabasePool(pgPool);
         await pgPool.query(PG_SCHEMA_SQL);
+        await migrateBlobSqliteToPostgresIfEmpty();
+        await backfillPlayerMediaHashes();
       } else {
         const { DatabaseSync } = await import('node:sqlite');
         DatabaseSyncCtor = DatabaseSync;
@@ -523,6 +777,7 @@ async function ensureDbReady() {
         if (!sqliteDb) {
           openSqliteAt(sqliteDbPath);
         }
+        await backfillPlayerMediaHashes();
       }
     })();
   }
@@ -707,6 +962,50 @@ export function canAccessTournamentViewer(tournament, { isOrganizer = false, sha
   return false;
 }
 
+function rewriteTournamentMediaFields(tournament, sponsorsList) {
+  const tid = tournament.id;
+  return {
+    logo_url: buildMediaUrl({
+      kind: 'tournament',
+      tournamentId: tid,
+      recordId: tid,
+      field: 'logo',
+      rawUrl: tournament.logo_url,
+    }),
+    banner_url: buildMediaUrl({
+      kind: 'tournament',
+      tournamentId: tid,
+      recordId: tid,
+      field: 'banner',
+      rawUrl: tournament.banner_url,
+    }),
+    upi_qr_url: buildMediaUrl({
+      kind: 'tournament',
+      tournamentId: tid,
+      recordId: tid,
+      field: 'upi_qr',
+      rawUrl: tournament.upi_qr_url,
+    }),
+    auctioneer_image_url: buildMediaUrl({
+      kind: 'tournament',
+      tournamentId: tid,
+      recordId: tid,
+      field: 'auctioneer_image',
+      rawUrl: tournament.auctioneer_image_url,
+    }),
+    sponsors: (Array.isArray(sponsorsList) ? sponsorsList : []).map((sp) => ({
+      ...sp,
+      logo_url: buildMediaUrl({
+        kind: 'tournament',
+        tournamentId: tid,
+        recordId: tid,
+        field: 'sponsor',
+        rawUrl: sp?.logo_url || '',
+      }),
+    })),
+  };
+}
+
 export async function listTournaments(viewerUser = null) {
   const rows = await queryAll('SELECT * FROM tournaments ORDER BY created_at DESC, id DESC');
   const viewerId = viewerUser ? Number(viewerUser.id) : null;
@@ -746,15 +1045,16 @@ export async function listTournaments(viewerUser = null) {
       const approvedCount = Number(approvedRow?.c || 0);
       const registrationStatus = evaluateRegistrationStatus(t, { activeCount, approvedCount });
 
-      const { panel_invite_token: _tok, share_access_token, ...safe } = t;
+      const { panel_invite_token: _tok, share_access_token, last_event_json: _lastEv, ...safe } = t;
+      const parsedSponsors = parseJsonSafe(t.sponsors_json, []);
       return {
         ...safe,
+        ...rewriteTournamentMediaFields(t, parsedSponsors),
         visibility,
         ...(canManage ? { share_access_token } : {}),
         canManage,
         registrationStatus,
         registration_form: normalizeRegistrationFormConfig(t.registration_form_json),
-        sponsors: parseJsonSafe(t.sponsors_json, []),
         sponsor_config: normalizeSponsorConfig(t.sponsor_config_json),
         auction_sets: parseJsonSafe(t.auction_sets_json, []),
         increment_rules: parseJsonSafe(t.increment_rules_json, []),
@@ -779,7 +1079,19 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
 
   const [teams, allPlayers, creator, organizers, auditLogs, bidWarRow] = await Promise.all([
     queryAll('SELECT * FROM teams WHERE tournament_id = ? ORDER BY id ASC', [tournament.id]),
-    queryAll('SELECT * FROM players WHERE tournament_id = ? ORDER BY lot_number ASC, id ASC', [tournament.id]),
+    queryAll(
+      `SELECT id, tournament_id, lot_number, player_code, name, phone, place, category,
+              jersey_size, jersey_name, jersey_number,
+              CASE WHEN photo_url LIKE 'data:%' THEN '' ELSE photo_url END AS photo_url_raw,
+              photo_hash,
+              CASE WHEN payment_screenshot_url LIKE 'data:%' THEN '' ELSE payment_screenshot_url END AS payment_url_raw,
+              CASE WHEN payment_screenshot_url != '' THEN 1 ELSE 0 END AS has_payment_proof,
+              payment_hash,
+              payment_status, approval_status, auction_status, auction_set, base_price,
+              sold_price, sold_team_id, sold_at, is_retained, stats_text, custom_fields_json, created_at
+       FROM players WHERE tournament_id = ? ORDER BY lot_number ASC, id ASC`,
+      [tournament.id]
+    ),
     queryOne('SELECT phone FROM users WHERE id = ?', [tournament.owner_user_id]),
     includeOrganizerPrivate
       ? queryAll(
@@ -799,6 +1111,24 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     ),
   ]);
 
+  const playerPhotoById = new Map();
+  const playerPhotoByLot = new Map();
+  for (const p of allPlayers) {
+    const resolvedPhoto =
+      p.photo_url_raw ||
+      buildMediaUrl({
+        kind: 'player',
+        tournamentId: tournament.id,
+        recordId: p.id,
+        field: 'photo',
+        digest: p.photo_hash,
+      });
+    playerPhotoById.set(p.id, resolvedPhoto);
+    if (p.lot_number != null && !playerPhotoByLot.has(p.lot_number)) {
+      playerPhotoByLot.set(p.lot_number, resolvedPhoto);
+    }
+  }
+
   const teamMap = new Map(teams.map((t) => [t.id, t]));
   const playersByTeam = new Map(teams.map((t) => [t.id, []]));
   for (const p of allPlayers) {
@@ -813,6 +1143,11 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     const { paddle_token, ...publicTeam } = team;
     return {
       ...publicTeam,
+      logo_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'logo', rawUrl: team.logo_url }),
+      owner_image_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'owner_image', rawUrl: team.owner_image_url }),
+      co_owner_image_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'co_owner_image', rawUrl: team.co_owner_image_url }),
+      sponsor_logo_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'sponsor_logo', rawUrl: team.sponsor_logo_url }),
+      icon_image_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'icon_image', rawUrl: team.icon_image_url }),
       ...(includeOrganizerPrivate ? { paddle_token } : {}),
       ...financials,
       squad: squad.map((p) => ({
@@ -827,7 +1162,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
         jersey_number: p.jersey_number,
         base_price: p.base_price,
         sold_price: p.sold_price,
-        photo_url: p.photo_url,
+        photo_url: playerPhotoById.get(p.id) || '',
         auction_set: p.auction_set,
         is_retained: Boolean(p.is_retained),
         stats_text: p.stats_text,
@@ -857,7 +1192,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
       jersey_size: p.jersey_size,
       jersey_name: p.jersey_name,
       jersey_number: p.jersey_number,
-      photo_url: p.photo_url,
+      photo_url: playerPhotoById.get(p.id) || '',
       payment_status: p.payment_status,
       approval_status: p.approval_status,
       auction_status: p.auction_status,
@@ -876,9 +1211,20 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     if (includeOrganizerPrivate) {
       const cleanPhone = String(p.phone || '').replace(/[\s\-()]/g, '');
       const cleanJersey = String(p.jersey_number || '').trim().toUpperCase();
+      const hasProof = Boolean(Number(p.has_payment_proof));
+      const paymentProofUrl = hasProof
+        ? p.payment_url_raw ||
+          buildMediaUrl({
+            kind: 'player',
+            tournamentId: tournament.id,
+            recordId: p.id,
+            field: 'payment_screenshot',
+            digest: p.payment_hash,
+          })
+        : '';
       baseObj.phone = p.phone;
-      baseObj.payment_screenshot_url = p.payment_screenshot_url;
-      baseObj.has_payment_proof = Boolean(p.payment_screenshot_url);
+      baseObj.payment_screenshot_url = paymentProofUrl;
+      baseObj.has_payment_proof = hasProof;
       baseObj.has_phone_conflict = Boolean(
         p.approval_status !== 'REJECTED' && cleanPhone && conflicts?.duplicatePhones.has(cleanPhone)
       );
@@ -965,7 +1311,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
       : null,
   };
 
-  const paidProofCount = allPlayers.filter((p) => Boolean(p.payment_screenshot_url)).length;
+  const paidProofCount = allPlayers.filter((p) => Boolean(Number(p.has_payment_proof))).length;
   const counts = {
     totalRegistered: allPlayers.length,
     pendingApproval: allPlayers.filter((p) => p.approval_status === 'PENDING').length,
@@ -993,7 +1339,8 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
   };
 
   const organiserWhatsapp = tournament.helpline || tournament.upi_phone || creator?.phone || '';
-  const { panel_invite_token, share_access_token, ...safeTournament } = tournament;
+  const { panel_invite_token, share_access_token, last_event_json: _rawLastEv, ...safeTournament } = tournament;
+  const parsedSponsors = parseJsonSafe(tournament.sponsors_json, []);
   const rawPaddleRequests = parseJsonSafe(tournament.paddle_requests_json, []);
   const paddleRequests = Array.isArray(rawPaddleRequests)
     ? rawPaddleRequests.filter((r) => !activePlayer || Number(r.playerId) === Number(activePlayer.id))
@@ -1005,9 +1352,19 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     approvedCount: approvedList.length,
   });
 
+  let lastEvent = parseJsonSafe(tournament.last_event_json, null);
+  if (lastEvent && typeof lastEvent === 'object') {
+    const resolvedLastPhoto =
+      (lastEvent.playerId ? playerPhotoById.get(Number(lastEvent.playerId)) : '') ||
+      (lastEvent.lotNumber ? playerPhotoByLot.get(Number(lastEvent.lotNumber)) : '') ||
+      (String(lastEvent.photoUrl || '').startsWith('data:') ? '' : lastEvent.photoUrl || '');
+    lastEvent = { ...lastEvent, photoUrl: resolvedLastPhoto };
+  }
+
   return {
     tournament: {
       ...safeTournament,
+      ...rewriteTournamentMediaFields(tournament, parsedSponsors),
       visibility: normalizeVisibility(tournament.visibility),
       organiser_whatsapp: organiserWhatsapp,
       ...(includeOrganizerPrivate ? { panel_invite_token, share_access_token } : {}),
@@ -1022,7 +1379,6 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
           : 'REGISTERED',
       registration_form: registrationFormConfig,
       groups_data: parseJsonSafe(tournament.groups_data_json, null),
-      sponsors: parseJsonSafe(tournament.sponsors_json, []),
       sponsor_config: normalizeSponsorConfig(tournament.sponsor_config_json),
       auction_sets: parseJsonSafe(tournament.auction_sets_json, []),
       set_base_prices: parseJsonSafe(tournament.set_base_prices_json, {}),
@@ -1042,6 +1398,6 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     activePlayer,
     leadingTeam,
     activeBids,
-    lastEvent: parseJsonSafe(tournament.last_event_json, null),
+    lastEvent,
   };
 }

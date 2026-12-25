@@ -41,6 +41,13 @@ import {
 } from './auth.js';
 import { isEmailOtpConfigured, sendEmailOtp } from './mailer.js';
 import { createRateLimiter, getClientIp, sanitizeImageUrl } from './security.js';
+import {
+  decodeDataImageUrl,
+  mediaDigest,
+  resolveUpdatedImageUrl,
+  resolveUpdatedSponsors,
+  verifyMediaSignature,
+} from './media.js';
 
 function sanitizeSponsorsArray(rawList) {
   if (!Array.isArray(rawList)) return [];
@@ -257,6 +264,121 @@ export function createApiRouter({ broadcastTournament }) {
       ok: true,
       storage: isPostgres ? 'postgres' : hasBlobStorage ? 'vercel-blob-sqlite' : 'sqlite',
       emailOtpConfigured: isEmailOtpConfigured(),
+    });
+  });
+
+  function sendDecodedMedia(res, rawUrl, { isPublic = true } = {}) {
+    const val = String(rawUrl || '').trim();
+    if (!val) return res.status(404).end();
+    if (!val.toLowerCase().startsWith('data:')) {
+      return res.redirect(302, val);
+    }
+    const decoded = decodeDataImageUrl(val);
+    if (!decoded) return res.status(404).end();
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
+    res.setHeader(
+      'Cache-Control',
+      isPublic ? 'public, max-age=31536000, immutable' : 'private, max-age=3600'
+    );
+    res.setHeader('Content-Type', decoded.contentType);
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    return res.send(decoded.buffer);
+  }
+
+  router.get('/media/tournament/:id/sponsor/:digest', async (req, res) => {
+    const tid = Number(req.params.id);
+    const digest = String(req.params.digest || '').trim().toLowerCase();
+    const sig = String(req.query.sig || '');
+    if (!tid || !digest || !verifyMediaSignature(`tournament:${tid}:${tid}:sponsor:${digest}`, sig)) {
+      return res.status(403).end();
+    }
+    const row = await queryOne('SELECT visibility, sponsors_json FROM tournaments WHERE id = ?', [tid]);
+    if (!row) return res.status(404).end();
+    let list = [];
+    try {
+      list = JSON.parse(row.sponsors_json || '[]');
+    } catch {
+      list = [];
+    }
+    const match = Array.isArray(list) ? list.find((sp) => mediaDigest(sp?.logo_url) === digest) : null;
+    if (!match?.logo_url) return res.status(404).end();
+    return sendDecodedMedia(res, match.logo_url, {
+      isPublic: normalizeVisibility(row.visibility) === 'PUBLIC',
+    });
+  });
+
+  router.get('/media/tournament/:id/:field', async (req, res) => {
+    const colMap = {
+      logo: 'logo_url',
+      banner: 'banner_url',
+      upi_qr: 'upi_qr_url',
+      auctioneer_image: 'auctioneer_image_url',
+    };
+    const tid = Number(req.params.id);
+    const field = String(req.params.field || '');
+    const col = colMap[field];
+    const v = String(req.query.v || '').trim().toLowerCase();
+    const sig = String(req.query.sig || '');
+    if (!tid || !col || !v || !verifyMediaSignature(`tournament:${tid}:${tid}:${field}:${v}`, sig)) {
+      return res.status(403).end();
+    }
+    const row = await queryOne(`SELECT visibility, ${col} AS img FROM tournaments WHERE id = ?`, [tid]);
+    if (!row?.img) return res.status(404).end();
+    return sendDecodedMedia(res, row.img, {
+      isPublic: normalizeVisibility(row.visibility) === 'PUBLIC',
+    });
+  });
+
+  router.get('/media/team/:id/:field', async (req, res) => {
+    const colMap = {
+      logo: 'logo_url',
+      owner_image: 'owner_image_url',
+      co_owner_image: 'co_owner_image_url',
+      sponsor_logo: 'sponsor_logo_url',
+      icon_image: 'icon_image_url',
+    };
+    const rid = Number(req.params.id);
+    const tid = Number(req.query.t || 0);
+    const field = String(req.params.field || '');
+    const col = colMap[field];
+    const v = String(req.query.v || '').trim().toLowerCase();
+    const sig = String(req.query.sig || '');
+    if (!rid || !tid || !col || !v || !verifyMediaSignature(`team:${tid}:${rid}:${field}:${v}`, sig)) {
+      return res.status(403).end();
+    }
+    const row = await queryOne(
+      `SELECT tm.${col} AS img, tr.visibility FROM teams tm JOIN tournaments tr ON tr.id = tm.tournament_id WHERE tm.id = ? AND tm.tournament_id = ?`,
+      [rid, tid]
+    );
+    if (!row?.img) return res.status(404).end();
+    return sendDecodedMedia(res, row.img, {
+      isPublic: normalizeVisibility(row.visibility) === 'PUBLIC',
+    });
+  });
+
+  router.get('/media/player/:id/:field', async (req, res) => {
+    const colMap = {
+      photo: 'photo_url',
+      payment_screenshot: 'payment_screenshot_url',
+    };
+    const rid = Number(req.params.id);
+    const tid = Number(req.query.t || 0);
+    const field = String(req.params.field || '');
+    const col = colMap[field];
+    const v = String(req.query.v || '').trim().toLowerCase();
+    const sig = String(req.query.sig || '');
+    if (!rid || !tid || !col || !v || !verifyMediaSignature(`player:${tid}:${rid}:${field}:${v}`, sig)) {
+      return res.status(403).end();
+    }
+    const row = await queryOne(
+      `SELECT p.${col} AS img, tr.visibility FROM players p JOIN tournaments tr ON tr.id = p.tournament_id WHERE p.id = ? AND p.tournament_id = ?`,
+      [rid, tid]
+    );
+    if (!row?.img) return res.status(404).end();
+    return sendDecodedMedia(res, row.img, {
+      isPublic: field !== 'payment_screenshot' && normalizeVisibility(row.visibility) === 'PUBLIC',
     });
   });
 
@@ -815,7 +937,9 @@ export function createApiRouter({ broadcastTournament }) {
         ? Math.min(maxSquad, Math.max(1, Number(b.min_squad_size)))
         : maxSquad;
 
-    const sponsorsJson = Array.isArray(b.sponsors) ? JSON.stringify(sanitizeSponsorsArray(b.sponsors)) : t.sponsors_json;
+    const sponsorsJson = Array.isArray(b.sponsors)
+      ? JSON.stringify(resolveUpdatedSponsors(b.sponsors, t.sponsors_json, sanitizeSponsorsArray))
+      : t.sponsors_json;
     const sponsorConfigJson =
       b.sponsor_config && typeof b.sponsor_config === 'object'
         ? JSON.stringify({
@@ -900,16 +1024,18 @@ export function createApiRouter({ broadcastTournament }) {
         setBasePricesJson,
         minSquad,
         maxSquad,
-        b.logo_url !== undefined ? sanitizeImageUrl(b.logo_url) : t.logo_url,
-        b.banner_url !== undefined ? sanitizeImageUrl(b.banner_url) : t.banner_url,
+        b.logo_url !== undefined ? resolveUpdatedImageUrl(b.logo_url, t.logo_url, sanitizeImageUrl) : t.logo_url,
+        b.banner_url !== undefined ? resolveUpdatedImageUrl(b.banner_url, t.banner_url, sanitizeImageUrl) : t.banner_url,
         b.payment_required !== undefined ? (b.payment_required ? 1 : 0) : t.payment_required,
         b.registration_fee !== undefined ? Math.max(0, Number(b.registration_fee)) : t.registration_fee,
         b.upi_id !== undefined ? String(b.upi_id) : t.upi_id,
         b.upi_payee_name !== undefined ? String(b.upi_payee_name) : t.upi_payee_name,
         b.upi_phone !== undefined ? String(b.upi_phone) : t.upi_phone,
-        b.upi_qr_url !== undefined ? sanitizeImageUrl(b.upi_qr_url) : t.upi_qr_url,
+        b.upi_qr_url !== undefined ? resolveUpdatedImageUrl(b.upi_qr_url, t.upi_qr_url, sanitizeImageUrl) : t.upi_qr_url,
         b.auctioneer_name !== undefined ? String(b.auctioneer_name) : t.auctioneer_name,
-        b.auctioneer_image_url !== undefined ? sanitizeImageUrl(b.auctioneer_image_url) : t.auctioneer_image_url,
+        b.auctioneer_image_url !== undefined
+          ? resolveUpdatedImageUrl(b.auctioneer_image_url, t.auctioneer_image_url, sanitizeImageUrl)
+          : t.auctioneer_image_url,
         sponsorsJson,
         sponsorConfigJson,
         b.prize_pool !== undefined ? String(b.prize_pool) : t.prize_pool,
@@ -1140,15 +1266,23 @@ export function createApiRouter({ broadcastTournament }) {
         b.name !== undefined ? String(b.name).trim() || team.name : team.name,
         b.short_name !== undefined ? String(b.short_name).toUpperCase() : team.short_name,
         b.color !== undefined ? String(b.color) : team.color,
-        b.logo_url !== undefined ? sanitizeImageUrl(b.logo_url) : team.logo_url,
+        b.logo_url !== undefined ? resolveUpdatedImageUrl(b.logo_url, team.logo_url, sanitizeImageUrl) : team.logo_url,
         b.owner_name !== undefined ? String(b.owner_name) : team.owner_name,
-        b.owner_image_url !== undefined ? sanitizeImageUrl(b.owner_image_url) : team.owner_image_url,
+        b.owner_image_url !== undefined
+          ? resolveUpdatedImageUrl(b.owner_image_url, team.owner_image_url, sanitizeImageUrl)
+          : team.owner_image_url,
         b.co_owner_name !== undefined ? String(b.co_owner_name) : team.co_owner_name,
-        b.co_owner_image_url !== undefined ? sanitizeImageUrl(b.co_owner_image_url) : team.co_owner_image_url,
+        b.co_owner_image_url !== undefined
+          ? resolveUpdatedImageUrl(b.co_owner_image_url, team.co_owner_image_url, sanitizeImageUrl)
+          : team.co_owner_image_url,
         b.sponsor_name !== undefined ? String(b.sponsor_name) : team.sponsor_name,
-        b.sponsor_logo_url !== undefined ? sanitizeImageUrl(b.sponsor_logo_url) : team.sponsor_logo_url,
+        b.sponsor_logo_url !== undefined
+          ? resolveUpdatedImageUrl(b.sponsor_logo_url, team.sponsor_logo_url, sanitizeImageUrl)
+          : team.sponsor_logo_url,
         b.icon_name !== undefined ? String(b.icon_name) : team.icon_name,
-        b.icon_image_url !== undefined ? sanitizeImageUrl(b.icon_image_url) : team.icon_image_url,
+        b.icon_image_url !== undefined
+          ? resolveUpdatedImageUrl(b.icon_image_url, team.icon_image_url, sanitizeImageUrl)
+          : team.icon_image_url,
         b.icon_role !== undefined ? String(b.icon_role) : team.icon_role,
         nextPaddleToken,
         b.budget !== undefined ? Math.max(0, Number(b.budget)) : team.budget,
@@ -1303,9 +1437,9 @@ export function createApiRouter({ broadcastTournament }) {
       `
       INSERT INTO players (
         tournament_id, lot_number, player_code, name, phone, place, category,
-        jersey_size, jersey_name, jersey_number, photo_url, payment_screenshot_url,
+        jersey_size, jersey_name, jersey_number, photo_url, photo_hash, payment_screenshot_url, payment_hash,
         payment_status, approval_status, auction_status, auction_set, base_price, custom_fields_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 'YET_TO_CALL', ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 'YET_TO_CALL', ?, ?, ?)
     `,
       [
         t.id,
@@ -1319,7 +1453,9 @@ export function createApiRouter({ broadcastTournament }) {
         jerseyName.toUpperCase(),
         jerseyNumber,
         photoUrl,
+        mediaDigest(photoUrl),
         paymentScreenshotUrl,
+        mediaDigest(paymentScreenshotUrl),
         paymentStatus,
         String(b.auction_set || ''),
         t.base_bid,
@@ -1366,9 +1502,9 @@ export function createApiRouter({ broadcastTournament }) {
       `
       INSERT INTO players (
         tournament_id, lot_number, player_code, name, phone, place, category,
-        jersey_size, jersey_name, jersey_number, photo_url, payment_status,
+        jersey_size, jersey_name, jersey_number, photo_url, photo_hash, payment_status,
         approval_status, auction_status, auction_set, base_price, stats_text, custom_fields_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ORGANISER_ADDED', 'APPROVED', 'YET_TO_CALL', ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ORGANISER_ADDED', 'APPROVED', 'YET_TO_CALL', ?, ?, ?, ?)
     `,
       [
         t.id,
@@ -1382,6 +1518,7 @@ export function createApiRouter({ broadcastTournament }) {
         String(b.jersey_name || '').toUpperCase(),
         String(b.jersey_number || ''),
         finalPhoto,
+        mediaDigest(finalPhoto),
         auctionSet,
         basePrice,
         String(b.stats_text || ''),
@@ -1433,9 +1570,9 @@ export function createApiRouter({ broadcastTournament }) {
         `
         INSERT INTO players (
           tournament_id, lot_number, player_code, name, phone, place, category,
-          jersey_size, jersey_name, jersey_number, photo_url, payment_status,
+          jersey_size, jersey_name, jersey_number, photo_url, photo_hash, payment_status,
           approval_status, auction_status, auction_set, base_price, stats_text
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ORGANISER_ADDED', 'APPROVED', 'YET_TO_CALL', ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ORGANISER_ADDED', 'APPROVED', 'YET_TO_CALL', ?, ?, ?)
       `,
         [
           t.id,
@@ -1449,6 +1586,7 @@ export function createApiRouter({ broadcastTournament }) {
           String(row?.jersey_name || '').trim().toUpperCase(),
           String(row?.jersey_number || 'NIL').trim(),
           photoUrl,
+          mediaDigest(photoUrl),
           auctionSet,
           basePrice,
           String(row?.stats_text || '').trim(),
@@ -1546,11 +1684,14 @@ export function createApiRouter({ broadcastTournament }) {
         ? JSON.stringify(sanitizeCustomFieldValues(b.custom_fields))
         : p.custom_fields_json || '{}';
 
+    const nextPhotoUrl =
+      b.photo_url !== undefined ? resolveUpdatedImageUrl(b.photo_url, p.photo_url, sanitizeImageUrl) : p.photo_url;
+
     await execute(
       `
       UPDATE players SET
         lot_number = ?, name = ?, phone = ?, place = ?, category = ?,
-        jersey_size = ?, jersey_name = ?, jersey_number = ?, photo_url = ?,
+        jersey_size = ?, jersey_name = ?, jersey_number = ?, photo_url = ?, photo_hash = ?,
         auction_set = ?, base_price = ?, approval_status = ?, stats_text = ?, custom_fields_json = ?
       WHERE id = ?
     `,
@@ -1563,7 +1704,8 @@ export function createApiRouter({ broadcastTournament }) {
         b.jersey_size !== undefined ? String(b.jersey_size) : p.jersey_size,
         b.jersey_name !== undefined ? String(b.jersey_name).toUpperCase() : p.jersey_name,
         b.jersey_number !== undefined ? String(b.jersey_number) : p.jersey_number,
-        b.photo_url !== undefined ? sanitizeImageUrl(b.photo_url) : p.photo_url,
+        nextPhotoUrl,
+        mediaDigest(nextPhotoUrl),
         b.auction_set !== undefined ? String(b.auction_set) : p.auction_set,
         b.base_price !== undefined ? Math.max(50, Number(b.base_price)) : p.base_price,
         nextApproval,
@@ -1664,10 +1806,11 @@ export function createApiRouter({ broadcastTournament }) {
             id: Date.now(),
             type: 'REVEAL',
             revealMode: upperMode,
+            playerId: chosen.id,
             playerName: chosen.name,
             playerCategory: chosen.category,
             lotNumber: chosen.lot_number,
-            photoUrl: chosen.photo_url,
+            photoUrl: String(chosen.photo_url || '').startsWith('data:') ? '' : chosen.photo_url,
             timestamp: new Date().toISOString(),
           })
         : null;
@@ -1807,10 +1950,11 @@ export function createApiRouter({ broadcastTournament }) {
     const lastEvent = {
       id: Date.now(),
       type: 'SOLD',
+      playerId: player.id,
       playerName: player.name,
       playerCategory: player.category,
       lotNumber: player.lot_number,
-      photoUrl: player.photo_url,
+      photoUrl: String(player.photo_url || '').startsWith('data:') ? '' : player.photo_url,
       teamName: team.name,
       teamShort: team.short_name,
       teamColor: team.color,
@@ -1867,10 +2011,11 @@ export function createApiRouter({ broadcastTournament }) {
     const lastEvent = {
       id: Date.now(),
       type: 'UNDO_SOLD',
+      playerId: soldPlayer.id,
       playerName: soldPlayer.name,
       playerCategory: soldPlayer.category,
       lotNumber: soldPlayer.lot_number,
-      photoUrl: soldPlayer.photo_url,
+      photoUrl: String(soldPlayer.photo_url || '').startsWith('data:') ? '' : soldPlayer.photo_url,
       timestamp: new Date().toISOString(),
     };
     await execute('UPDATE tournaments SET last_event_json = ? WHERE id = ?', [JSON.stringify(lastEvent), t.id]);
@@ -1900,10 +2045,11 @@ export function createApiRouter({ broadcastTournament }) {
     const lastEvent = {
       id: Date.now(),
       type: 'UNSOLD',
+      playerId: player.id,
       playerName: player.name,
       playerCategory: player.category,
       lotNumber: player.lot_number,
-      photoUrl: player.photo_url,
+      photoUrl: String(player.photo_url || '').startsWith('data:') ? '' : player.photo_url,
       timestamp: new Date().toISOString(),
     };
 

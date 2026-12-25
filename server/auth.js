@@ -24,6 +24,10 @@ if (!AUTH_SECRET) {
   }
 }
 
+export function getAuthSecret() {
+  return AUTH_SECRET;
+}
+
 export function normalizePhone(value) {
   const digits = String(value || '').trim().replace(/[\s\-()]/g, '');
   return digits;

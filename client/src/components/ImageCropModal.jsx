@@ -13,7 +13,7 @@ export function ImageCropModal({
   file,
   defaultAspect = '1:1',
   title = 'Adjust Image',
-  maxOutputDim = 1000,
+  maxOutputDim = 760,
   onCancel,
   onConfirm,
 }) {
@@ -115,7 +115,7 @@ export function ImageCropModal({
   async function handleUseOriginal() {
     setProcessing(true);
     try {
-      const dataUrl = await compressImageFile(file, maxOutputDim, 0.85);
+      const dataUrl = await compressImageFile(file, maxOutputDim, 0.8);
       onConfirm(dataUrl);
     } finally {
       setProcessing(false);
@@ -153,7 +153,7 @@ export function ImageCropModal({
       ctx.restore();
 
       const mime = keepAlpha ? 'image/webp' : 'image/jpeg';
-      const dataUrl = canvas.toDataURL(mime, 0.85);
+      const dataUrl = canvas.toDataURL(mime, 0.8);
       onConfirm(dataUrl);
     } finally {
       setProcessing(false);

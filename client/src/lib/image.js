@@ -1,4 +1,4 @@
-export function compressImageFile(file, maxDim = 900, quality = 0.82) {
+export function compressImageFile(file, maxDim = 760, quality = 0.78) {
   return new Promise((resolve, reject) => {
     if (!file) return reject(new Error('No file selected'));
     const reader = new FileReader();
