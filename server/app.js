@@ -50,6 +50,13 @@ export function createApp({ broadcastTournament = () => {}, serveStatic = true }
 
   app.use((err, _req, res, _next) => {
     console.error('[LELOM API Error]', err);
+    if (err?.code === '53000' || /exceeded the quota/i.test(String(err?.message || ''))) {
+      return res.status(503).json({
+        code: 'DB_QUOTA_EXCEEDED',
+        error:
+          'Neon Postgres database quota exceeded. Upgrade your Neon plan in Vercel Marketplace to unlock existing data immediately.',
+      });
+    }
     res.status(err.status || 500).json({ error: err.message || 'Internal server error' });
   });
 

@@ -1,12 +1,15 @@
 import express from 'express';
 import os from 'node:os';
 import {
+  bumpTournamentSyncVersion,
   canAccessTournamentViewer,
   execute,
   getTournamentByCode,
+  getTournamentLightByCode,
   getTournamentSnapshot,
   hasBlobStorage,
   insertRow,
+  invalidateTournamentCaches,
   isPostgres,
   isUserTournamentOrganizer,
   listTournaments,
@@ -273,6 +276,7 @@ export function createApiRouter({ broadcastTournament }) {
   }
 
   async function emitSnapshot(code) {
+    await bumpTournamentSyncVersion(code);
     const publicSnap = await getTournamentSnapshot(code, { includeOrganizerPrivate: false });
     if (publicSnap) {
       await broadcastTournament(publicSnap.tournament.code, publicSnap);
@@ -938,18 +942,28 @@ export function createApiRouter({ broadcastTournament }) {
     );
     await recordAuditLog({ tournamentId: tid, user, action: 'CREATE_TOURNAMENT', details: `Created ${name} (${code})` });
 
+    invalidateTournamentCaches();
     const snap = await getTournamentSnapshot(code, { includeOrganizerPrivate: true });
     res.status(201).json({ ...snap, isOrganizer: true, isCreator: true });
   });
 
   router.get('/tournaments/:code', async (req, res) => {
-    const t = await requireTournament(req, res);
-    if (!t) return;
+    const t = await getTournamentLightByCode(req.params.code);
+    if (!t) {
+      return res.status(404).json({ error: `Tournament "${req.params.code}" not found.` });
+    }
     const access = await requireViewerAccess(t, req, res);
     if (!access) return;
 
+    const currentVersion = Number(t.sync_version || 1);
+    const clientVersion = Number(req.query.v || 0);
+    if (clientVersion > 0 && clientVersion === currentVersion) {
+      return res.json({ unchanged: true, sync_version: currentVersion });
+    }
+
     if (access.isOrganizer && !t.share_access_token) {
       await execute('UPDATE tournaments SET share_access_token = ? WHERE id = ?', [generateInviteToken(), t.id]);
+      invalidateTournamentCaches();
     }
     const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: access.isOrganizer });
     res.json({
@@ -1194,6 +1208,7 @@ export function createApiRouter({ broadcastTournament }) {
       return res.status(403).json({ error: 'Only the tournament creator can delete this tournament.' });
     }
     await execute('DELETE FROM tournaments WHERE id = ?', [t.id]);
+    invalidateTournamentCaches();
     res.json({ ok: true });
   });
 

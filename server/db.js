@@ -124,6 +124,7 @@ const PG_SCHEMA_SQL = `
     groups_data_json TEXT DEFAULT NULL,
     ui_theme TEXT NOT NULL DEFAULT 'MIDNIGHT_GOLD',
     card_theme TEXT NOT NULL DEFAULT 'ROYAL_GOLD',
+    sync_version BIGINT NOT NULL DEFAULT 1,
     auction_approved INTEGER NOT NULL DEFAULT 0,
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
@@ -238,6 +239,7 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS auction_date_time TEXT DEFAULT '';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS ui_theme TEXT NOT NULL DEFAULT 'MIDNIGHT_GOLD';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS card_theme TEXT NOT NULL DEFAULT 'ROYAL_GOLD';
+  ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS sync_version BIGINT NOT NULL DEFAULT 1;
   ALTER TABLE players ADD COLUMN IF NOT EXISTS is_retained INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE players ADD COLUMN IF NOT EXISTS custom_fields_json TEXT DEFAULT '{}';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS photo_hash TEXT DEFAULT '';
@@ -324,6 +326,7 @@ const SQLITE_SCHEMA_SQL = `
     groups_data_json TEXT DEFAULT NULL,
     ui_theme TEXT NOT NULL DEFAULT 'MIDNIGHT_GOLD',
     card_theme TEXT NOT NULL DEFAULT 'ROYAL_GOLD',
+    sync_version INTEGER NOT NULL DEFAULT 1,
     auction_approved INTEGER NOT NULL DEFAULT 0,
     active_player_id INTEGER DEFAULT NULL,
     current_bid INTEGER NOT NULL DEFAULT 0,
@@ -456,6 +459,7 @@ function openSqliteAt(dbPath) {
   ensureColumn('tournaments', 'auction_date_time', "TEXT DEFAULT ''");
   ensureColumn('tournaments', 'ui_theme', "TEXT NOT NULL DEFAULT 'MIDNIGHT_GOLD'");
   ensureColumn('tournaments', 'card_theme', "TEXT NOT NULL DEFAULT 'ROYAL_GOLD'");
+  ensureColumn('tournaments', 'sync_version', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('players', 'is_retained', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('players', 'custom_fields_json', "TEXT DEFAULT '{}'");
   ensureColumn('players', 'photo_hash', "TEXT DEFAULT ''");
@@ -802,7 +806,7 @@ async function ensureDbReady() {
         attachDatabasePool(pgPool);
         // Lock-free schema check on cold start avoids DDL lock contention across serverless instances
         const colCheck = await pgPool.query(
-          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = 'card_theme' LIMIT 1"
+          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = 'sync_version' LIMIT 1"
         );
         if (colCheck.rowCount === 0) {
           await pgPool.query(PG_SCHEMA_SQL);
@@ -1054,43 +1058,77 @@ function rewriteTournamentMediaFields(tournament, sponsorsList) {
   };
 }
 
+// Short-lived per-process caches eliminate repeated multi-MB Postgres egress across polls/viewers
+const snapshotMemoryCache = new Map();
+let publicListMemoryCache = null;
+
+export function invalidateTournamentCaches() {
+  snapshotMemoryCache.clear();
+  publicListMemoryCache = null;
+}
+
+export async function bumpTournamentSyncVersion(codeOrId) {
+  snapshotMemoryCache.clear();
+  publicListMemoryCache = null;
+  if (typeof codeOrId === 'number') {
+    await execute('UPDATE tournaments SET sync_version = COALESCE(sync_version, 1) + 1 WHERE id = ?', [codeOrId]);
+  } else {
+    await execute('UPDATE tournaments SET sync_version = COALESCE(sync_version, 1) + 1 WHERE UPPER(code) = UPPER(?)', [
+      String(codeOrId || ''),
+    ]);
+  }
+}
+
 export async function listTournaments(viewerUser = null) {
-  const rows = await queryAll('SELECT * FROM tournaments ORDER BY created_at DESC, id DESC');
+  if (!viewerUser && publicListMemoryCache && Date.now() < publicListMemoryCache.expiresAt) {
+    return publicListMemoryCache.data;
+  }
+
+  const [rows, teamCounts, playerStats] = await Promise.all([
+    queryAll('SELECT * FROM tournaments ORDER BY created_at DESC, id DESC'),
+    queryAll('SELECT tournament_id, COUNT(*) AS c FROM teams GROUP BY tournament_id'),
+    queryAll(
+      `SELECT tournament_id,
+              SUM(CASE WHEN approval_status != 'REJECTED' THEN 1 ELSE 0 END) AS active_count,
+              SUM(CASE WHEN approval_status = 'APPROVED' THEN 1 ELSE 0 END) AS approved_count,
+              SUM(CASE WHEN approval_status = 'PENDING' THEN 1 ELSE 0 END) AS pending_count,
+              SUM(CASE WHEN approval_status = 'APPROVED' AND auction_status = 'SOLD' THEN 1 ELSE 0 END) AS sold_count
+       FROM players
+       GROUP BY tournament_id`
+    ),
+  ]);
+
+  const teamCountMap = new Map(teamCounts.map((r) => [Number(r.tournament_id), Number(r.c || 0)]));
+  const playerStatMap = new Map(playerStats.map((r) => [Number(r.tournament_id), r]));
+
   const viewerId = viewerUser ? Number(viewerUser.id) : null;
   const viewerEmail = viewerUser?.email ? String(viewerUser.email).trim().toLowerCase() : '';
   const isSuperAdmin = Boolean(viewerUser?.isSuperAdmin);
 
-  const mapped = await Promise.all(
-    rows.map(async (t) => {
-      let canManage = isSuperAdmin || Boolean(viewerId && Number(t.owner_user_id) === viewerId);
-      if (!canManage && viewerId) {
-        const panelRow = await queryOne(
-          "SELECT id FROM tournament_organizers WHERE tournament_id = ? AND (user_id = ? OR (email != '' AND LOWER(email) = LOWER(?)))",
-          [t.id, viewerId, viewerEmail]
-        );
-        canManage = Boolean(panelRow);
-      }
+  let orgTournamentSet = null;
+  if (viewerId && !isSuperAdmin) {
+    const orgRows = await queryAll(
+      "SELECT tournament_id FROM tournament_organizers WHERE user_id = ? OR (email != '' AND LOWER(email) = LOWER(?))",
+      [viewerId, viewerEmail]
+    );
+    orgTournamentSet = new Set(orgRows.map((r) => Number(r.tournament_id)));
+  }
+
+  const mapped = rows
+    .map((t) => {
+      const canManage =
+        isSuperAdmin ||
+        Boolean(viewerId && Number(t.owner_user_id) === viewerId) ||
+        Boolean(orgTournamentSet && orgTournamentSet.has(Number(t.id)));
 
       const visibility = normalizeVisibility(t.visibility);
       if (!canManage && visibility !== 'PUBLIC') {
         return null;
       }
 
-      const [teamsRow, activeRegRow, approvedRow, pendingRow, soldRow] = await Promise.all([
-        queryOne('SELECT COUNT(*) AS c FROM teams WHERE tournament_id = ?', [t.id]),
-        queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status != 'REJECTED'", [t.id]),
-        queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED'", [t.id]),
-        canManage
-          ? queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'PENDING'", [t.id])
-          : Promise.resolve({ c: 0 }),
-        queryOne(
-          "SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'SOLD'",
-          [t.id]
-        ),
-      ]);
-
-      const activeCount = Number(activeRegRow?.c || 0);
-      const approvedCount = Number(approvedRow?.c || 0);
+      const pStat = playerStatMap.get(Number(t.id)) || {};
+      const activeCount = Number(pStat.active_count || 0);
+      const approvedCount = Number(pStat.approved_count || 0);
       const registrationStatus = evaluateRegistrationStatus(t, { activeCount, approvedCount });
 
       const {
@@ -1114,15 +1152,25 @@ export async function listTournaments(viewerUser = null) {
         sponsor_config: normalizeSponsorConfig(t.sponsor_config_json),
         auction_sets: parseJsonSafe(t.auction_sets_json, []),
         increment_rules: parseJsonSafe(t.increment_rules_json, []),
-        teamsCount: Number(teamsRow?.c || 0),
+        teamsCount: teamCountMap.get(Number(t.id)) || 0,
         approvedPlayersCount: approvedCount,
-        pendingPlayersCount: Number(pendingRow?.c || 0),
-        soldCount: Number(soldRow?.c || 0),
+        pendingPlayersCount: canManage ? Number(pStat.pending_count || 0) : 0,
+        soldCount: Number(pStat.sold_count || 0),
       };
     })
-  );
+    .filter(Boolean);
 
-  return mapped.filter(Boolean);
+  if (!viewerUser) {
+    publicListMemoryCache = { data: mapped, expiresAt: Date.now() + 10000 };
+  }
+  return mapped;
+}
+
+export async function getTournamentLightByCode(code) {
+  return queryOne(
+    'SELECT id, code, name, sport, status, owner_user_id, visibility, share_access_token, sync_version FROM tournaments WHERE UPPER(code) = UPPER(?)',
+    [code]
+  );
 }
 
 export async function getTournamentByCode(code) {
@@ -1132,6 +1180,13 @@ export async function getTournamentByCode(code) {
 export async function getTournamentSnapshot(code, { includeOrganizerPrivate = false } = {}) {
   const tournament = await getTournamentByCode(code);
   if (!tournament) return null;
+
+  const syncVer = Number(tournament.sync_version || 1);
+  const cacheKey = `${tournament.id}:${syncVer}:${includeOrganizerPrivate ? 'org' : 'pub'}`;
+  const cached = snapshotMemoryCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
 
   const [teams, allPlayers, creator, organizers, auditLogs, bidWarRow] = await Promise.all([
     queryAll('SELECT * FROM teams WHERE tournament_id = ? ORDER BY id ASC', [tournament.id]),
@@ -1488,7 +1543,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     lastEvent = { ...lastEvent, photoUrl: resolvedLastPhoto, teamLogo: resolvedTeamLogo };
   }
 
-  return {
+  const finalSnap = {
     tournament: {
       ...safeTournament,
       ...rewriteTournamentMediaFields(tournament, parsedSponsors),
@@ -1515,6 +1570,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
       paddle_mode: Boolean(tournament.paddle_mode),
       shot_clock_seconds: Number(tournament.shot_clock_seconds) || 0,
       bid_deadline_at: tournament.bid_deadline_at ? Number(tournament.bid_deadline_at) : null,
+      sync_version: syncVer,
       nextIncrement: getBidIncrementForAmount(tournament, tournament.current_bid || 0),
     },
     counts,
@@ -1528,4 +1584,9 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     activeBids,
     lastEvent,
   };
+  if (snapshotMemoryCache.size > 30) {
+    snapshotMemoryCache.clear();
+  }
+  snapshotMemoryCache.set(cacheKey, finalSnap);
+  return finalSnap;
 }

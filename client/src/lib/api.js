@@ -47,23 +47,47 @@ export function useTournamentLive(code) {
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);
   const wsRef = useRef(null);
+  const versionRef = useRef(0);
+  const statusRef = useRef('UPCOMING');
+  const hasActivePlayerRef = useRef(false);
 
-  const fetchSnapshot = useCallback(async () => {
-    if (!code) return;
-    try {
-      const data = await apiRequest(`/tournaments/${encodeURIComponent(code)}`);
-      setSnapshot(data);
-      setError('');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
+  const applySnapshotState = useCallback((data) => {
+    if (!data || data.unchanged) return;
+    if (data?.tournament?.sync_version) {
+      versionRef.current = Number(data.tournament.sync_version);
     }
-  }, [code]);
+    if (data?.tournament?.status) {
+      statusRef.current = data.tournament.status;
+    }
+    hasActivePlayerRef.current = Boolean(data?.activePlayer);
+    setSnapshot(data);
+  }, []);
+
+  const fetchSnapshot = useCallback(
+    async ({ lightCheck = false } = {}) => {
+      if (!code) return;
+      try {
+        const vQuery = lightCheck && versionRef.current > 0 ? `?v=${versionRef.current}` : '';
+        const data = await apiRequest(`/tournaments/${encodeURIComponent(code)}${vQuery}`);
+        if (data?.unchanged) {
+          setError('');
+          return;
+        }
+        applySnapshotState(data);
+        setError('');
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [code, applySnapshotState]
+  );
 
   useEffect(() => {
+    versionRef.current = 0;
     setLoading(true);
-    fetchSnapshot();
+    fetchSnapshot({ lightCheck: false });
   }, [fetchSnapshot]);
 
   useEffect(() => {
@@ -73,16 +97,23 @@ export function useTournamentLive(code) {
     let pingTimer = null;
     let pollTimer = null;
     let sse = null;
-    let backoffMs = 1000;
+    let backoffMs = 1500;
+    let wsFailures = 0;
 
     function applyIncomingSnapshot(data) {
       if (!data) return;
+      const incomingVer = Number(data?.tournament?.sync_version || 0);
       setSnapshot((prev) => {
-        // Preserve private organizer fields by refreshing via REST when signed in as organizer
+        // Preserve private organizer fields by refreshing via REST only when version changed
         if (prev?.isOrganizer) {
-          fetchSnapshot();
+          if (!incomingVer || incomingVer !== versionRef.current) {
+            fetchSnapshot({ lightCheck: false });
+          }
           return prev;
         }
+        if (incomingVer) versionRef.current = incomingVer;
+        if (data?.tournament?.status) statusRef.current = data.tournament.status;
+        hasActivePlayerRef.current = Boolean(data?.activePlayer);
         return { ...data, isOrganizer: false, isCreator: false };
       });
       setError('');
@@ -91,7 +122,7 @@ export function useTournamentLive(code) {
 
     function stopFallbacks() {
       if (pollTimer) {
-        clearInterval(pollTimer);
+        clearTimeout(pollTimer);
         pollTimer = null;
       }
       if (sse) {
@@ -100,9 +131,25 @@ export function useTournamentLive(code) {
       }
     }
 
+    function scheduleNextPoll() {
+      if (closed) return;
+      if (pollTimer) clearTimeout(pollTimer);
+      const isLive = statusRef.current === 'LIVE' || hasActivePlayerRef.current;
+      const delayMs = isLive ? 4000 : statusRef.current === 'COMPLETED' ? 45000 : 15000;
+      pollTimer = setTimeout(async () => {
+        if (closed) return;
+        if (document.visibilityState !== 'hidden') {
+          await fetchSnapshot({ lightCheck: true });
+        }
+        scheduleNextPoll();
+      }, delayMs);
+    }
+
     function startFallbacks() {
       if (closed) return;
-      if (!sse && typeof EventSource !== 'undefined') {
+      // On local/dedicated Node servers SSE is fast; on stateless HTTPS serverless keep SSE only if few reconnects
+      const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      if (isLocal && !sse && typeof EventSource !== 'undefined') {
         try {
           const authToken = getAuthToken();
           const shareKey = getShareKeyFromUrl();
@@ -131,11 +178,7 @@ export function useTournamentLive(code) {
         }
       }
       if (!pollTimer) {
-        pollTimer = setInterval(() => {
-          if (!closed && document.visibilityState !== 'hidden') {
-            fetchSnapshot();
-          }
-        }, 2000);
+        scheduleNextPoll();
       }
     }
 
@@ -152,7 +195,8 @@ export function useTournamentLive(code) {
       wsRef.current = ws;
 
       ws.onopen = () => {
-        backoffMs = 1000;
+        wsFailures = 0;
+        backoffMs = 1500;
         setConnected(true);
         stopFallbacks();
         if (pingTimer) clearInterval(pingTimer);
@@ -181,9 +225,12 @@ export function useTournamentLive(code) {
           pingTimer = null;
         }
         startFallbacks();
-        if (!closed) {
+        wsFailures += 1;
+        // Stop retrying WebSocket on serverless hosts after 2 failed handshakes; adaptive ?v= polling handles sync
+        const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+        if (!closed && (isLocal || wsFailures < 2)) {
           const delay = backoffMs;
-          backoffMs = Math.min(backoffMs * 2, 10000);
+          backoffMs = Math.min(backoffMs * 2, 15000);
           reconnectTimer = setTimeout(connectWs, delay);
         }
       };
@@ -197,9 +244,17 @@ export function useTournamentLive(code) {
       };
     }
 
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        fetchSnapshot({ lightCheck: true });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
     connectWs();
     return () => {
       closed = true;
+      document.removeEventListener('visibilitychange', onVisibility);
       stopFallbacks();
       if (pingTimer) clearInterval(pingTimer);
       if (reconnectTimer) clearTimeout(reconnectTimer);
@@ -213,5 +268,18 @@ export function useTournamentLive(code) {
     };
   }, [code, fetchSnapshot]);
 
-  return { snapshot, setSnapshot, loading, error, connected, refresh: fetchSnapshot };
+  const setSnapshotSynced = useCallback(
+    (updater) => {
+      setSnapshot((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        if (next?.tournament?.sync_version) versionRef.current = Number(next.tournament.sync_version);
+        if (next?.tournament?.status) statusRef.current = next.tournament.status;
+        hasActivePlayerRef.current = Boolean(next?.activePlayer);
+        return next;
+      });
+    },
+    []
+  );
+
+  return { snapshot, setSnapshot: setSnapshotSynced, loading, error, connected, refresh: fetchSnapshot };
 }
