@@ -7,6 +7,8 @@ import {
   getBidIncrementForAmount,
   findPlayerConflicts,
   evaluateRegistrationStatus,
+  resolveTournamentStatus,
+  validateTeamName,
 } from './auctionEngine.js';
 
 const baseTournament = {
@@ -156,4 +158,76 @@ test('evaluateRegistrationStatus enforces manual lock, deadline, and max player 
   );
   assert.equal(devApproved.isOpen, true);
   assert.equal(devApproved.registrationApproved, true);
+});
+
+test('validateBidAttempt enforces SOLD status, leading team lock, and squad player limit', () => {
+  const soldPlayer = { id: 2, name: 'VIKRAM', base_price: 1000, status: 'SOLD' };
+  const team = { id: 10, name: 'Kochi Royals', budget: 50000 };
+  const fin = computeTeamFinancials(baseTournament, team, []);
+
+  const soldAttempt = validateBidAttempt({
+    tournament: baseTournament,
+    activePlayer: soldPlayer,
+    team,
+    teamFinancials: fin,
+    proposedAmount: 2000,
+  });
+  assert.equal(soldAttempt.ok, false);
+  assert.match(soldAttempt.error, /already sold/i);
+
+  const activePlayer = { id: 3, name: 'SANJU', base_price: 1000, status: 'YET_TO_CALL' };
+  const leadingAttempt = validateBidAttempt({
+    tournament: { ...baseTournament, leading_team_id: 10, current_bid: 3000 },
+    activePlayer,
+    team,
+    teamFinancials: fin,
+    proposedAmount: 4000,
+  });
+  assert.equal(leadingAttempt.ok, false);
+  assert.match(leadingAttempt.error, /highest bid/i);
+
+  const fullSquad = Array.from({ length: baseTournament.max_squad_size }, (_, i) => ({ sold_price: 1000 + i }));
+  const fullFin = computeTeamFinancials(baseTournament, team, fullSquad);
+  assert.equal(fullFin.isSquadFull, true);
+  assert.equal(fullFin.maxAllowedBid, 0);
+
+  const fullAttempt = validateBidAttempt({
+    tournament: baseTournament,
+    activePlayer,
+    team,
+    teamFinancials: fullFin,
+    proposedAmount: 1000,
+  });
+  assert.equal(fullAttempt.ok, false);
+  assert.match(fullAttempt.error, /max squad size/i);
+});
+
+test('resolveTournamentStatus forces future dates to UPCOMING and respects active auction window', () => {
+  const now = Date.parse('2026-12-26T10:00:00+05:30');
+
+  assert.equal(
+    resolveTournamentStatus({ status: 'LIVE', auction_date_time: '2026-12-28 18:00' }, now),
+    'UPCOMING'
+  );
+  assert.equal(
+    resolveTournamentStatus({ status: 'UPCOMING', auction_date_time: '2026-12-26 09:30' }, now),
+    'LIVE'
+  );
+  assert.equal(
+    resolveTournamentStatus({ status: 'COMPLETED', auction_date_time: '2026-12-26 09:30' }, now),
+    'COMPLETED'
+  );
+  assert.equal(
+    resolveTournamentStatus({ status: 'LIVE', auction_date_time: '2026-12-20 09:00', active_player_id: null }, now),
+    'COMPLETED'
+  );
+});
+
+test('validateTeamName rejects single-letter placeholders and accepts valid names', () => {
+  assert.equal(validateTeamName('a').ok, false);
+  assert.equal(validateTeamName(' ! ').ok, false);
+  assert.equal(validateTeamName('').ok, false);
+  const okRes = validateTeamName('  Royal Strikers  ');
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.name, 'Royal Strikers');
 });

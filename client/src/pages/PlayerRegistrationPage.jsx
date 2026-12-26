@@ -32,6 +32,7 @@ import { ImageCropModal } from '../components/ImageCropModal.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
 import { getNormalizedRegForm } from '../components/RegistrationFormBuilder.jsx';
 import { AppFooter, buildDeveloperWhatsAppUrl } from '../components/AppFooter.jsx';
+import { CardFormSkeleton } from '../components/PageSkeletons.jsx';
 import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
 
 const emptyRegForm = {
@@ -328,7 +329,7 @@ export function PlayerRegistrationPage() {
   }
 
   if (loading) {
-    return <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center text-slate-400">Loading registration...</div>;
+    return <CardFormSkeleton />;
   }
 
   if (error || !tournament) {

@@ -10,7 +10,30 @@
   },
   "rewrites": [
     { "source": "/ws", "destination": "/api/index.js" },
+    { "source": "/sitemap.xml", "destination": "/api/sitemap.xml" },
+    {
+      "source": "/t/:code",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|LinkedInBot|Discordbot|Slackbot|Googlebot|bingbot).*"
+        }
+      ],
+      "destination": "/api/share/tournament/:code"
+    },
+    {
+      "source": "/t/:code/:slug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|LinkedInBot|Discordbot|Slackbot|Googlebot|bingbot).*"
+        }
+      ],
+      "destination": "/api/share/tournament/:code"
+    },
     { "source": "/api/(.*)", "destination": "/api/index.js" },
-    { "source": "/((?!api/|ws).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|ws|robots\\.txt|sitemap\\.xml|lelom-logo\\.jpg).*)", "destination": "/index.html" }
   ]
 }

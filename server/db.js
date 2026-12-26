@@ -9,6 +9,7 @@ import {
   evaluateRegistrationStatus,
   findPlayerConflicts,
   getBidIncrementForAmount,
+  resolveTournamentStatus,
 } from './auctionEngine.js';
 import {
   filterPublicCustomFields,
@@ -1222,6 +1223,7 @@ export async function listTournaments(viewerUser = null) {
       const parsedSponsors = parseJsonSafe(t.sponsors_json, []);
       return {
         ...safe,
+        status: resolveTournamentStatus(t),
         ...rewriteTournamentMediaFields(t, parsedSponsors),
         auction_approved: Boolean(Number(t.auction_approved)),
         registration_approved: Boolean(Number(t.registration_approved === undefined ? 1 : t.registration_approved)),
@@ -1522,6 +1524,13 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
   };
 
   const paidProofCount = allPlayers.filter((p) => Boolean(Number(p.has_payment_proof))).length;
+  const paidVerifiedCount = allPlayers.filter(
+    (p) => p.approval_status !== 'REJECTED' && String(p.payment_status || '').toUpperCase() === 'PAID'
+  ).length;
+  const pendingPaymentCount = allPlayers.filter(
+    (p) => p.approval_status !== 'REJECTED' && String(p.payment_status || '').toUpperCase() !== 'PAID'
+  ).length;
+  const regFeeAmount = Number(tournament.registration_fee) || 0;
   const counts = {
     totalRegistered: allPlayers.length,
     pendingApproval: allPlayers.filter((p) => p.approval_status === 'PENDING').length,
@@ -1533,7 +1542,12 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     ...(includeOrganizerPrivate
       ? {
           paidProofCount,
-          collectedRegistrationFees: paidProofCount * (Number(tournament.registration_fee) || 0),
+          paidVerifiedCount,
+          pendingPaymentCount,
+          collectedRegistrationFees:
+            (paidVerifiedCount > 0 ? paidVerifiedCount : paidProofCount) * regFeeAmount,
+          verifiedFeesCollected: paidVerifiedCount * regFeeAmount,
+          pendingRegistrationFees: pendingPaymentCount * regFeeAmount,
           phoneConflicts: allPlayers.filter((p) => {
             if (p.approval_status === 'REJECTED') return false;
             const c = String(p.phone || '').replace(/[\s\-()]/g, '');
@@ -1628,6 +1642,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
   const finalSnap = {
     tournament: {
       ...safeTournament,
+      status: resolveTournamentStatus(tournament),
       ...rewriteTournamentMediaFields(tournament, parsedSponsors),
       auction_approved: Boolean(Number(tournament.auction_approved)),
       registration_approved: Boolean(Number(tournament.registration_approved === undefined ? 1 : tournament.registration_approved)),

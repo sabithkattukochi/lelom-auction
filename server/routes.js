@@ -22,7 +22,13 @@ import {
   recordAuditLog,
 } from './db.js';
 import { hasRealtimeSubscribers, registerSseClient } from './wsHub.js';
-import { computeNextBidAmount, evaluateRegistrationStatus, validateBidAttempt } from './auctionEngine.js';
+import {
+  computeNextBidAmount,
+  evaluateRegistrationStatus,
+  resolveTournamentStatus,
+  validateBidAttempt,
+  validateTeamName,
+} from './auctionEngine.js';
 import { drawFirstMatchesPerGroup, generateTournamentGroups } from './groupEngine.js';
 import {
   normalizeRegistrationFormConfig,
@@ -47,7 +53,7 @@ import {
   verifyToken,
 } from './auth.js';
 import { isEmailOtpConfigured, sendEmailOtp } from './mailer.js';
-import { createRateLimiter, getClientIp, sanitizeImageUrl } from './security.js';
+import { createRateLimiter, escapeHtml, getClientIp, sanitizeImageUrl } from './security.js';
 import {
   buildMediaUrl,
   decodeDataImageUrl,
@@ -89,11 +95,13 @@ function sanitizeSlug(code) {
 }
 
 function getLanUrls(port) {
+  const isProd = Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production';
+  if (isProd) return [];
   const nets = os.networkInterfaces();
   const urls = [];
   for (const name of Object.keys(nets)) {
     for (const net of nets[name] || []) {
-      if (net.family === 'IPv4' && !net.internal) {
+      if (net.family === 'IPv4' && !net.internal && !String(net.address || '').startsWith('169.254.')) {
         urls.push(`http://${net.address}:${port}`);
       }
     }
@@ -829,7 +837,133 @@ export function createApiRouter({ broadcastTournament }) {
   // ---------------- SERVER & TOURNAMENTS ----------------
   router.get('/server-info', (_req, res) => {
     const port = Number(process.env.PORT) || 3000;
-    res.json({ port, lanUrls: getLanUrls(port) });
+    const isDev = !process.env.VERCEL && process.env.NODE_ENV !== 'production';
+    res.json({ port, isDev, lanUrls: getLanUrls(port) });
+  });
+
+  // Dynamic XML Sitemap for Search Engines
+  router.get('/sitemap.xml', async (req, res) => {
+    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+    const host = req.headers['x-forwarded-host'] || req.headers.host || 'lelom-auction.vercel.app';
+    const origin = `${proto}://${host}`;
+    const publicRows = await queryAll(
+      "SELECT code, name, created_at FROM tournaments WHERE COALESCE(visibility, 'PUBLIC') = 'PUBLIC' ORDER BY id DESC LIMIT 200"
+    );
+
+    const slugify = (name) =>
+      String(name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 60);
+
+    const urls = [
+      { loc: `${origin}/`, priority: '1.0', changefreq: 'daily' },
+      { loc: `${origin}/privacy`, priority: '0.4', changefreq: 'monthly' },
+      { loc: `${origin}/terms`, priority: '0.4', changefreq: 'monthly' },
+      ...publicRows.map((row) => {
+        const slug = slugify(row.name);
+        const pathUrl = slug ? `/t/${row.code}/${slug}` : `/t/${row.code}`;
+        return {
+          loc: `${origin}${pathUrl}`,
+          priority: '0.8',
+          changefreq: 'hourly',
+          lastmod: row.created_at ? new Date(row.created_at).toISOString().split('T')[0] : undefined,
+        };
+      }),
+    ];
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+      .map(
+        (u) =>
+          `  <url>\n    <loc>${escapeHtml(u.loc)}</loc>${
+            u.lastmod ? `\n    <lastmod>${escapeHtml(u.lastmod)}</lastmod>` : ''
+          }\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
+      )
+      .join('\n')}\n</urlset>`;
+
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(xml);
+  });
+
+  // Dynamic Open Graph Share HTML for WhatsApp / Social Crawlers + Redirect
+  router.get('/share/tournament/:code', async (req, res) => {
+    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+    const host = req.headers['x-forwarded-host'] || req.headers.host || 'lelom-auction.vercel.app';
+    const origin = `${proto}://${host}`;
+    const t = await getTournamentByCode(req.params.code);
+
+    const slugify = (name) =>
+      String(name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 60);
+
+    if (!t || normalizeVisibility(t.visibility) === 'PRIVATE') {
+      const title = 'LELOM — Sports Player Auction Platform';
+      const desc = 'Run live multi-sport player auctions with smart purse math, player cards PDF, and real-time projector view.';
+      const targetUrl = `${origin}/`;
+      const ogImg = `${origin}/lelom-logo.jpg`;
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>${escapeHtml(title)}</title><meta name="description" content="${escapeHtml(desc)}" /><meta property="og:type" content="website" /><meta property="og:title" content="${escapeHtml(title)}" /><meta property="og:description" content="${escapeHtml(desc)}" /><meta property="og:image" content="${escapeHtml(ogImg)}" /><meta property="og:url" content="${escapeHtml(targetUrl)}" /><meta name="twitter:card" content="summary_large_image" /><meta http-equiv="refresh" content="0;url=${escapeHtml(targetUrl)}" /></head><body><script>window.location.replace(${JSON.stringify(targetUrl)});</script></body></html>`);
+    }
+
+    const vis = normalizeVisibility(t.visibility);
+    const shareKey = getRequestShareKey(req);
+    const unlistedLocked = vis === 'UNLISTED' && shareKey !== String(t.share_access_token || '');
+    const slug = slugify(t.name);
+    const basePath = slug ? `/t/${t.code}/${slug}` : `/t/${t.code}`;
+    const targetUrl = `${origin}${basePath}${shareKey ? `?key=${encodeURIComponent(shareKey)}` : ''}`;
+
+    const statusLabel = resolveTournamentStatus(t);
+    const title = unlistedLocked
+      ? 'LELOM Private Link Auction'
+      : `${t.name} (${String(t.sport || '').toUpperCase()}) — ${statusLabel} | LELOM Auction`;
+    const descParts = unlistedLocked
+      ? ['Open the shared tournament link to view live bids, teams & player pool on LELOM.']
+      : [
+          t.venue ? `Venue: ${t.venue}` : '',
+          t.auction_date_time ? `Auction: ${t.auction_date_time}` : t.date_time ? `Date: ${t.date_time}` : '',
+          'Watch live bids, team purses, squads & player pool on LELOM.',
+        ].filter(Boolean);
+    const desc = descParts.join(' • ');
+
+    let ogImg = `${origin}/lelom-logo.jpg`;
+    if (!unlistedLocked) {
+      const candidate =
+        buildMediaUrl({ kind: 'tournament', tournamentId: t.id, recordId: t.id, field: 'banner', rawUrl: t.banner_url }) ||
+        buildMediaUrl({ kind: 'tournament', tournamentId: t.id, recordId: t.id, field: 'logo', rawUrl: t.logo_url });
+      if (candidate) {
+        ogImg = candidate.startsWith('http') ? candidate : `${origin}${candidate}`;
+      }
+    }
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=120');
+    return res.send(`<!doctype html><html lang="en"><head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>${escapeHtml(title)}</title>
+<meta name="description" content="${escapeHtml(desc)}" />
+<meta property="og:site_name" content="LELOM Sports Auction" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="${escapeHtml(title)}" />
+<meta property="og:description" content="${escapeHtml(desc)}" />
+<meta property="og:image" content="${escapeHtml(ogImg)}" />
+<meta property="og:url" content="${escapeHtml(targetUrl)}" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="${escapeHtml(title)}" />
+<meta name="twitter:description" content="${escapeHtml(desc)}" />
+<meta name="twitter:image" content="${escapeHtml(ogImg)}" />
+<meta http-equiv="refresh" content="0;url=${escapeHtml(targetUrl)}" />
+</head><body style="background:#0b0d12;color:#f8fafc;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center;">
+<div><h1>${escapeHtml(t.name)}</h1><p>${escapeHtml(desc)}</p><a href="${escapeHtml(targetUrl)}" style="color:#f59e0b;">Open Tournament →</a></div>
+<script>window.location.replace(${JSON.stringify(targetUrl)});</script>
+</body></html>`);
   });
 
   router.get('/tournaments', async (req, res) => {
@@ -1365,8 +1499,9 @@ export function createApiRouter({ broadcastTournament }) {
     }
 
     const b = req.body || {};
-    const name = String(b.name || '').trim();
-    if (!name) return res.status(400).json({ error: 'Team name is required.' });
+    const nameCheck = validateTeamName(b.name);
+    if (!nameCheck.ok) return res.status(400).json({ error: nameCheck.error });
+    const name = nameCheck.name;
     const shortName = String(b.short_name || name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3)).toUpperCase();
     const budget = b.budget !== undefined && b.budget !== '' ? Math.max(0, Number(b.budget)) : t.budget_per_team;
 
@@ -1413,6 +1548,12 @@ export function createApiRouter({ broadcastTournament }) {
     if (!team) return res.status(404).json({ error: 'Team not found.' });
 
     const b = req.body || {};
+    let nextTeamName = team.name;
+    if (b.name !== undefined) {
+      const nameCheck = validateTeamName(b.name);
+      if (!nameCheck.ok) return res.status(400).json({ error: nameCheck.error });
+      nextTeamName = nameCheck.name;
+    }
     const nextPaddleToken = b.rotate_paddle_token ? generateInviteToken() : team.paddle_token || generateInviteToken();
     await execute(
       `
@@ -1423,7 +1564,7 @@ export function createApiRouter({ broadcastTournament }) {
       WHERE id = ?
     `,
       [
-        b.name !== undefined ? String(b.name).trim() || team.name : team.name,
+        nextTeamName,
         b.short_name !== undefined ? String(b.short_name).toUpperCase() : team.short_name,
         b.color !== undefined ? String(b.color) : team.color,
         b.logo_url !== undefined ? resolveUpdatedImageUrl(b.logo_url, team.logo_url, sanitizeImageUrl) : team.logo_url,
@@ -1998,6 +2139,12 @@ export function createApiRouter({ broadcastTournament }) {
         ? String(b.approval_status).toUpperCase()
         : p.approval_status;
 
+    const validPaymentStatuses = ['PAID', 'PENDING', 'SUBMITTED', 'WAIVED', 'ORGANISER_ADDED', 'OPTIONAL_SKIPPED'];
+    const nextPaymentStatus =
+      b.payment_status && validPaymentStatuses.includes(String(b.payment_status).toUpperCase())
+        ? String(b.payment_status).toUpperCase()
+        : p.payment_status;
+
     if (nextApproval !== 'APPROVED' && t.active_player_id === p.id) {
       await execute('UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL WHERE id = ?', [t.id]);
     }
@@ -2039,7 +2186,7 @@ export function createApiRouter({ broadcastTournament }) {
       UPDATE players SET
         lot_number = ?, name = ?, phone = ?, place = ?, category = ?,
         jersey_size = ?, jersey_name = ?, jersey_number = ?, photo_url = ?, photo_hash = ?,
-        auction_set = ?, base_price = ?, has_custom_base_price = ?, approval_status = ?, stats_text = ?, custom_fields_json = ?
+        auction_set = ?, base_price = ?, has_custom_base_price = ?, payment_status = ?, approval_status = ?, stats_text = ?, custom_fields_json = ?
       WHERE id = ?
     `,
       [
@@ -2056,6 +2203,7 @@ export function createApiRouter({ broadcastTournament }) {
         nextSet,
         nextBasePrice,
         nextHasCustomBase,
+        nextPaymentStatus,
         nextApproval,
         b.stats_text !== undefined ? String(b.stats_text) : p.stats_text,
         nextCustomFieldsJson,
@@ -2064,7 +2212,11 @@ export function createApiRouter({ broadcastTournament }) {
     );
 
     const actionType =
-      b.approval_status && nextApproval !== p.approval_status
+      b.payment_status && nextPaymentStatus !== p.payment_status
+        ? nextPaymentStatus === 'PAID'
+          ? 'MARK_PAYMENT_PAID'
+          : 'MARK_PAYMENT_PENDING'
+        : b.approval_status && nextApproval !== p.approval_status
         ? nextApproval === 'APPROVED'
           ? 'APPROVE_PLAYER'
           : 'REJECT_PLAYER'
@@ -2690,7 +2842,7 @@ export function createApiRouter({ broadcastTournament }) {
           code: t.code,
           name: t.name,
           sport: t.sport,
-          status: t.status,
+          status: resolveTournamentStatus(t),
           auction_approved: Boolean(Number(t.auction_approved)),
           registration_approved: Boolean(Number(t.registration_approved === undefined ? 1 : t.registration_approved)),
           visibility: normalizeVisibility(t.visibility),

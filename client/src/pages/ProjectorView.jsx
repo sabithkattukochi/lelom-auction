@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { MapPin, Zap, Maximize2, Minimize2, ArrowLeft, Volume2, VolumeX, Wifi, Shirt, Trophy, Flame, Hand } from 'lucide-react';
+import { MapPin, Zap, Maximize2, Minimize2, ArrowLeft, Volume2, VolumeX, Wifi, Shirt, Trophy, Flame, Hand, Lock, LogIn } from 'lucide-react';
 import { useTournamentLive, withShareKey } from '../lib/api.js';
 import { formatMoney } from '../lib/format.js';
+import { resetDocumentSeo, updateDocumentSeo } from '../lib/seo.js';
 import { playBidBeep, playCoinToss, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
+import { AuthModal } from '../components/AuthModal.jsx';
+import { ProjectorSkeleton } from '../components/PageSkeletons.jsx';
+import { SafeImg } from '../components/SafeImg.jsx';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
@@ -11,9 +15,10 @@ import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
 
 export function ProjectorView() {
   const { code } = useParams();
-  const { snapshot, loading, error, connected } = useTournamentLive(code);
+  const { snapshot, loading, error, connected, refresh } = useTournamentLive(code);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
+  const [showAuth, setShowAuth] = useState(false);
 
   const prevBidRef = useRef(0);
   const prevEventIdRef = useRef(null);
@@ -68,12 +73,53 @@ export function ProjectorView() {
     }
   }
 
+  useEffect(() => {
+    if (!tournament?.name) return undefined;
+    updateDocumentSeo({
+      title: `${tournament.name} — Live Projector | LELOM`,
+      description: `Live projector screen for ${tournament.name} (${tournament.sport || 'sports'} player auction).`,
+      image: tournament.banner_url || tournament.logo_url || undefined,
+    });
+    return () => resetDocumentSeo();
+  }, [tournament?.name, tournament?.sport, tournament?.banner_url, tournament?.logo_url]);
+
   if (loading) {
-    return <div className="min-h-screen bg-[#07090e] flex items-center justify-center text-slate-400">Connecting Projector...</div>;
+    return <ProjectorSkeleton />;
   }
 
   if (error || !tournament) {
-    return <div className="min-h-screen bg-[#07090e] flex items-center justify-center text-rose-400">{error || 'Tournament not found'}</div>;
+    return (
+      <div className="min-h-screen bg-[#07090e] text-slate-100 flex flex-col items-center justify-center p-6 text-center">
+        <AuthModal open={showAuth} onClose={() => setShowAuth(false)} onSuccess={() => refresh()} />
+        <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-[#131722] p-7 space-y-4 shadow-2xl">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-400">
+            <Lock className="h-6 w-6" />
+          </div>
+          <h1 className="font-display text-2xl font-black uppercase text-white">Projector Access Required</h1>
+          <p className="text-xs leading-relaxed text-rose-300 font-semibold">
+            {error || 'Tournament not found or requires login / share link access.'}
+          </p>
+          <div className="flex flex-col gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowAuth(true)}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 cursor-pointer"
+            >
+              <LogIn className="h-4 w-4" /> Login as Organiser
+            </button>
+            <Link
+              to={withShareKey(`/t/${code}`)}
+              className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-200 hover:border-amber-400"
+            >
+              Open Tournament View
+            </Link>
+            <Link to="/" className="rounded-xl border border-slate-800 px-4 py-2 text-xs font-bold text-slate-400 hover:text-white">
+              Back to Home
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const glowColor = leadingTeam?.color || '#eab308';
@@ -151,9 +197,11 @@ export function ProjectorView() {
               <div className="w-full h-[46dvh] sm:h-[56dvh] lg:h-[66dvh] flex flex-col overflow-hidden rounded-[2rem] border-2 border-slate-800 bg-[#0d111a] shadow-2xl">
                 {/* Pure unobstructed player image frame — full image always visible */}
                 <div className="flex-1 min-h-0 flex items-center justify-center bg-[#07090e] p-2 sm:p-3">
-                  <img
+                  <SafeImg
                     src={activePlayer.photo_url}
                     alt={activePlayer.name}
+                    name={activePlayer.name}
+                    eager
                     className="h-full w-full object-contain"
                   />
                 </div>

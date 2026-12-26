@@ -1,15 +1,16 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { CheckCircle2, MapPin, Zap, Clock, XCircle, Shirt, Crown } from 'lucide-react';
 import { formatMoney } from '../lib/format.js';
 import { getLelomHomeQrDataUrl } from '../lib/lelomQr.js';
 import { resolveCardTheme } from '../lib/themes.js';
 import { SafeImg } from './SafeImg.jsx';
 
-export function PlayerCard({
+export const PlayerCard = memo(function PlayerCard({
   player,
   currencySymbol = '₹',
   variant = 'card',
   cardThemeKey = '',
+  eager = false,
   onClick,
 }) {
   const isSold = player.auction_status === 'SOLD';
@@ -82,8 +83,8 @@ export function PlayerCard({
         onClick={onClick}
         className={`relative overflow-hidden rounded-2xl border p-2.5 hover:border-amber-400/50 transition cursor-pointer shadow-md ${theme.surfaceClass}`}
       >
-        <div className="relative aspect-[4/4.5] overflow-hidden rounded-xl bg-slate-900">
-          <SafeImg src={player.photo_url} alt={player.name} name={player.name} className="h-full w-full object-cover" />
+        <div className="relative aspect-square overflow-hidden rounded-xl bg-slate-900">
+          <SafeImg src={player.photo_url} alt={player.name} name={player.name} eager={eager} className="h-full w-full object-cover object-top" />
           <div className="absolute top-0 right-0 bg-rose-600 text-white text-[11px] font-extrabold px-2 py-0.5 rounded-bl-lg shadow">
             #{player.lot_number}
           </div>
@@ -125,8 +126,8 @@ export function PlayerCard({
       onClick={onClick}
       className={`relative overflow-hidden rounded-3xl border p-3.5 shadow-2xl cursor-pointer hover:border-amber-400/50 transition ${theme.surfaceClass}`}
     >
-      <div className="relative aspect-[4/4.4] overflow-hidden rounded-2xl bg-slate-900">
-        <SafeImg src={player.photo_url} alt={player.name} name={player.name} eager className="h-full w-full object-cover" />
+      <div className="relative aspect-[4/3.6] max-h-64 w-full overflow-hidden rounded-2xl bg-slate-900">
+        <SafeImg src={player.photo_url} alt={player.name} name={player.name} eager={eager} className="h-full w-full object-cover object-top" />
 
         <div
           className="absolute top-0 right-0 flex h-14 w-14 items-start justify-end bg-rose-600 p-2 shadow-lg"
@@ -219,4 +220,4 @@ export function PlayerCard({
       </div>
     </div>
   );
-}
+});

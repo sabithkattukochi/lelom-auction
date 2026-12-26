@@ -70,6 +70,78 @@ export function findPlayerConflicts(players) {
 }
 
 /**
+ * Validate franchise/team names so single-character placeholders like "a" are rejected.
+ */
+export function validateTeamName(rawName) {
+  const name = String(rawName || '').trim();
+  if (name.length < 2) {
+    return { ok: false, error: 'Team name must be at least 2 characters.' };
+  }
+  const meaningfulChars = name.replace(/[^a-zA-Z0-9\u0900-\u0D7F]/g, '');
+  if (meaningfulChars.length < 2) {
+    return { ok: false, error: 'Please enter a valid team name (at least 2 letters or numbers).' };
+  }
+  return { ok: true, name };
+}
+
+function parseScheduleWindowMs(rawSchedule) {
+  const raw = String(rawSchedule || '').trim();
+  if (!raw) return { startMs: null, endMs: null };
+
+  const hasExplicitTz = /Z$|[+-]\d{2}:?\d{2}$/i.test(raw);
+  if (hasExplicitTz) {
+    const startMs = Date.parse(raw);
+    return Number.isFinite(startMs)
+      ? { startMs, endMs: startMs + 12 * 3600 * 1000 }
+      : { startMs: null, endMs: null };
+  }
+
+  const dtMatch = raw.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+  if (dtMatch) {
+    const startMs = Date.parse(`${dtMatch[1]}T${dtMatch[2]}:00+05:30`);
+    return Number.isFinite(startMs)
+      ? { startMs, endMs: startMs + 12 * 3600 * 1000 }
+      : { startMs: null, endMs: null };
+  }
+
+  const dateOnlyMatch = raw.match(/^(\d{4}-\d{2}-\d{2})$/);
+  if (dateOnlyMatch) {
+    const startMs = Date.parse(`${dateOnlyMatch[1]}T00:00:00+05:30`);
+    const endMs = Date.parse(`${dateOnlyMatch[1]}T23:59:59+05:30`);
+    return Number.isFinite(startMs) ? { startMs, endMs } : { startMs: null, endMs: null };
+  }
+
+  const fallbackMs = Date.parse(raw);
+  return Number.isFinite(fallbackMs)
+    ? { startMs: fallbackMs, endMs: fallbackMs + 12 * 3600 * 1000 }
+    : { startMs: null, endMs: null };
+}
+
+/**
+ * Derive accurate tournament lifecycle status from dates & auction state:
+ * - Future-dated tournaments ALWAYS report UPCOMING (never LIVE).
+ * - LIVE only during the active auction date/time window (or active un-dated live stage).
+ */
+export function resolveTournamentStatus(tournament, now = Date.now()) {
+  const dbStatus = String(tournament?.status || 'UPCOMING').toUpperCase();
+  if (dbStatus === 'COMPLETED') return 'COMPLETED';
+
+  const hasActiveLot = Boolean(tournament?.active_player_id);
+  const auctionRaw = String(tournament?.auction_date_time || '').trim();
+  const tournamentRaw = String(tournament?.date_time || '').trim();
+  const { startMs, endMs } = parseScheduleWindowMs(auctionRaw || tournamentRaw);
+
+  if (startMs !== null) {
+    if (now < startMs) return 'UPCOMING';
+    if (now <= endMs) return 'LIVE';
+    if (hasActiveLot) return 'LIVE';
+    return dbStatus === 'UPCOMING' ? 'UPCOMING' : 'COMPLETED';
+  }
+
+  return dbStatus === 'LIVE' || hasActiveLot ? 'LIVE' : 'UPCOMING';
+}
+
+/**
  * Evaluate whether new player registrations are open or locked due to
  * manual lock, passed deadline, or reached maximum player capacity.
  */

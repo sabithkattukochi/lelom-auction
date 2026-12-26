@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /super-admin
+Disallow: /t/*/console
+Disallow: /t/*/join-panel
+Disallow: /t/*/paddle
+
+Sitemap: https://lelom-auction.vercel.app/sitemap.xml

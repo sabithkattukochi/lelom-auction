@@ -444,8 +444,13 @@ export function SuperAdminPage() {
 
       <main className="mx-auto max-w-6xl px-4 pt-8">
         {loading ? (
-          <div className="rounded-3xl border border-slate-800 bg-[#131722] p-12 text-center text-sm text-slate-400">
-            Checking developer Super Admin authorization...
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="h-24 animate-pulse rounded-2xl border border-slate-800 bg-[#131722]" />
+              ))}
+            </div>
+            <div className="h-64 animate-pulse rounded-3xl border border-slate-800 bg-[#131722]" />
           </div>
         ) : !isSuperAdmin ? (
           <div className="mx-auto max-w-md rounded-3xl border border-slate-800 bg-[#131722] p-6 shadow-2xl space-y-5">

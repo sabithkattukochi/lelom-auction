@@ -36,9 +36,15 @@ export function SafeImg({
       <div
         role="img"
         aria-label={alt || label || 'Player image'}
-        className={`flex items-center justify-center bg-slate-900 text-amber-400 font-black select-none ${className}`}
+        className={`flex flex-col items-center justify-center bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 text-amber-400 font-black select-none keep-white ${className}`}
       >
-        {initials ? <span className="text-lg tracking-wider">{initials}</span> : <User className="h-7 w-7 opacity-60" />}
+        <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-amber-400/50 bg-amber-400/15 shadow-inner">
+          {initials ? (
+            <span className="text-base font-black tracking-wider text-amber-300">{initials}</span>
+          ) : (
+            <User className="h-6 w-6 text-amber-300" />
+          )}
+        </div>
       </div>
     );
   }

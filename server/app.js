@@ -36,6 +36,11 @@ export function createApp({ broadcastTournament = () => {}, serveStatic = true }
     next();
   });
 
+  app.get('/sitemap.xml', (req, res, next) => {
+    req.url = '/api/sitemap.xml';
+    return app(req, res, next);
+  });
+
   app.use('/api', createApiRouter({ broadcastTournament }));
 
   if (serveStatic) {

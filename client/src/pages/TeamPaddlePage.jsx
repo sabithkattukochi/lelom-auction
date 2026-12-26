@@ -4,6 +4,7 @@ import { Hand, CheckCircle2, ArrowLeft, Wallet, Users, Zap, AlertTriangle } from
 import { apiRequest, useTournamentLive } from '../lib/api.js';
 import { formatMoney } from '../lib/format.js';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
+import { CardFormSkeleton } from '../components/PageSkeletons.jsx';
 import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
 
 export function TeamPaddlePage() {
@@ -77,7 +78,7 @@ export function TeamPaddlePage() {
   }
 
   if (loading && !liveTeam) {
-    return <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center text-slate-400">Connecting Team Paddle...</div>;
+    return <CardFormSkeleton />;
   }
 
   if (tokenError) {

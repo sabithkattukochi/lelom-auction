@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Zap,
@@ -32,10 +32,19 @@ import {
   Share2,
   Lock,
   LogIn,
+  MessageCircle,
+  Volume2,
+  VolumeX,
+  RotateCcw,
 } from 'lucide-react';
 import { useTournamentLive, withShareKey } from '../lib/api.js';
 import { buildTournamentPath, formatMoney, formatNumber, formatScheduleDisplay } from '../lib/format.js';
+import { resetDocumentSeo, updateDocumentSeo } from '../lib/seo.js';
+import { playBidBeep, playCoinToss, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
+import { useDebouncedValue } from '../lib/useDebouncedValue.js';
 import { AuthModal } from '../components/AuthModal.jsx';
+import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
+import { TournamentViewSkeleton } from '../components/PageSkeletons.jsx';
 import { PlayerCardsPdfModal } from '../components/PlayerCardsPdfModal.jsx';
 import {
   downloadAllTeamsCsv,
@@ -46,6 +55,7 @@ import {
   downloadTeamExcel,
   downloadTeamImage,
   downloadTournamentSummaryPoster,
+  sharePlayerCardOnWhatsApp,
 } from '../lib/exportSquad.js';
 import { PlayerCard } from '../components/PlayerCard.jsx';
 import { SafeImg } from '../components/SafeImg.jsx';
@@ -75,6 +85,11 @@ export function TournamentViewPage() {
   const [showCardsPdfModal, setShowCardsPdfModal] = useState(false);
   const [showBasePriceInCard, setShowBasePriceInCard] = useState(true);
   const [showAuth, setShowAuth] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(24);
+  const [soundOn, setSoundOn] = useState(false);
+  const prevBidRef = useRef(0);
+  const prevEventIdRef = useRef(null);
+  const debouncedSearch = useDebouncedValue(searchQuery, 220);
 
   const tournament = snapshot?.tournament;
   const teams = snapshot?.teams || [];
@@ -87,16 +102,49 @@ export function TournamentViewPage() {
   const isOrganizer = Boolean(snapshot?.isOrganizer);
 
   useEffect(() => {
-    if (tournament?.name) {
-      document.title = `${tournament.name} — LELOM Auction`;
+    if (!tournament?.name) return undefined;
+    const desc = [
+      tournament.sport ? `${String(tournament.sport).toUpperCase()} Auction` : '',
+      tournament.venue || '',
+      tournament.auction_date_time ? `Auction: ${formatScheduleDisplay(tournament.auction_date_time)}` : '',
+    ]
+      .filter(Boolean)
+      .join(' • ');
+    updateDocumentSeo({
+      title: `${tournament.name} — LELOM Auction`,
+      description: desc || `Watch live auction, team purses, squads & player pool for ${tournament.name}.`,
+      image: tournament.banner_url || tournament.logo_url || undefined,
+    });
+    return () => resetDocumentSeo();
+  }, [tournament?.name, tournament?.sport, tournament?.venue, tournament?.auction_date_time, tournament?.banner_url, tournament?.logo_url]);
+
+  useEffect(() => {
+    if (!soundOn || !tournament) return;
+    if (tournament.current_bid > prevBidRef.current && tournament.current_bid > 0) {
+      playBidBeep();
     }
-    return () => {
-      document.title = 'LELOM — Sports Player Auction Platform';
-    };
-  }, [tournament?.name]);
+    prevBidRef.current = tournament.current_bid || 0;
+  }, [tournament?.current_bid, soundOn, tournament]);
+
+  useEffect(() => {
+    const ev = snapshot?.lastEvent;
+    if (!soundOn || !ev?.id || ev.id === prevEventIdRef.current) return;
+    const ageMs = Date.now() - new Date(ev.timestamp).getTime();
+    if (ageMs < 8000) {
+      if (ev.type === 'SOLD') playSoldGavel();
+      else if (ev.type === 'UNSOLD') playUnsoldTone();
+      else if (ev.type === 'REVEAL' && ev.revealMode === 'TOSS') playCoinToss();
+      else if (ev.type === 'REVEAL') playDrawTick();
+    }
+    prevEventIdRef.current = ev.id;
+  }, [snapshot?.lastEvent, soundOn]);
+
+  useEffect(() => {
+    setVisibleCount(24);
+  }, [debouncedSearch, auctionFilter, teamFilter, setFilter, sortBy, tab]);
 
   const filteredPlayers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     let list = players.filter((p) => {
       if (p.approval_status !== 'APPROVED') return false;
       if (auctionFilter !== 'ALL' && p.auction_status !== auctionFilter) return false;
@@ -129,12 +177,14 @@ export function TournamentViewPage() {
       list = [...list].sort((a, b) => a.lot_number - b.lot_number || a.id - b.id);
     }
     return list;
-  }, [players, auctionFilter, teamFilter, setFilter, searchQuery, sortBy]);
+  }, [players, auctionFilter, teamFilter, setFilter, debouncedSearch, sortBy]);
+
+  const visiblePlayers = useMemo(() => filteredPlayers.slice(0, visibleCount), [filteredPlayers, visibleCount]);
 
   const selectedTeam = teams.find((t) => t.id === selectedTeamId) || null;
 
   if (loading) {
-    return <div className="min-h-screen bg-[#0b0d12] flex items-center justify-center text-slate-400">Loading tournament...</div>;
+    return <TournamentViewSkeleton />;
   }
 
   if (error || !tournament) {
@@ -191,8 +241,20 @@ export function TournamentViewPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <span className={`h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'}`} />
+            <button
+              type="button"
+              onClick={() => setSoundOn((s) => !s)}
+              className={`rounded-lg border p-1.5 transition cursor-pointer ${
+                soundOn
+                  ? 'border-amber-400/50 bg-amber-400/15 text-amber-300'
+                  : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-amber-400'
+              }`}
+              title={soundOn ? 'Mute Auction Sounds' : 'Enable Auction Sounds'}
+            >
+              {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+            </button>
             <ThemeControls tournamentUiTheme={tournament.ui_theme} />
             <button
               type="button"
@@ -251,52 +313,52 @@ export function TournamentViewPage() {
             {activePlayer ? (
               <>
                 <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-[#131722] shadow-2xl">
-                  <div className="relative min-h-[52vh] h-[54vh] w-full overflow-hidden bg-slate-950">
-                    <SafeImg src={activePlayer.photo_url} alt={activePlayer.name} name={activePlayer.name} eager className="h-full w-full object-cover object-top" />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0b0d12] via-[#0b0d12]/25 to-transparent" />
+                  <div className="relative h-[40vh] min-h-[270px] sm:h-[46vh] w-full overflow-hidden bg-slate-950">
+                    <SafeImg src={activePlayer.photo_url} alt={activePlayer.name} name={activePlayer.name} eager className="h-full w-full object-contain sm:object-cover object-top" />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0d12] via-transparent to-black/20 keep-white" />
 
                     <div
-                      className="absolute top-0 right-0 flex h-16 w-16 items-start justify-end bg-rose-600 p-2.5 shadow-xl"
+                      className="keep-white absolute top-0 right-0 flex h-16 w-16 items-start justify-end bg-rose-600 p-2.5 shadow-xl"
                       style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%)' }}
                     >
                       <span className="text-base font-black text-white">#{activePlayer.lot_number}</span>
                     </div>
 
-                    <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-rose-600/90 backdrop-blur px-3 py-1 text-[11px] font-black uppercase tracking-wider text-white shadow-lg">
+                    <div className="keep-white absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-rose-600/95 backdrop-blur px-3 py-1 text-[11px] font-black uppercase tracking-wider text-white shadow-lg">
                       <span className="h-2 w-2 rounded-full bg-white animate-ping" />
                       ON THE BLOCK
                     </div>
+                  </div>
 
-                    <div className="absolute bottom-0 inset-x-0 p-5">
-                      <div className="flex flex-wrap items-end justify-between gap-3">
-                        <div>
-                          {activePlayer.place && (
-                            <div className="mb-1.5 inline-flex items-center gap-1 rounded-full bg-black/75 border border-white/10 px-2.5 py-0.5 text-[11px] font-bold uppercase text-slate-200">
-                              <MapPin className="h-3 w-3 text-amber-400" />
-                              {activePlayer.place}
-                            </div>
-                          )}
-                          <h2 className="font-display text-3xl sm:text-4xl font-black uppercase tracking-wide text-white leading-none">
-                            {activePlayer.name}
-                          </h2>
-                          <div className="mt-1.5 flex items-center gap-2 text-sm font-black uppercase tracking-widest text-amber-400">
-                            <Zap className="h-4 w-4 fill-amber-400" />
-                            {activePlayer.category}
+                  <div className="border-t border-slate-800/80 bg-[#131722] p-4 sm:p-5">
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                      <div className="min-w-0">
+                        {activePlayer.place && (
+                          <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-[11px] font-bold uppercase text-slate-300">
+                            <MapPin className="h-3 w-3 text-amber-400" />
+                            {activePlayer.place}
                           </div>
-                          {(activePlayer.jersey_name || activePlayer.jersey_size) && (
-                            <div className="mt-1 text-xs text-slate-300 flex items-center gap-1.5">
-                              <Shirt className="h-3.5 w-3.5 text-slate-400" />
-                              {activePlayer.jersey_name ? `${activePlayer.jersey_name} • ` : ''}
-                              {activePlayer.jersey_size}
-                            </div>
-                          )}
+                        )}
+                        <h2 className="font-display text-2xl sm:text-4xl font-black uppercase tracking-wide text-white leading-none break-words">
+                          {activePlayer.name}
+                        </h2>
+                        <div className="mt-1.5 flex items-center gap-2 text-xs sm:text-sm font-black uppercase tracking-widest text-amber-400">
+                          <Zap className="h-4 w-4 fill-amber-400" />
+                          {activePlayer.category}
                         </div>
-
-                        <div className="rounded-2xl bg-black/75 border border-white/10 backdrop-blur px-3.5 py-2 text-right">
-                          <div className="text-[10px] font-bold uppercase text-slate-400">Base Price</div>
-                          <div className="text-base font-black text-white">
-                            {formatMoney(activePlayer.base_price, tournament.currency_symbol)}
+                        {(activePlayer.jersey_name || activePlayer.jersey_size) && (
+                          <div className="mt-1 text-xs text-slate-400 flex items-center gap-1.5">
+                            <Shirt className="h-3.5 w-3.5 text-slate-400" />
+                            {activePlayer.jersey_name ? `${activePlayer.jersey_name} • ` : ''}
+                            {activePlayer.jersey_size}
                           </div>
+                        )}
+                      </div>
+
+                      <div className="rounded-2xl border border-slate-700 bg-[#0d1018] px-3.5 py-2 text-right">
+                        <div className="text-[10px] font-bold uppercase text-slate-400">Base Price</div>
+                        <div className="text-base font-black text-white">
+                          {formatMoney(activePlayer.base_price, tournament.currency_symbol)}
                         </div>
                       </div>
                     </div>
@@ -674,21 +736,56 @@ export function TournamentViewPage() {
             </div>
 
             {filteredPlayers.length === 0 ? (
-              <div className="rounded-2xl border border-slate-800 bg-[#131722] p-8 text-center text-sm text-slate-400">
-                No players found.
-              </div>
-            ) : viewMode === 'grid' ? (
-              <div className="grid grid-cols-2 gap-3">
-                {filteredPlayers.map((p) => (
-                  <PlayerCard key={p.id} player={p} currencySymbol={tournament.currency_symbol} variant="grid" cardThemeKey={tournament.card_theme} onClick={() => setSelectedPlayer(p)} />
-                ))}
+              <div className="rounded-2xl border border-slate-800 bg-[#131722] p-8 text-center space-y-2">
+                <div className="text-sm font-bold text-slate-300">No players match your current filters.</div>
+                {(searchQuery || auctionFilter !== 'ALL' || teamFilter !== 'ALL' || setFilter !== 'ALL') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setAuctionFilter('ALL');
+                      setTeamFilter('ALL');
+                      setSetFilter('ALL');
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-1.5 text-xs font-bold text-amber-300 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" /> Clear Player Filters
+                  </button>
+                )}
               </div>
             ) : (
-              <div className="space-y-4">
-                {filteredPlayers.map((p) => (
-                  <PlayerCard key={p.id} player={p} currencySymbol={tournament.currency_symbol} variant={viewMode} cardThemeKey={tournament.card_theme} onClick={() => setSelectedPlayer(p)} />
-                ))}
-              </div>
+              <ErrorBoundary onReset={() => setVisibleCount(24)}>
+                <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
+                  <span>
+                    Showing <strong className="text-white">{visiblePlayers.length}</strong> of{' '}
+                    <strong className="text-white">{filteredPlayers.length}</strong> players
+                  </span>
+                </div>
+                {viewMode === 'grid' ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {visiblePlayers.map((p, idx) => (
+                      <PlayerCard key={p.id} player={p} currencySymbol={tournament.currency_symbol} variant="grid" cardThemeKey={tournament.card_theme} eager={idx < 4} onClick={() => setSelectedPlayer(p)} />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {visiblePlayers.map((p, idx) => (
+                      <PlayerCard key={p.id} player={p} currencySymbol={tournament.currency_symbol} variant={viewMode} cardThemeKey={tournament.card_theme} eager={idx < 4} onClick={() => setSelectedPlayer(p)} />
+                    ))}
+                  </div>
+                )}
+                {visibleCount < filteredPlayers.length && (
+                  <div className="pt-2 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount((c) => c + 24)}
+                      className="inline-flex items-center gap-2 rounded-2xl border border-amber-400/40 bg-amber-400/15 px-6 py-3 text-xs font-black uppercase text-amber-300 hover:bg-amber-400/25 cursor-pointer"
+                    >
+                      Load More Players ({filteredPlayers.length - visibleCount} remaining)
+                    </button>
+                  </div>
+                )}
+              </ErrorBoundary>
             )}
           </div>
         )}
@@ -1087,18 +1184,30 @@ export function TournamentViewPage() {
                 />
               </label>
             )}
-            <div className="flex gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => downloadPlayerCardImage(tournament, selectedPlayer, { showBasePrice: showBasePriceInCard })}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-amber-400 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-amber-400 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 cursor-pointer"
               >
-                <ImageDown className="h-4 w-4" /> Download Card PNG
+                <ImageDown className="h-4 w-4" /> Card PNG
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  sharePlayerCardOnWhatsApp(tournament, selectedPlayer, {
+                    showBasePrice: showBasePriceInCard,
+                    shareUrl: window.location.href,
+                  })
+                }
+                className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-emerald-500 py-3 text-xs font-black uppercase text-slate-950 hover:bg-emerald-400 cursor-pointer"
+              >
+                <MessageCircle className="h-4 w-4" /> WhatsApp Share
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedPlayer(null)}
-                className="rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3 text-xs font-bold text-slate-300 cursor-pointer"
+                className="col-span-2 rounded-2xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-bold text-slate-300 cursor-pointer"
               >
                 Close
               </button>

@@ -40,7 +40,7 @@ export function TeamStandingsTable({
             Team-Wise Purse &amp; Squad Table
           </h3>
           <p className="text-[11px] text-slate-400">
-            Click any team row to expand full squad &amp; money details
+            Tap any team to expand full squad &amp; money details
           </p>
         </div>
         <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-300">
@@ -48,7 +48,136 @@ export function TeamStandingsTable({
         </span>
       </div>
 
-      <div className="overflow-x-auto">
+      {/* Mobile-first Responsive Cards (< md) so Balance & Max Bid are never clipped */}
+      <div className="md:hidden divide-y divide-slate-800/70">
+        {teams.map((tm) => {
+          const isOpen = expandedTeamId === tm.id;
+          const isLeading = tournament?.leading_team_id === tm.id;
+          const spentPct = tm.budget > 0 ? Math.min(100, Math.round((tm.spent / tm.budget) * 100)) : 0;
+
+          return (
+            <div key={tm.id} className={isOpen ? 'bg-amber-400/10' : isLeading ? 'bg-emerald-500/10' : ''}>
+              <button
+                type="button"
+                onClick={() => setExpandedTeamId(isOpen ? null : tm.id)}
+                className="w-full p-3.5 text-left space-y-2.5 cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {tm.logo_url ? (
+                      <img
+                        src={tm.logo_url}
+                        alt={tm.name}
+                        className="h-9 w-9 rounded-xl object-cover border border-slate-700 shrink-0 bg-slate-950"
+                      />
+                    ) : (
+                      <div
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-black text-white shadow"
+                        style={{ backgroundColor: tm.color || '#eab308' }}
+                      >
+                        {tm.short_name || tm.name.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-sm text-white truncate">{tm.name}</div>
+                      <div className="text-[11px] text-slate-400">
+                        Squad {tm.playersCount}/{tm.maxSquad}
+                        {tm.playersNeeded === 0 ? ' • FULL' : ` • Needs ${tm.playersNeeded}`}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-slate-400 shrink-0">
+                    {isOpen ? <ChevronDown className="h-4 w-4 text-amber-400" /> : <ChevronRight className="h-4 w-4" />}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-800/80 bg-[#0d1018] p-2 text-center text-[11px]">
+                  <div>
+                    <div className="text-[9px] font-bold uppercase text-slate-400">Spent</div>
+                    <div className="font-bold text-rose-300 truncate">{formatMoney(tm.spent, currency)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[9px] font-bold uppercase text-slate-400">Balance</div>
+                    <div className="font-black text-emerald-400 truncate">{formatMoney(tm.remainingPurse, currency)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[9px] font-bold uppercase text-slate-400">Max Bid</div>
+                    <div className="font-black text-amber-300 truncate">{formatMoney(tm.maxAllowedBid, currency)}</div>
+                  </div>
+                </div>
+              </button>
+
+              {isOpen && (
+                <div className="px-3.5 pb-3.5">
+                  <div className="rounded-2xl border border-slate-700/80 bg-[#0d1018] p-3 space-y-2.5 text-xs">
+                    <div className="flex justify-between text-[11px] font-bold">
+                      <span className="text-slate-400">Purse Used: {spentPct}%</span>
+                      <span className="text-emerald-400">Left {formatMoney(tm.remainingPurse, currency)}</span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400"
+                        style={{ width: `${spentPct}%` }}
+                      />
+                    </div>
+                    {showExports && (
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => downloadTeamExcel(tournament, tm)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-emerald-300 cursor-pointer"
+                        >
+                          <FileSpreadsheet className="h-3 w-3" /> Excel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => downloadTeamCsv(tournament, tm)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-amber-300 cursor-pointer"
+                        >
+                          <Download className="h-3 w-3" /> CSV
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => downloadTeamImage(tournament, tm)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-sky-300 cursor-pointer"
+                        >
+                          <ImageDown className="h-3 w-3" /> Squad PNG
+                        </button>
+                      </div>
+                    )}
+                    {tm.squad && tm.squad.length > 0 ? (
+                      <div className="space-y-1.5 pt-1">
+                        {tm.squad.map((p, idx) => (
+                          <div
+                            key={p.id}
+                            onClick={() => onSelectPlayer && onSelectPlayer(p)}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#131722] p-2 cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-[10px] font-black text-slate-400">#{p.lot_number}</span>
+                              <span className="font-bold text-white truncate">{idx + 1}. {p.name}</span>
+                            </div>
+                            <span className="font-black text-emerald-400 shrink-0">{formatMoney(p.sold_price, currency)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="py-2 text-center text-[11px] text-slate-400">No players bought yet.</div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Desktop Table (md+) with visible horizontal scroll hint if constrained */}
+      <div className="hidden md:block">
+        <div className="px-4 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800/60 lg:hidden">
+          Swipe horizontally to view Balance &amp; Max Bid →
+        </div>
+        <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="border-b border-slate-800/90 bg-black/30 text-[10px] font-black uppercase tracking-wider text-slate-400">
@@ -346,6 +475,7 @@ export function TeamStandingsTable({
             })}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

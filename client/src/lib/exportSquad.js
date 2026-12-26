@@ -377,7 +377,7 @@ export async function downloadAllTeamsImage(tournament, teams) {
   }, 'image/png');
 }
 
-export async function downloadPlayerCardImage(tournament, player, { showBasePrice = true } = {}) {
+export async function renderPlayerCardBlob(tournament, player, { showBasePrice = true } = {}) {
   const width = 720;
   const height = 960;
   const canvas = document.createElement('canvas');
@@ -544,9 +544,54 @@ export async function downloadPlayerCardImage(tournament, player, { showBasePric
     drawFeaturedSponsorStrip(ctx, featuredSponsor, sponsorImg, 60, 922);
   }
 
-  canvas.toBlob((blob) => {
-    if (blob) triggerBlobDownload(blob, `${tournament?.code || 'LELOM'}-player-${player.lot_number || player.name}.png`);
-  }, 'image/png');
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), 'image/png');
+  });
+}
+
+export async function downloadPlayerCardImage(tournament, player, opts = {}) {
+  const blob = await renderPlayerCardBlob(tournament, player, opts);
+  if (blob) {
+    triggerBlobDownload(blob, `${tournament?.code || 'LELOM'}-player-${player.lot_number || player.name}.png`);
+  }
+}
+
+export async function sharePlayerCardOnWhatsApp(tournament, player, { showBasePrice = true, shareUrl = '' } = {}) {
+  const blob = await renderPlayerCardBlob(tournament, player, { showBasePrice });
+  const filename = `${tournament?.code || 'LELOM'}-player-${player.lot_number || player.name}.png`;
+  const priceText =
+    player.auction_status === 'SOLD'
+      ? `Sold to ${player.sold_team_name || 'Team'} for ${formatMoney(player.sold_price, tournament?.currency_symbol)}`
+      : player.auction_status === 'UNSOLD'
+      ? 'UNSOLD'
+      : `Base Price: ${formatMoney(player.base_price || tournament?.base_bid || 0, tournament?.currency_symbol)}`;
+  const targetUrl = shareUrl || (typeof window !== 'undefined' ? window.location.href : 'https://lelom-auction.vercel.app');
+  const shareText = `*#${player.lot_number || '-'} ${String(player.name || '').toUpperCase()}* (${player.category || ''})\n${tournament?.name || 'LELOM Auction'}\n${priceText}\nView live on LELOM:\n${targetUrl}`;
+
+  if (blob && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function') {
+    try {
+      const file = new File([blob], filename, { type: 'image/png' });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: `${player.name} — ${tournament?.name || 'LELOM Auction'}`,
+          text: shareText,
+          files: [file],
+        });
+        return { method: 'native' };
+      }
+    } catch {
+      // Fall back to downloading PNG + opening WhatsApp link
+    }
+  }
+
+  if (blob) {
+    triggerBlobDownload(blob, filename);
+  }
+  const waUrl = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
+  if (typeof window !== 'undefined') {
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+  }
+  return { method: 'whatsapp_download' };
 }
 
 export async function downloadTournamentSummaryPoster(tournament, teams = [], highlights = {}, counts = {}) {
@@ -875,4 +920,155 @@ export async function downloadTournamentBackupJson(code) {
   }
   const blob = await res.blob();
   triggerBlobDownload(blob, `${code}-backup.json`);
+}
+
+function buildPaymentExportRows(tournament, players = []) {
+  const fee = Number(tournament?.registration_fee) || 0;
+  return players.map((p) => {
+    const isPaid = String(p.payment_status || '').toUpperCase() === 'PAID';
+    return {
+      Lot: p.lot_number || '',
+      Code: p.player_code || '',
+      Name: p.name || '',
+      Phone: p.phone || '',
+      Place: p.place || '',
+      Category: p.category || '',
+      Approval: p.approval_status || '',
+      PaymentStatus: isPaid ? 'PAID' : 'PENDING',
+      RawStatus: p.payment_status || 'PENDING',
+      ProofUploaded: p.has_payment_proof || p.payment_screenshot_url ? 'Yes' : 'No',
+      RegistrationFee: fee,
+      AmountPaid: isPaid ? fee : 0,
+      AuctionStatus: p.auction_status || '',
+      SoldTeam: p.sold_team_name || '',
+      SoldPrice: p.sold_price || 0,
+    };
+  });
+}
+
+export function downloadPlayersPaymentsCsv(tournament, players = []) {
+  const rows = buildPaymentExportRows(tournament, players);
+  const headers = [
+    'Lot',
+    'Code',
+    'Name',
+    'Phone',
+    'Place',
+    'Category',
+    'Approval',
+    'PaymentStatus',
+    'ProofUploaded',
+    'RegistrationFee',
+    'AmountPaid',
+    'AuctionStatus',
+    'SoldTeam',
+    'SoldPrice',
+  ];
+  const lines = [
+    headers.join(','),
+    ...rows.map((r) =>
+      headers
+        .map((h) => {
+          const val = r[h];
+          return typeof val === 'number' ? String(val) : `"${String(val ?? '').replace(/"/g, '""')}"`;
+        })
+        .join(',')
+    ),
+  ];
+  triggerBlobDownload(
+    new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' }),
+    `${tournament?.code || 'LELOM'}-players-payments.csv`
+  );
+}
+
+export function downloadPlayersPaymentsExcel(tournament, players = []) {
+  const rows = buildPaymentExportRows(tournament, players);
+  const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ Info: 'No players registered' }]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Players & Payments');
+  XLSX.writeFile(wb, `${tournament?.code || 'LELOM'}-players-payments.xlsx`);
+}
+
+export async function downloadPlayersPaymentsPdf(tournament, players = []) {
+  const rows = buildPaymentExportRows(tournament, players);
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 36;
+  const currency = tournament?.currency_symbol || '₹';
+
+  const paidRows = rows.filter((r) => r.PaymentStatus === 'PAID');
+  const pendingRows = rows.filter((r) => r.Approval !== 'REJECTED' && r.PaymentStatus !== 'PAID');
+  const feeTotal = paidRows.reduce((s, r) => s + r.AmountPaid, 0);
+  const pendingTotal = pendingRows.reduce((s, r) => s + r.RegistrationFee, 0);
+
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, pageW, 84, 'F');
+  doc.setFillColor(245, 196, 67);
+  doc.rect(0, 80, pageW, 4, 'F');
+  doc.setTextColor(245, 196, 67);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.text(`LELOM PLAYERS & PAYMENTS REPORT • ${tournament?.code || ''}`, margin, 28);
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(18);
+  doc.text(String(tournament?.name || 'TOURNAMENT').toUpperCase(), margin, 52);
+  doc.setTextColor(203, 213, 225);
+  doc.setFontSize(9);
+  doc.text(
+    `Total: ${rows.length}   |   Paid: ${paidRows.length} (${formatMoney(feeTotal, currency)})   |   Pending: ${pendingRows.length} (${formatMoney(pendingTotal, currency)})`,
+    margin,
+    70
+  );
+
+  let y = 108;
+  const drawTableHeader = () => {
+    doc.setFillColor(30, 41, 59);
+    doc.rect(margin, y, pageW - margin * 2, 22, 'F');
+    doc.setTextColor(245, 196, 67);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.text('#', margin + 6, y + 14);
+    doc.text('PLAYER NAME', margin + 32, y + 14);
+    doc.text('PHONE', margin + 175, y + 14);
+    doc.text('ROLE', margin + 260, y + 14);
+    doc.text('APPROVAL', margin + 340, y + 14);
+    doc.text('PROOF', margin + 408, y + 14);
+    doc.text('PAYMENT', margin + 458, y + 14);
+    y += 24;
+  };
+
+  drawTableHeader();
+  for (let i = 0; i < rows.length; i += 1) {
+    if (y > pageH - 48) {
+      doc.addPage();
+      y = 40;
+      drawTableHeader();
+    }
+    const r = rows[i];
+    if (i % 2 === 0) {
+      doc.setFillColor(248, 250, 252);
+      doc.rect(margin, y, pageW - margin * 2, 20, 'F');
+    }
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.text(String(r.Lot || '-'), margin + 6, y + 13);
+    doc.text(String(r.Name || '').slice(0, 24), margin + 32, y + 13);
+    doc.setFont('helvetica', 'normal');
+    doc.text(String(r.Phone || '-').slice(0, 14), margin + 175, y + 13);
+    doc.text(String(r.Category || '').slice(0, 14), margin + 260, y + 13);
+    doc.text(String(r.Approval || ''), margin + 340, y + 13);
+    doc.text(String(r.ProofUploaded || 'No'), margin + 408, y + 13);
+    if (r.PaymentStatus === 'PAID') {
+      doc.setTextColor(4, 120, 87);
+    } else {
+      doc.setTextColor(180, 83, 9);
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.text(r.PaymentStatus, margin + 458, y + 13);
+    y += 20;
+  }
+
+  doc.save(`${tournament?.code || 'LELOM'}-players-payments.pdf`);
 }
