@@ -39,7 +39,12 @@ function triggerBlobDownload(blob, filename) {
 
 function buildSquadRows(tournament, team) {
   const rows = [];
-  if (team.icon_name) {
+  const hasAssignedIcon = (team.squad || []).some(
+    (p) =>
+      p.assigned_role === 'ICON' &&
+      String(p.name || '').trim().toLowerCase() === String(team.icon_name || '').trim().toLowerCase()
+  );
+  if (team.icon_name && !hasAssignedIcon) {
     rows.push({
       RoleType: 'ICON / CAPTAIN',
       SerialNo: 'ICON',
@@ -54,7 +59,14 @@ function buildSquadRows(tournament, team) {
   }
   for (const p of team.squad || []) {
     rows.push({
-      RoleType: p.is_retained ? 'RETAINED' : 'AUCTION BUY',
+      RoleType:
+        p.assigned_role === 'OWNER'
+          ? 'OWNER'
+          : p.assigned_role === 'ICON'
+          ? 'ICON'
+          : p.is_retained
+          ? 'RETAINED'
+          : 'AUCTION BUY',
       SerialNo: p.lot_number,
       Name: p.name,
       Category: p.category,
@@ -450,9 +462,17 @@ export async function renderPlayerCardBlob(tournament, player, { showBasePrice =
   }
 
   // Status pill overlay
+  const roleBadgeLabel =
+    player.assigned_role === 'OWNER'
+      ? 'OWNER'
+      : player.assigned_role === 'ICON'
+      ? 'ICON'
+      : player.is_retained
+      ? 'RETAINED'
+      : 'SOLD';
   const statusLabel =
     player.auction_status === 'SOLD'
-      ? `${player.is_retained ? 'RETAINED' : 'SOLD'}: ${player.sold_team_name || 'TEAM'}`
+      ? `${roleBadgeLabel}: ${player.sold_team_name || 'TEAM'}`
       : player.auction_status === 'UNSOLD'
       ? 'UNSOLD'
       : player.approval_status === 'PENDING'

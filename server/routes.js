@@ -2150,15 +2150,51 @@ export function createApiRouter({ broadcastTournament }) {
       return res.status(400).json({ error: `${team.name} only has ${team.remainingPurse} remaining in purse.` });
     }
 
+    const rawRole = String(req.body?.assignedRole || 'RETAINED').trim().toUpperCase();
+    const assignedRole = ['RETAINED', 'ICON', 'OWNER'].includes(rawRole) ? rawRole : 'RETAINED';
+
     await execute(
-      "UPDATE players SET approval_status = 'APPROVED', auction_status = 'SOLD', is_retained = 1, sold_price = ?, sold_team_id = ?, sold_at = ? WHERE id = ?",
-      [amount, team.id, new Date().toISOString(), player.id]
+      "UPDATE players SET approval_status = 'APPROVED', auction_status = 'SOLD', is_retained = 1, assigned_role = ?, sold_price = ?, sold_team_id = ?, sold_at = ? WHERE id = ?",
+      [assignedRole, amount, team.id, new Date().toISOString(), player.id]
     );
 
+    if (assignedRole === 'OWNER' || assignedRole === 'ICON') {
+      const rawPlayerRow = await queryOne('SELECT photo_url FROM players WHERE id = ?', [player.id]);
+      const rawPhoto = String(rawPlayerRow?.photo_url || '');
+      if (assignedRole === 'OWNER') {
+        await execute(
+          "UPDATE teams SET owner_name = ?, owner_image_url = CASE WHEN ? != '' THEN ? ELSE owner_image_url END WHERE id = ?",
+          [player.name, rawPhoto, rawPhoto, team.id]
+        );
+      } else {
+        await execute(
+          "UPDATE teams SET icon_name = ?, icon_role = ?, icon_image_url = CASE WHEN ? != '' THEN ? ELSE icon_image_url END WHERE id = ?",
+          [player.name, player.category || 'ICON', rawPhoto, rawPhoto, team.id]
+        );
+      }
+    }
+
     if (t.active_player_id === player.id) {
+      const lastEvent = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        type: 'SOLD',
+        playerId: player.id,
+        playerName: player.name,
+        playerCategory: player.category,
+        lotNumber: player.lot_number,
+        photoUrl: String(player.photo_url || '').startsWith('data:') ? '' : player.photo_url,
+        teamId: team.id,
+        teamName: team.name,
+        teamShort: team.short_name,
+        teamColor: team.color,
+        teamLogo: String(team.logo_url || '').startsWith('data:') ? '' : team.logo_url,
+        amount,
+        assignedRole,
+        timestamp: new Date().toISOString(),
+      };
       await execute(
-        'UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL, bid_deadline_at = NULL, paddle_requests_json = ? WHERE id = ?',
-        ['[]', t.id]
+        'UPDATE tournaments SET active_player_id = NULL, current_bid = 0, leading_team_id = NULL, bid_deadline_at = NULL, paddle_requests_json = ?, last_event_json = ? WHERE id = ?',
+        ['[]', JSON.stringify(lastEvent), t.id]
       );
     }
 
@@ -2166,7 +2202,7 @@ export function createApiRouter({ broadcastTournament }) {
       tournamentId: t.id,
       user: req._authUser,
       action: 'RETAIN_PLAYER',
-      details: `Retained #${player.lot_number} ${player.name} -> ${team.name} (${amount})`,
+      details: `Retained #${player.lot_number} ${player.name} -> ${team.name} (${amount}) [${assignedRole}]`,
     });
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
@@ -2483,20 +2519,58 @@ export function createApiRouter({ broadcastTournament }) {
     if (!(await requireOrganizer(t, req, res))) return;
     if (!requireAuctionApproved(t, res)) return;
 
-    if (!t.active_player_id || !t.leading_team_id || !t.current_bid) {
-      return res.status(400).json({ error: 'Need an active player and leading bid to mark SOLD.' });
+    const zeroAmount = Boolean(req.body?.zeroAmount);
+    const rawRole = String(req.body?.assignedRole || '').trim().toUpperCase();
+    const assignedRole = ['OWNER', 'ICON', 'RETAINED'].includes(rawRole) ? rawRole : '';
+    const requestedTeamId = req.body?.teamId ? Number(req.body.teamId) : Number(t.leading_team_id || 0);
+
+    if (!t.active_player_id || !requestedTeamId || (!zeroAmount && !t.current_bid)) {
+      return res.status(400).json({
+        error: zeroAmount
+          ? 'Select an active player and target team to sell at 0 amount.'
+          : 'Need an active player and leading bid to mark SOLD.',
+      });
+    }
+
+    const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true });
+    const teamSnap = snap.teams.find((tm) => tm.id === requestedTeamId);
+    if (!teamSnap) return res.status(400).json({ error: 'Invalid team.' });
+    if (teamSnap.isSquadFull) {
+      return res.status(400).json({ error: `${teamSnap.name} squad is already full.` });
     }
 
     const player = await queryOne('SELECT * FROM players WHERE id = ? AND tournament_id = ?', [t.active_player_id, t.id]);
-    const team = await queryOne('SELECT * FROM teams WHERE id = ? AND tournament_id = ?', [t.leading_team_id, t.id]);
+    const team = await queryOne('SELECT * FROM teams WHERE id = ? AND tournament_id = ?', [requestedTeamId, t.id]);
     if (!player || !team) return res.status(400).json({ error: 'Invalid player or team.' });
 
-    await execute("UPDATE players SET auction_status = 'SOLD', is_retained = 0, sold_price = ?, sold_team_id = ?, sold_at = ? WHERE id = ?", [
-      t.current_bid,
-      team.id,
-      new Date().toISOString(),
-      player.id,
-    ]);
+    const soldPrice = zeroAmount ? 0 : Math.max(0, Number(t.current_bid || 0));
+    if (soldPrice > teamSnap.remainingPurse) {
+      return res.status(400).json({ error: `${team.name} only has ${teamSnap.remainingPurse} remaining in purse.` });
+    }
+
+    await execute(
+      "UPDATE players SET auction_status = 'SOLD', is_retained = ?, assigned_role = ?, sold_price = ?, sold_team_id = ?, sold_at = ? WHERE id = ?",
+      [assignedRole ? 1 : 0, assignedRole, soldPrice, team.id, new Date().toISOString(), player.id]
+    );
+
+    if (zeroAmount) {
+      await execute('DELETE FROM bids WHERE tournament_id = ? AND player_id = ?', [t.id, player.id]);
+    }
+
+    if (assignedRole === 'OWNER' || assignedRole === 'ICON') {
+      const rawPhoto = String(player.photo_url || '');
+      if (assignedRole === 'OWNER') {
+        await execute(
+          "UPDATE teams SET owner_name = ?, owner_image_url = CASE WHEN ? != '' THEN ? ELSE owner_image_url END WHERE id = ?",
+          [player.name, rawPhoto, rawPhoto, team.id]
+        );
+      } else {
+        await execute(
+          "UPDATE teams SET icon_name = ?, icon_role = ?, icon_image_url = CASE WHEN ? != '' THEN ? ELSE icon_image_url END WHERE id = ?",
+          [player.name, player.category || 'ICON', rawPhoto, rawPhoto, team.id]
+        );
+      }
+    }
 
     const lastEvent = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -2511,7 +2585,8 @@ export function createApiRouter({ broadcastTournament }) {
       teamShort: team.short_name,
       teamColor: team.color,
       teamLogo: String(team.logo_url || '').startsWith('data:') ? '' : team.logo_url,
-      amount: t.current_bid,
+      amount: soldPrice,
+      assignedRole,
       timestamp: new Date().toISOString(),
     };
 
@@ -2524,7 +2599,7 @@ export function createApiRouter({ broadcastTournament }) {
       tournamentId: t.id,
       user: req._authUser,
       action: 'SOLD',
-      details: `#${player.lot_number} ${player.name} SOLD to ${team.name} for ${t.current_bid}`,
+      details: `#${player.lot_number} ${player.name} SOLD to ${team.name} for ${soldPrice}${assignedRole ? ` (${assignedRole})` : ''}`,
     });
     await emitSnapshot(t.code);
     res.json(await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true }));
@@ -2557,7 +2632,7 @@ export function createApiRouter({ broadcastTournament }) {
       : null;
 
     await execute(
-      "UPDATE players SET auction_status = 'YET_TO_CALL', is_retained = 0, sold_price = 0, sold_team_id = NULL, sold_at = NULL WHERE id = ?",
+      "UPDATE players SET auction_status = 'YET_TO_CALL', is_retained = 0, assigned_role = '', sold_price = 0, sold_team_id = NULL, sold_at = NULL WHERE id = ?",
       [soldPlayer.id]
     );
     await execute('DELETE FROM bids WHERE tournament_id = ? AND player_id = ?', [t.id, soldPlayer.id]);

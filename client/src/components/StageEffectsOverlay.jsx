@@ -323,7 +323,14 @@ export function StageEffectsOverlay({
             )}
             <div className="text-left min-w-0">
               <div className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.22em] text-emerald-300">
-                <CheckCircle2 className="h-3 w-3" /> SOLD TO FRANCHISE
+                <CheckCircle2 className="h-3 w-3" />{' '}
+                {event.assignedRole === 'OWNER'
+                  ? 'ASSIGNED TEAM OWNER'
+                  : event.assignedRole === 'ICON'
+                  ? 'ASSIGNED TEAM ICON'
+                  : event.assignedRole === 'RETAINED'
+                  ? 'RETAINED BY FRANCHISE'
+                  : 'SOLD TO FRANCHISE'}
               </div>
               <div className="font-display text-2xl sm:text-3xl font-black uppercase text-white leading-tight truncate">
                 {event.teamName}

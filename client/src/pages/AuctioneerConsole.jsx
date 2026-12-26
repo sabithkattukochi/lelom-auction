@@ -492,13 +492,13 @@ export function AuctioneerConsole() {
     }
   }
 
-  async function handleSold() {
+  async function handleSold(options = {}) {
     if (!tournament?.auction_approved) {
       promptDeveloperApproval();
       return;
     }
     try {
-      await apiCall('/auction/sold', 'POST');
+      await apiCall('/auction/sold', 'POST', options && options.zeroAmount ? { zeroAmount: true, teamId: options.teamId, assignedRole: options.assignedRole } : undefined);
       if (soundOn) playSoldGavel();
     } catch {
       // handled
@@ -535,8 +535,9 @@ export function AuctioneerConsole() {
     setPlayerApprovalFilter('APPROVED');
   }
 
-  async function handleRetainPlayer(playerId, teamId, amount) {
-    await apiCall(`/players/${playerId}/retain`, 'POST', { teamId, amount });
+  async function handleRetainPlayer(playerId, teamId, amount, assignedRole = 'RETAINED') {
+    await apiCall(`/players/${playerId}/retain`, 'POST', { teamId, amount, assignedRole });
+    if (soundOn && activePlayer?.id === playerId) playSoldGavel();
   }
 
   // Stage keyboard shortcuts: N = Next, S = Sold, U = Unsold, Z = Undo Bid, 1-9 = Bid for Team #1..9
@@ -1077,7 +1078,7 @@ export function AuctioneerConsole() {
                       >
                         <div className="text-xs font-extrabold text-white truncate">#{p.lot_number} {p.name}</div>
                         <div className="text-[10px] font-bold text-amber-400 truncate">
-                          {p.category}{p.auction_set ? ` • ${p.auction_set}` : ''}{p.is_retained ? ' • RETAINED' : ''}
+                          {p.category}{p.auction_set ? ` • ${p.auction_set}` : ''}{p.assigned_role === 'OWNER' ? ' • OWNER' : p.assigned_role === 'ICON' ? ' • ICON' : p.is_retained ? ' • RETAINED' : ''}
                         </div>
                       </button>
                       <div className="flex items-center gap-1.5 shrink-0 ml-2">
@@ -1151,7 +1152,7 @@ export function AuctioneerConsole() {
                     <div className="grid grid-cols-2 gap-2.5">
                       <button
                         disabled={busy || (Boolean(tournament.auction_approved) && !leadingTeam)}
-                        onClick={handleSold}
+                        onClick={() => handleSold()}
                         className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3.5 text-sm font-black uppercase text-slate-950 hover:bg-emerald-400 disabled:opacity-40 cursor-pointer"
                       >
                         <CheckCircle2 className="h-5 w-5" /> Sold
@@ -1164,6 +1165,44 @@ export function AuctioneerConsole() {
                         <XCircle className="h-5 w-5" /> Unsold
                       </button>
                     </div>
+                    {teams.length > 0 && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (!tournament?.auction_approved) {
+                              promptDeveloperApproval();
+                              return;
+                            }
+                            if (leadingTeam) {
+                              handleSold({ zeroAmount: true, teamId: leadingTeam.id });
+                            } else {
+                              setRetainTarget({ ...activePlayer, _initialAmount: 0, _initialRole: 'RETAINED' });
+                            }
+                          }}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 py-2 text-[11px] font-black uppercase text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40 cursor-pointer"
+                          title={leadingTeam ? `Sell at ${tournament.currency_symbol || '₹'}0 to ${leadingTeam.name}` : 'Pick a team to sell at 0 amount'}
+                        >
+                          Sell at {tournament.currency_symbol || '₹'}0
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (!tournament?.auction_approved) {
+                              promptDeveloperApproval();
+                              return;
+                            }
+                            setRetainTarget({ ...activePlayer, _initialAmount: 0, _initialRole: 'ICON', _initialTeamId: leadingTeam?.id || '' });
+                          }}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/10 py-2 text-[11px] font-black uppercase text-amber-300 hover:bg-amber-400/20 disabled:opacity-40 cursor-pointer"
+                          title="Assign as Team Owner or Icon/Captain (₹0 or custom amount)"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" /> Owner / Icon
+                        </button>
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-2 gap-2">
                       <button
@@ -1786,7 +1825,14 @@ export function AuctioneerConsole() {
                             </span>
                             {p.auction_status === 'SOLD' && (
                               <span className="rounded-full bg-emerald-500/20 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                                {p.is_retained ? 'RETAINED' : 'SOLD'}: {p.sold_team_name} ({formatMoney(p.sold_price, tournament.currency_symbol)})
+                                {p.assigned_role === 'OWNER'
+                                  ? 'OWNER'
+                                  : p.assigned_role === 'ICON'
+                                  ? 'ICON'
+                                  : p.is_retained
+                                  ? 'RETAINED'
+                                  : 'SOLD'}
+                                : {p.sold_team_name} ({formatMoney(p.sold_price, tournament.currency_symbol)})
                               </span>
                             )}
                             {p.has_phone_conflict && (
@@ -1879,9 +1925,9 @@ export function AuctioneerConsole() {
                             disabled={busy}
                             onClick={() => setRetainTarget(p)}
                             className="rounded-xl border border-amber-400/40 bg-amber-400/10 px-2.5 py-2 text-[11px] font-bold text-amber-300 hover:bg-amber-400/20 cursor-pointer"
-                            title="Retain / Pre-assign to a Team"
+                            title="Assign as Team Owner / Icon / Retained (₹0 or Custom)"
                           >
-                            <ShieldCheck className="h-3.5 w-3.5 inline mr-1" />Retain
+                            <ShieldCheck className="h-3.5 w-3.5 inline mr-1" />Assign / Retain
                           </button>
                         )
                       )}
@@ -3758,6 +3804,9 @@ export function AuctioneerConsole() {
         player={retainTarget}
         teams={teams}
         currencySymbol={tournament.currency_symbol}
+        initialTeamId={retainTarget?._initialTeamId ?? ''}
+        initialAmount={retainTarget?._initialAmount ?? null}
+        initialRole={retainTarget?._initialRole ?? 'RETAINED'}
         onClose={() => setRetainTarget(null)}
         onConfirm={handleRetainPlayer}
       />

@@ -201,6 +201,7 @@ const PG_SCHEMA_SQL = `
     sold_team_id INTEGER DEFAULT NULL,
     sold_at TEXT DEFAULT NULL,
     is_retained INTEGER NOT NULL DEFAULT 0,
+    assigned_role TEXT DEFAULT '',
     stats_text TEXT DEFAULT '',
     custom_fields_json TEXT DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT (NOW()::text)
@@ -253,6 +254,7 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS card_theme TEXT NOT NULL DEFAULT 'ROYAL_GOLD';
   ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS sync_version BIGINT NOT NULL DEFAULT 1;
   ALTER TABLE players ADD COLUMN IF NOT EXISTS is_retained INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE players ADD COLUMN IF NOT EXISTS assigned_role TEXT DEFAULT '';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS custom_fields_json TEXT DEFAULT '{}';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS photo_hash TEXT DEFAULT '';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS payment_hash TEXT DEFAULT '';
@@ -409,6 +411,7 @@ const SQLITE_SCHEMA_SQL = `
     sold_team_id INTEGER DEFAULT NULL,
     sold_at TEXT DEFAULT NULL,
     is_retained INTEGER NOT NULL DEFAULT 0,
+    assigned_role TEXT DEFAULT '',
     stats_text TEXT DEFAULT '',
     custom_fields_json TEXT DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -477,6 +480,7 @@ function openSqliteAt(dbPath) {
   ensureColumn('tournaments', 'card_theme', "TEXT NOT NULL DEFAULT 'ROYAL_GOLD'");
   ensureColumn('tournaments', 'sync_version', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('players', 'is_retained', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('players', 'assigned_role', "TEXT DEFAULT ''");
   ensureColumn('players', 'custom_fields_json', "TEXT DEFAULT '{}'");
   ensureColumn('players', 'photo_hash', "TEXT DEFAULT ''");
   ensureColumn('players', 'payment_hash', "TEXT DEFAULT ''");
@@ -807,7 +811,7 @@ async function migrateBlobSqliteToPostgresIfEmpty() {
               id, tournament_id, lot_number, player_code, name, phone, place, category,
               jersey_size, jersey_name, jersey_number, photo_url, photo_hash, payment_screenshot_url, payment_hash,
               payment_status, approval_status, auction_status, auction_set, base_price, has_custom_base_price,
-              sold_price, sold_team_id, sold_at, is_retained, stats_text, custom_fields_json, created_at
+              sold_price, sold_team_id, sold_at, is_retained, assigned_role, stats_text, custom_fields_json, created_at
             ) VALUES (
               $1,$2,$3,$4,$5,$6,$7,$8,
               $9,$10,$11,$12,$13,$14,$15,
@@ -1283,7 +1287,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
               CASE WHEN payment_screenshot_url != '' THEN 1 ELSE 0 END AS has_payment_proof,
               payment_hash,
               payment_status, approval_status, auction_status, auction_set, base_price, has_custom_base_price,
-              sold_price, sold_team_id, sold_at, is_retained, stats_text, custom_fields_json, created_at
+              sold_price, sold_team_id, sold_at, is_retained, assigned_role, stats_text, custom_fields_json, created_at
        FROM players WHERE tournament_id = ? ORDER BY lot_number ASC, id ASC`,
       [tournament.id]
     ),
@@ -1366,6 +1370,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
         photo_url: playerPhotoById.get(p.id) || '',
         auction_set: p.auction_set,
         is_retained: Boolean(p.is_retained),
+        assigned_role: p.assigned_role || '',
         stats_text: p.stats_text,
         sold_at: p.sold_at,
       })),
@@ -1414,6 +1419,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
       sold_team_id: p.sold_team_id,
       sold_at: p.sold_at,
       is_retained: Boolean(p.is_retained),
+      assigned_role: p.assigned_role || '',
       stats_text: p.stats_text,
       custom_fields: includeOrganizerPrivate ? rawCustom : filterPublicCustomFields(rawCustom, registrationFormConfig),
       sold_team_name: soldTeam ? soldTeam.name : null,

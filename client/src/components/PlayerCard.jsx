@@ -184,7 +184,13 @@ export const PlayerCard = memo(function PlayerCard({
         {isSold && (
           <div className="mt-2.5 flex items-center justify-between rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-xs">
             <span className="font-bold uppercase tracking-wider text-emerald-300">
-              {player.is_retained ? 'Retained By' : 'Sold To'}
+              {player.assigned_role === 'OWNER'
+                ? 'Team Owner'
+                : player.assigned_role === 'ICON'
+                ? 'Icon Player'
+                : player.is_retained
+                ? 'Retained By'
+                : 'Sold To'}
             </span>
             <span className="font-black uppercase text-white truncate ml-2">{player.sold_team_name}</span>
           </div>

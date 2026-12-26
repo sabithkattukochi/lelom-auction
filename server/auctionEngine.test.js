@@ -231,3 +231,18 @@ test('validateTeamName rejects single-letter placeholders and accepts valid name
   assert.equal(okRes.ok, true);
   assert.equal(okRes.name, 'Royal Strikers');
 });
+
+test('computeTeamFinancials counts zero-amount Owner/Icon players without purse deduction', () => {
+  const team = { id: 12, name: 'Super Kings', budget: 50000 };
+  const fin = computeTeamFinancials(baseTournament, team, [
+    { sold_price: 0, assigned_role: 'OWNER' },
+    { sold_price: 0, assigned_role: 'ICON' },
+    { sold_price: 5000, assigned_role: '' },
+  ]);
+  assert.equal(fin.spent, 5000);
+  assert.equal(fin.remainingPurse, 45000);
+  assert.equal(fin.playersCount, 3);
+  assert.equal(fin.playersNeeded, 4);
+  assert.equal(fin.reservedForRemainingSlots, 3000);
+  assert.equal(fin.maxAllowedBid, 42000);
+});
