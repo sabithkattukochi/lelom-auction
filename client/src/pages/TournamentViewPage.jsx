@@ -48,6 +48,7 @@ import {
   downloadTournamentSummaryPoster,
 } from '../lib/exportSquad.js';
 import { PlayerCard } from '../components/PlayerCard.jsx';
+import { SafeImg } from '../components/SafeImg.jsx';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
@@ -251,7 +252,7 @@ export function TournamentViewPage() {
               <>
                 <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-[#131722] shadow-2xl">
                   <div className="relative min-h-[52vh] h-[54vh] w-full overflow-hidden bg-slate-950">
-                    <img src={activePlayer.photo_url} alt={activePlayer.name} className="h-full w-full object-cover object-top" />
+                    <SafeImg src={activePlayer.photo_url} alt={activePlayer.name} name={activePlayer.name} eager className="h-full w-full object-cover object-top" />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#0b0d12] via-[#0b0d12]/25 to-transparent" />
 
                     <div

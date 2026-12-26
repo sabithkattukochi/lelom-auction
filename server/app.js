@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import express from 'express';
 import cors from 'cors';
 import { createApiRouter } from './routes.js';
-import { syncDbOnRequest } from './db.js';
+import { ensurePoolReady, isPostgres, syncDbOnRequest } from './db.js';
 import { isAllowedCorsOrigin, securityHeadersMiddleware } from './security.js';
 
 export function createApp({ broadcastTournament = () => {}, serveStatic = true } = {}) {
@@ -27,7 +27,11 @@ export function createApp({ broadcastTournament = () => {}, serveStatic = true }
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
     if (req.path !== '/health') {
-      await syncDbOnRequest();
+      if (isPostgres && req.path.startsWith('/media/')) {
+        await ensurePoolReady();
+      } else {
+        await syncDbOnRequest();
+      }
     }
     next();
   });

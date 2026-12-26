@@ -76,6 +76,7 @@ import {
 import { compressImageFile } from '../lib/image.js';
 import { playBidBeep, playCoinToss, playDrawTick, playPaddlePing, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
 import { PlayerCard } from '../components/PlayerCard.jsx';
+import { SafeImg } from '../components/SafeImg.jsx';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
 import { AuthModal } from '../components/AuthModal.jsx';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
@@ -159,7 +160,7 @@ export function AuctioneerConsole() {
   const [reopenModal, setReopenModal] = useState(null);
 
   // Players tab state
-  const [playerApprovalFilter, setPlayerApprovalFilter] = useState('PENDING'); // PENDING | APPROVED | REJECTED | ALL
+  const [playerApprovalFilter, setPlayerApprovalFilter] = useState('APPROVED'); // APPROVED | PENDING | REJECTED | ALL
   const [playerForm, setPlayerForm] = useState(emptyPlayerForm);
   const [showPlayerModal, setShowPlayerModal] = useState(false);
   const [previewReceipt, setPreviewReceipt] = useState(null);
@@ -1568,7 +1569,12 @@ export function AuctioneerConsole() {
                 {managedPlayers.map((p) => (
                   <div key={p.id} className="rounded-3xl border border-slate-800 bg-[#131722] p-4 flex flex-col justify-between gap-3">
                     <div className="flex gap-4">
-                      <img src={p.photo_url} alt={p.name} className="h-28 w-24 shrink-0 rounded-2xl object-cover border border-slate-700" />
+                      <SafeImg
+                        src={p.photo_url}
+                        alt={p.name}
+                        name={p.name}
+                        className="h-28 w-24 shrink-0 rounded-2xl object-cover border border-slate-700"
+                      />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
                           <div>

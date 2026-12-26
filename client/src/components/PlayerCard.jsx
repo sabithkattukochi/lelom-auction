@@ -3,6 +3,7 @@ import { CheckCircle2, MapPin, Zap, Clock, XCircle, Shirt, Crown } from 'lucide-
 import { formatMoney } from '../lib/format.js';
 import { getLelomHomeQrDataUrl } from '../lib/lelomQr.js';
 import { resolveCardTheme } from '../lib/themes.js';
+import { SafeImg } from './SafeImg.jsx';
 
 export function PlayerCard({
   player,
@@ -35,7 +36,7 @@ export function PlayerCard({
       >
         <div className="flex items-center gap-3 min-w-0">
           <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-900 border border-slate-700">
-            <img src={player.photo_url} alt={player.name} className="h-full w-full object-cover" />
+            <SafeImg src={player.photo_url} alt={player.name} name={player.name} className="h-full w-full object-cover" />
             <span className="absolute top-0 right-0 bg-rose-600 text-white text-[9px] font-bold px-1 rounded-bl">
               #{player.lot_number}
             </span>
@@ -82,7 +83,7 @@ export function PlayerCard({
         className={`relative overflow-hidden rounded-2xl border p-2.5 hover:border-amber-400/50 transition cursor-pointer shadow-md ${theme.surfaceClass}`}
       >
         <div className="relative aspect-[4/4.5] overflow-hidden rounded-xl bg-slate-900">
-          <img src={player.photo_url} alt={player.name} className="h-full w-full object-cover" />
+          <SafeImg src={player.photo_url} alt={player.name} name={player.name} className="h-full w-full object-cover" />
           <div className="absolute top-0 right-0 bg-rose-600 text-white text-[11px] font-extrabold px-2 py-0.5 rounded-bl-lg shadow">
             #{player.lot_number}
           </div>
@@ -125,7 +126,7 @@ export function PlayerCard({
       className={`relative overflow-hidden rounded-3xl border p-3.5 shadow-2xl cursor-pointer hover:border-amber-400/50 transition ${theme.surfaceClass}`}
     >
       <div className="relative aspect-[4/4.4] overflow-hidden rounded-2xl bg-slate-900">
-        <img src={player.photo_url} alt={player.name} className="h-full w-full object-cover" />
+        <SafeImg src={player.photo_url} alt={player.name} name={player.name} eager className="h-full w-full object-cover" />
 
         <div
           className="absolute top-0 right-0 flex h-14 w-14 items-start justify-end bg-rose-600 p-2 shadow-lg"

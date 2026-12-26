@@ -17,6 +17,7 @@ import {
   normalizeVisibility,
   notifyTournamentUpdate,
   queryAll,
+  queryMediaOne,
   queryOne,
   recordAuditLog,
 } from './db.js';
@@ -352,7 +353,7 @@ export function createApiRouter({ broadcastTournament }) {
     if (!tid || !digest || !verifyMediaSignature(`tournament:${tid}:${tid}:sponsor:${digest}`, sig)) {
       return res.status(403).end();
     }
-    const row = await queryOne('SELECT visibility, sponsors_json FROM tournaments WHERE id = ?', [tid]);
+    const row = await queryMediaOne('SELECT visibility, sponsors_json FROM tournaments WHERE id = ?', [tid]);
     if (!row) return res.status(404).end();
     let list = [];
     try {
@@ -382,7 +383,7 @@ export function createApiRouter({ broadcastTournament }) {
     if (!tid || !col || !v || !verifyMediaSignature(`tournament:${tid}:${tid}:${field}:${v}`, sig)) {
       return res.status(403).end();
     }
-    const row = await queryOne(`SELECT visibility, ${col} AS img FROM tournaments WHERE id = ?`, [tid]);
+    const row = await queryMediaOne(`SELECT visibility, ${col} AS img FROM tournaments WHERE id = ?`, [tid]);
     if (!row?.img) return res.status(404).end();
     return sendDecodedMedia(res, row.img, {
       isPublic: normalizeVisibility(row.visibility) !== 'PRIVATE',
@@ -406,7 +407,7 @@ export function createApiRouter({ broadcastTournament }) {
     if (!rid || !tid || !col || !v || !verifyMediaSignature(`team:${tid}:${rid}:${field}:${v}`, sig)) {
       return res.status(403).end();
     }
-    const row = await queryOne(
+    const row = await queryMediaOne(
       `SELECT tm.${col} AS img, tr.visibility FROM teams tm JOIN tournaments tr ON tr.id = tm.tournament_id WHERE tm.id = ? AND tm.tournament_id = ?`,
       [rid, tid]
     );
@@ -430,7 +431,7 @@ export function createApiRouter({ broadcastTournament }) {
     if (!rid || !tid || !col || !v || !verifyMediaSignature(`player:${tid}:${rid}:${field}:${v}`, sig)) {
       return res.status(403).end();
     }
-    const row = await queryOne(
+    const row = await queryMediaOne(
       `SELECT p.${col} AS img, tr.visibility FROM players p JOIN tournaments tr ON tr.id = p.tournament_id WHERE p.id = ? AND p.tournament_id = ?`,
       [rid, tid]
     );

@@ -555,24 +555,86 @@ async function persistDbToBlobUnlocked() {
   lastBlobSyncAt = Date.now();
 }
 
+function isTransientPgError(err) {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '');
+  return (
+    code === '08P01' ||
+    code === '08006' ||
+    code === '08003' ||
+    code === '57P01' ||
+    /Query read timeout|Connection terminated|timeout expired|server conn crashed|ECONNRESET|ETIMEDOUT/i.test(msg)
+  );
+}
+
+function getOrCreatePgPool() {
+  if (!pgPool && isPostgres) {
+    const isLocalPg = PG_URL.includes('localhost') || PG_URL.includes('127.0.0.1');
+    pgPool = new Pool({
+      connectionString: PG_URL,
+      ssl: isLocalPg ? false : { rejectUnauthorized: false },
+      max: 3,
+      connectionTimeoutMillis: 15000,
+      idleTimeoutMillis: 10000,
+      statement_timeout: 25000,
+      query_timeout: 25000,
+    });
+    pgPool.on('error', () => {
+      // Prevent unhandled pool errors on idle serverless connections
+    });
+    attachDatabasePool(pgPool);
+  }
+  return pgPool;
+}
+
+async function pgQueryWithRetry(sql, params = []) {
+  const pool = getOrCreatePgPool();
+  const pgSql = toPgSql(sql);
+  try {
+    return await pool.query(pgSql, params);
+  } catch (err) {
+    if (isTransientPgError(err)) {
+      await new Promise((r) => setTimeout(r, 220));
+      return await pool.query(pgSql, params);
+    }
+    throw err;
+  }
+}
+
+export async function ensurePoolReady() {
+  if (isPostgres) {
+    getOrCreatePgPool();
+    return;
+  }
+  await ensureDbReady();
+}
+
 async function backfillPlayerMediaHashes() {
-  const rows = await (isPostgres
+  const idRows = await (isPostgres
     ? pgPool
         .query(
-          "SELECT id, photo_url, payment_screenshot_url, photo_hash, payment_hash FROM players WHERE (photo_url LIKE 'data:%' AND (photo_hash IS NULL OR photo_hash = '')) OR (payment_screenshot_url LIKE 'data:%' AND (payment_hash IS NULL OR payment_hash = ''))"
+          "SELECT id FROM players WHERE (photo_hash IS NULL OR photo_hash = '') OR (payment_hash IS NULL OR payment_hash = '') ORDER BY id ASC LIMIT 40"
         )
         .then((r) => r.rows)
     : Promise.resolve(
         sqliteDb
           .prepare(
-            "SELECT id, photo_url, payment_screenshot_url, photo_hash, payment_hash FROM players WHERE (photo_url LIKE 'data:%' AND (photo_hash IS NULL OR photo_hash = '')) OR (payment_screenshot_url LIKE 'data:%' AND (payment_hash IS NULL OR payment_hash = ''))"
+            "SELECT id FROM players WHERE (photo_hash IS NULL OR photo_hash = '') OR (payment_hash IS NULL OR payment_hash = '') ORDER BY id ASC LIMIT 40"
           )
           .all()
       ));
 
-  if (!rows || rows.length === 0) return;
+  if (!idRows || idRows.length === 0) return;
+  let updated = 0;
 
-  for (const r of rows) {
+  for (const { id } of idRows) {
+    const r = isPostgres
+      ? (await pgPool.query('SELECT id, photo_url, payment_screenshot_url, photo_hash, payment_hash FROM players WHERE id = $1', [id])).rows[0]
+      : sqliteDb.prepare('SELECT id, photo_url, payment_screenshot_url, photo_hash, payment_hash FROM players WHERE id = ?').get(id);
+    if (!r) continue;
+    const needsPhoto = !r.photo_hash && String(r.photo_url || '').startsWith('data:');
+    const needsPay = !r.payment_hash && String(r.payment_screenshot_url || '').startsWith('data:');
+    if (!needsPhoto && !needsPay) continue;
     const pHash = r.photo_hash || mediaDigest(r.photo_url);
     const payHash = r.payment_hash || mediaDigest(r.payment_screenshot_url);
     if (isPostgres) {
@@ -586,8 +648,9 @@ async function backfillPlayerMediaHashes() {
         .prepare('UPDATE players SET photo_hash = ?, payment_hash = ? WHERE id = ?')
         .run(pHash, payHash, r.id);
     }
+    updated += 1;
   }
-  if (!isPostgres && hasBlobStorage) {
+  if (updated > 0 && !isPostgres && hasBlobStorage) {
     await withBlobLock(() => persistDbToBlobUnlocked());
   }
 }
@@ -808,26 +871,16 @@ async function ensureDbReady() {
   if (!initPromise) {
     initPromise = (async () => {
       if (isPostgres) {
-        const isLocalPg = PG_URL.includes('localhost') || PG_URL.includes('127.0.0.1');
-        pgPool = new Pool({
-          connectionString: PG_URL,
-          ssl: isLocalPg ? false : { rejectUnauthorized: false },
-          max: 5,
-          connectionTimeoutMillis: 10000,
-          idleTimeoutMillis: 15000,
-          statement_timeout: 20000,
-          query_timeout: 20000,
-        });
-        attachDatabasePool(pgPool);
+        const pool = getOrCreatePgPool();
         // Lock-free schema check on cold start avoids DDL lock contention across serverless instances
-        const colCheck = await pgPool.query(
+        const colCheck = await pool.query(
           "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = 'crowd_saver_mode' LIMIT 1"
         );
         if (colCheck.rowCount === 0) {
-          await pgPool.query(PG_SCHEMA_SQL);
+          await pool.query(PG_SCHEMA_SQL);
+          await migrateBlobSqliteToPostgresIfEmpty();
+          await backfillPlayerMediaHashes();
         }
-        await migrateBlobSqliteToPostgresIfEmpty();
-        await backfillPlayerMediaHashes();
       } else {
         const { DatabaseSync } = await import('node:sqlite');
         DatabaseSyncCtor = DatabaseSync;
@@ -846,7 +899,10 @@ async function ensureDbReady() {
         }
         await backfillPlayerMediaHashes();
       }
-    })();
+    })().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
   }
   return initPromise;
 }
@@ -858,10 +914,19 @@ export async function syncDbOnRequest() {
   }
 }
 
+export async function queryMediaOne(sql, params = []) {
+  await ensurePoolReady();
+  if (isPostgres) {
+    const res = await pgQueryWithRetry(sql, params);
+    return res.rows[0] || null;
+  }
+  return sqliteDb.prepare(sql).get(...params) || null;
+}
+
 export async function queryAll(sql, params = []) {
   await ensureDbReady();
   if (isPostgres) {
-    const res = await pgPool.query(toPgSql(sql), params);
+    const res = await pgQueryWithRetry(sql, params);
     return res.rows;
   }
   return sqliteDb.prepare(sql).all(...params);
@@ -870,7 +935,7 @@ export async function queryAll(sql, params = []) {
 export async function queryOne(sql, params = []) {
   await ensureDbReady();
   if (isPostgres) {
-    const res = await pgPool.query(toPgSql(sql), params);
+    const res = await pgQueryWithRetry(sql, params);
     return res.rows[0] || null;
   }
   return sqliteDb.prepare(sql).get(...params) || null;
@@ -1210,9 +1275,9 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     queryAll(
       `SELECT id, tournament_id, lot_number, player_code, name, phone, place, category,
               jersey_size, jersey_name, jersey_number,
-              CASE WHEN photo_url LIKE 'data:%' THEN '' ELSE photo_url END AS photo_url_raw,
+              CASE WHEN photo_url LIKE 'data:%' AND (photo_hash IS NULL OR photo_hash = '') THEN photo_url WHEN photo_url LIKE 'data:%' THEN '' ELSE photo_url END AS photo_url_raw,
               photo_hash,
-              CASE WHEN payment_screenshot_url LIKE 'data:%' THEN '' ELSE payment_screenshot_url END AS payment_url_raw,
+              CASE WHEN payment_screenshot_url LIKE 'data:%' AND (payment_hash IS NULL OR payment_hash = '') THEN payment_screenshot_url WHEN payment_screenshot_url LIKE 'data:%' THEN '' ELSE payment_screenshot_url END AS payment_url_raw,
               CASE WHEN payment_screenshot_url != '' THEN 1 ELSE 0 END AS has_payment_proof,
               payment_hash,
               payment_status, approval_status, auction_status, auction_set, base_price, has_custom_base_price,
