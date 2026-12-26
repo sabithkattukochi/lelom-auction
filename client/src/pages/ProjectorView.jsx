@@ -87,7 +87,7 @@ export function ProjectorView() {
     return <ProjectorSkeleton />;
   }
 
-  if (error || !tournament) {
+  if (!tournament) {
     return (
       <div className="min-h-screen bg-[#07090e] text-slate-100 flex flex-col items-center justify-center p-6 text-center">
         <AuthModal open={showAuth} onClose={() => setShowAuth(false)} onSuccess={() => refresh()} />
@@ -189,6 +189,12 @@ export function ProjectorView() {
           </button>
         </div>
       </header>
+
+      {error && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-3.5 py-2 text-xs font-semibold text-amber-200">
+          <span>Temporary sync delay ({error}) — displaying last synced stage, auto-reconnecting...</span>
+        </div>
+      )}
 
       <main className="my-4 grid flex-1 items-center gap-6 lg:grid-cols-12">
         {activePlayer ? (

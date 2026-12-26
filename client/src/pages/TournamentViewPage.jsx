@@ -187,7 +187,7 @@ export function TournamentViewPage() {
     return <TournamentViewSkeleton />;
   }
 
-  if (error || !tournament) {
+  if (!tournament) {
     return (
       <div className="min-h-screen bg-[#0b0d12] flex flex-col items-center justify-center p-6 text-center">
         <AuthModal open={showAuth} onClose={() => setShowAuth(false)} onSuccess={() => refresh()} />
@@ -306,6 +306,14 @@ export function TournamentViewPage() {
       </header>
 
       <main className="mx-auto max-w-3xl px-4 pt-4">
+        {error && (
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-3.5 py-2 text-xs font-semibold text-amber-200">
+            <span>Temporary connection glitch ({error}) — live state preserved, reconnecting...</span>
+            <button type="button" onClick={() => refresh()} className="underline font-bold cursor-pointer shrink-0">
+              Retry
+            </button>
+          </div>
+        )}
         {/* MODULE 1: LIVE AUCTION */}
         {tab === 'LIVE' && (
           <div className="space-y-4">

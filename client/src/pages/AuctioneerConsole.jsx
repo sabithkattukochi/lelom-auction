@@ -714,7 +714,7 @@ export function AuctioneerConsole() {
     return <ConsoleSkeleton />;
   }
 
-  if (error || !tournament) {
+  if (!tournament) {
     return (
       <div className="min-h-screen bg-[#0b0d12] flex flex-col items-center justify-center p-6 text-center">
         <div className="text-rose-400 font-bold">{error || 'Tournament not found'}</div>
@@ -870,6 +870,14 @@ export function AuctioneerConsole() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 pt-5">
+        {error && (
+          <div className="mb-3 flex items-center justify-between rounded-2xl border border-amber-400/40 bg-amber-400/10 px-4 py-2.5 text-xs font-semibold text-amber-200">
+            <span>Temporary sync interruption ({error}) — auto-reconnecting...</span>
+            <button type="button" onClick={() => refresh()} className="underline ml-4 cursor-pointer shrink-0">
+              Retry Now
+            </button>
+          </div>
+        )}
         {actionError && (
           <div className="mb-4 flex items-center justify-between rounded-2xl border border-rose-500/40 bg-rose-500/15 px-4 py-3 text-xs font-semibold text-rose-200">
             <span>{actionError}</span>

@@ -70,9 +70,17 @@ export function useTournamentLive(code) {
   const fetchSnapshot = useCallback(
     async ({ lightCheck = false } = {}) => {
       if (!code) return;
+      const url = `/tournaments/${encodeURIComponent(code)}${lightCheck && versionRef.current > 0 ? `?v=${versionRef.current}` : ''}`;
       try {
-        const vQuery = lightCheck && versionRef.current > 0 ? `?v=${versionRef.current}` : '';
-        const data = await apiRequest(`/tournaments/${encodeURIComponent(code)}${vQuery}`);
+        let data;
+        try {
+          data = await apiRequest(url);
+        } catch (firstErr) {
+          const isAuthOrNotFound = firstErr?.status === 401 || firstErr?.status === 403 || firstErr?.status === 404;
+          if (isAuthOrNotFound) throw firstErr;
+          await new Promise((r) => setTimeout(r, 600));
+          data = await apiRequest(url);
+        }
         if (data?.unchanged) {
           setError('');
           return;
