@@ -816,7 +816,7 @@ async function migrateBlobSqliteToPostgresIfEmpty() {
               $1,$2,$3,$4,$5,$6,$7,$8,
               $9,$10,$11,$12,$13,$14,$15,
               $16,$17,$18,$19,$20,$21,
-              $22,$23,$24,$25,$26,$27,$28
+              $22,$23,$24,$25,$26,$27,$28,$29
             ) ON CONFLICT (id) DO NOTHING`,
             [
               r.id, r.tournament_id, r.lot_number ?? 1, r.player_code || '', r.name, r.phone || '', r.place || '',
@@ -824,7 +824,7 @@ async function migrateBlobSqliteToPostgresIfEmpty() {
               r.photo_url || '', pHash, r.payment_screenshot_url || '', payHash,
               r.payment_status || 'NOT_REQUIRED', r.approval_status || 'PENDING', r.auction_status || 'YET_TO_CALL',
               r.auction_set || '', r.base_price ?? 1000, r.has_custom_base_price ?? 0, r.sold_price ?? 0, r.sold_team_id ?? null, r.sold_at ?? null,
-              r.is_retained ?? 0, r.stats_text || '', r.custom_fields_json || '{}', r.created_at || new Date().toISOString(),
+              r.is_retained ?? 0, r.assigned_role || '', r.stats_text || '', r.custom_fields_json || '{}', r.created_at || new Date().toISOString(),
             ]
           );
         }
@@ -877,9 +877,9 @@ async function ensureDbReady() {
     initPromise = (async () => {
       if (isPostgres) {
         const pool = getOrCreatePgPool();
-        // Lock-free schema check on cold start avoids DDL lock contention across serverless instances
+        // Lock-free schema check on cold start checks latest added column before running DDL
         const colCheck = await pool.query(
-          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = 'crowd_saver_mode' LIMIT 1"
+          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'players' AND column_name = 'assigned_role' LIMIT 1"
         );
         if (colCheck.rowCount === 0) {
           await pool.query(PG_SCHEMA_SQL);
