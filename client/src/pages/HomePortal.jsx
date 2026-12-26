@@ -110,8 +110,9 @@ export function HomePortal() {
 
   async function loadData() {
     try {
+      const tPath = getAuthToken() ? '/tournaments' : '/tournaments?pub=1';
       const [tRes, infoRes] = await Promise.all([
-        apiRequest('/tournaments'),
+        apiRequest(tPath),
         apiRequest('/server-info'),
       ]);
       setTournaments(tRes.tournaments || []);

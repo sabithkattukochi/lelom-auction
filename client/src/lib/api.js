@@ -48,6 +48,7 @@ export function useTournamentLive(code) {
   const [connected, setConnected] = useState(false);
   const wsRef = useRef(null);
   const versionRef = useRef(0);
+  const rosterSigRef = useRef('');
   const statusRef = useRef('UPCOMING');
   const hasActivePlayerRef = useRef(false);
   const crowdSaverRef = useRef(false);
@@ -58,19 +59,53 @@ export function useTournamentLive(code) {
     if (data?.tournament?.sync_version) {
       versionRef.current = Number(data.tournament.sync_version);
     }
+    if (data?.roster_sig) {
+      rosterSigRef.current = String(data.roster_sig);
+    }
     if (data?.tournament?.status) {
       statusRef.current = data.tournament.status;
     }
     hasActivePlayerRef.current = Boolean(data?.activePlayer);
     crowdSaverRef.current = Boolean(data?.tournament?.crowd_saver_mode);
     isOrganizerRef.current = Boolean(data?.isOrganizer);
+
+    if (data.livePatch) {
+      setSnapshot((prev) =>
+        prev
+          ? {
+              ...prev,
+              roster_sig: data.roster_sig,
+              tournament: data.tournament,
+              activePlayer: data.activePlayer,
+              leadingTeam: data.leadingTeam,
+              activeBids: data.activeBids,
+              lastEvent: data.lastEvent,
+              isOrganizer: data.isOrganizer ?? prev.isOrganizer,
+              isCreator: data.isCreator ?? prev.isCreator,
+            }
+          : prev
+      );
+      return;
+    }
     setSnapshot(data);
   }, []);
 
   const fetchSnapshot = useCallback(
     async ({ lightCheck = false } = {}) => {
       if (!code) return;
-      const url = `/tournaments/${encodeURIComponent(code)}${lightCheck && versionRef.current > 0 ? `?v=${versionRef.current}` : ''}`;
+      const qs = new URLSearchParams();
+      if (lightCheck && versionRef.current > 0) {
+        qs.set('v', String(versionRef.current));
+        if (rosterSigRef.current) {
+          qs.set('live', '1');
+          qs.set('rv', rosterSigRef.current);
+        }
+      }
+      if (!getAuthToken() && !getShareKeyFromUrl()) {
+        qs.set('pub', '1');
+      }
+      const queryStr = qs.toString();
+      const url = `/tournaments/${encodeURIComponent(code)}${queryStr ? `?${queryStr}` : ''}`;
       try {
         let data;
         try {
@@ -83,6 +118,10 @@ export function useTournamentLive(code) {
         }
         if (data?.unchanged) {
           setError('');
+          return;
+        }
+        if (data?.livePatch && !rosterSigRef.current) {
+          await fetchSnapshot({ lightCheck: false });
           return;
         }
         applySnapshotState(data);
@@ -98,6 +137,7 @@ export function useTournamentLive(code) {
 
   useEffect(() => {
     versionRef.current = 0;
+    rosterSigRef.current = '';
     setLoading(true);
     fetchSnapshot({ lightCheck: false });
   }, [fetchSnapshot]);
@@ -149,8 +189,8 @@ export function useTournamentLive(code) {
       if (closed) return;
       if (pollTimer) clearTimeout(pollTimer);
       const isLive = statusRef.current === 'LIVE' || hasActivePlayerRef.current;
-      const liveInterval = !isOrganizerRef.current && crowdSaverRef.current ? 9000 : 4000;
-      const delayMs = isLive ? liveInterval : statusRef.current === 'COMPLETED' ? 45000 : 15000;
+      const liveInterval = !isOrganizerRef.current && crowdSaverRef.current ? 10000 : 5000;
+      const delayMs = isLive ? liveInterval : statusRef.current === 'COMPLETED' ? 60000 : 25000;
       pollTimer = setTimeout(async () => {
         if (closed) return;
         if (document.visibilityState !== 'hidden') {
@@ -288,6 +328,7 @@ export function useTournamentLive(code) {
       setSnapshot((prev) => {
         const next = typeof updater === 'function' ? updater(prev) : updater;
         if (next?.tournament?.sync_version) versionRef.current = Number(next.tournament.sync_version);
+        if (next?.roster_sig) rosterSigRef.current = String(next.roster_sig);
         if (next?.tournament?.status) statusRef.current = next.tournament.status;
         hasActivePlayerRef.current = Boolean(next?.activePlayer);
         return next;

@@ -1639,7 +1639,29 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     lastEvent = { ...lastEvent, photoUrl: resolvedLastPhoto, teamLogo: resolvedTeamLogo };
   }
 
+  const rosterSigRaw = JSON.stringify({
+    tid: tournament.id,
+    code: tournament.code,
+    name: tournament.name,
+    status: resolveTournamentStatus(tournament),
+    maxTeams: tournament.max_teams,
+    maxPlayers: tournament.max_players,
+    budget: tournament.budget_per_team,
+    baseBid: tournament.base_bid,
+    bidInc: tournament.bid_increment,
+    counts,
+    teamsLen: enrichedTeams.length,
+    playersLen: enrichedPlayers.length,
+    totalSpent: highlights.totalSpent,
+    groups: tournament.groups_data_json ? tournament.groups_data_json.length : 0,
+    auditLen: auditLogs.length,
+    sponsors: tournament.sponsors_json ? tournament.sponsors_json.length : 0,
+    lastSoldAt: soldPlayers[0]?.sold_at || '',
+  });
+  const rosterSig = crypto.createHash('sha1').update(rosterSigRaw).digest('hex').slice(0, 12);
+
   const finalSnap = {
+    roster_sig: rosterSig,
     tournament: {
       ...safeTournament,
       status: resolveTournamentStatus(tournament),

@@ -344,10 +344,14 @@ export function createApiRouter({ broadcastTournament }) {
     if (!decoded) return res.status(404).end();
     res.removeHeader('Pragma');
     res.removeHeader('Expires');
-    res.setHeader(
-      'Cache-Control',
-      isPublic ? 'public, max-age=31536000, immutable' : 'private, max-age=3600'
-    );
+    if (isPublic) {
+      res.removeHeader('Vary');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('CDN-Cache-Control', 'public, s-maxage=31536000, immutable');
+      res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=31536000, immutable');
+    } else {
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+    }
     res.setHeader('Content-Type', decoded.contentType);
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -838,6 +842,12 @@ export function createApiRouter({ broadcastTournament }) {
   router.get('/server-info', (_req, res) => {
     const port = Number(process.env.PORT) || 3000;
     const isDev = !process.env.VERCEL && process.env.NODE_ENV !== 'production';
+    if (!isDev) {
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
+      res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=3600');
+      res.setHeader('CDN-Cache-Control', 'public, s-maxage=3600');
+    }
     res.json({ port, isDev, lanUrls: getLanUrls(port) });
   });
 
@@ -969,6 +979,12 @@ export function createApiRouter({ broadcastTournament }) {
   router.get('/tournaments', async (req, res) => {
     const superAdmin = await resolveSuperAdmin(req);
     const user = superAdmin || extractBearerUser(req);
+    if (!user && req.query.pub === '1' && !req.headers.authorization) {
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
+      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=15, stale-while-revalidate=30');
+      res.setHeader('CDN-Cache-Control', 'public, s-maxage=15, stale-while-revalidate=30');
+    }
     res.json({ tournaments: await listTournaments(user) });
   });
 
@@ -1125,6 +1141,21 @@ export function createApiRouter({ broadcastTournament }) {
     const access = await requireViewerAccess(t, req, res);
     if (!access) return;
 
+    const allowPublicEdgeCache = Boolean(
+      req.query.pub === '1' &&
+        !req.headers.authorization &&
+        !req.query.token &&
+        !req.query.key &&
+        !req.headers['x-share-key'] &&
+        normalizeVisibility(t.visibility) === 'PUBLIC'
+    );
+    if (allowPublicEdgeCache) {
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
+      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=3, stale-while-revalidate=5');
+      res.setHeader('CDN-Cache-Control', 'public, s-maxage=3, stale-while-revalidate=5');
+    }
+
     const currentVersion = Number(t.sync_version || 1);
     const clientVersion = Number(req.query.v || 0);
     if (clientVersion > 0 && clientVersion === currentVersion) {
@@ -1136,10 +1167,26 @@ export function createApiRouter({ broadcastTournament }) {
       invalidateTournamentCaches();
     }
     const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: access.isOrganizer });
+    const isCreator = await isCreatorOrSuperAdmin(t, req);
+
+    if (req.query.live === '1' && req.query.rv && req.query.rv === snap.roster_sig) {
+      return res.json({
+        livePatch: true,
+        roster_sig: snap.roster_sig,
+        tournament: snap.tournament,
+        activePlayer: snap.activePlayer,
+        leadingTeam: snap.leadingTeam,
+        activeBids: snap.activeBids,
+        lastEvent: snap.lastEvent,
+        isOrganizer: access.isOrganizer,
+        isCreator,
+      });
+    }
+
     res.json({
       ...snap,
       isOrganizer: access.isOrganizer,
-      isCreator: await isCreatorOrSuperAdmin(t, req),
+      isCreator,
     });
   });
 
