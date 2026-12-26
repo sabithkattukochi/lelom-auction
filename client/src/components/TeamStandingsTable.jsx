@@ -418,7 +418,7 @@ export function TeamStandingsTable({
                                       <img
                                         src={p.photo_url}
                                         alt={p.name}
-                                        className="h-11 w-10 rounded-lg object-cover border border-slate-700 shrink-0 bg-slate-950"
+                                        className="h-12 w-12 rounded-lg object-contain bg-slate-950 p-0.5 border border-slate-700 shrink-0"
                                       />
                                       <div className="min-w-0">
                                         <div className="flex items-center gap-1.5 min-w-0">

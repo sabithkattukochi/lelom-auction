@@ -36,8 +36,8 @@ export const PlayerCard = memo(function PlayerCard({
         className={`flex items-center justify-between gap-3 rounded-2xl border p-3 hover:border-amber-400/50 transition cursor-pointer shadow-sm ${theme.surfaceClass}`}
       >
         <div className="flex items-center gap-3 min-w-0">
-          <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-900 border border-slate-700">
-            <SafeImg src={player.photo_url} alt={player.name} name={player.name} className="h-full w-full object-cover" />
+          <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-slate-950 border border-slate-700 p-0.5">
+            <SafeImg src={player.photo_url} alt={player.name} name={player.name} className="h-full w-full object-contain" />
             <span className="absolute top-0 right-0 bg-rose-600 text-white text-[9px] font-bold px-1 rounded-bl">
               #{player.lot_number}
             </span>
@@ -83,8 +83,8 @@ export const PlayerCard = memo(function PlayerCard({
         onClick={onClick}
         className={`relative overflow-hidden rounded-2xl border p-2.5 hover:border-amber-400/50 transition cursor-pointer shadow-md ${theme.surfaceClass}`}
       >
-        <div className="relative aspect-square overflow-hidden rounded-xl bg-slate-900">
-          <SafeImg src={player.photo_url} alt={player.name} name={player.name} eager={eager} className="h-full w-full object-cover object-top" />
+        <div className="relative aspect-[4/4.2] overflow-hidden rounded-xl bg-slate-950">
+          <SafeImg src={player.photo_url} alt={player.name} name={player.name} eager={eager} className="h-full w-full object-contain" />
           <div className="absolute top-0 right-0 bg-rose-600 text-white text-[11px] font-extrabold px-2 py-0.5 rounded-bl-lg shadow">
             #{player.lot_number}
           </div>
@@ -126,8 +126,8 @@ export const PlayerCard = memo(function PlayerCard({
       onClick={onClick}
       className={`relative overflow-hidden rounded-3xl border p-3.5 shadow-2xl cursor-pointer hover:border-amber-400/50 transition ${theme.surfaceClass}`}
     >
-      <div className="relative aspect-[4/3.6] max-h-64 w-full overflow-hidden rounded-2xl bg-slate-900">
-        <SafeImg src={player.photo_url} alt={player.name} name={player.name} eager={eager} className="h-full w-full object-cover object-top" />
+      <div className="relative aspect-[4/4.2] max-h-72 w-full overflow-hidden rounded-2xl bg-slate-950">
+        <SafeImg src={player.photo_url} alt={player.name} name={player.name} eager={eager} className="h-full w-full object-contain" />
 
         <div
           className="absolute top-0 right-0 flex h-14 w-14 items-start justify-end bg-rose-600 p-2 shadow-lg"

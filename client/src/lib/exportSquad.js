@@ -441,17 +441,12 @@ export async function renderPlayerCardBlob(tournament, player, { showBasePrice =
   ctx.fillStyle = '#0d1018';
   ctx.fillRect(60, 140, width - 120, 480);
   if (photo) {
-    const ratio = Math.max((width - 120) / photo.width, 480 / photo.height);
+    const ratio = Math.min((width - 120) / photo.width, 480 / photo.height);
     const drawW = photo.width * ratio;
     const drawH = photo.height * ratio;
     const dx = 60 + (width - 120 - drawW) / 2;
-    const dy = 140;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(60, 140, width - 120, 480);
-    ctx.clip();
+    const dy = 140 + (480 - drawH) / 2;
     ctx.drawImage(photo, dx, dy, drawW, drawH);
-    ctx.restore();
   }
 
   // Status pill overlay

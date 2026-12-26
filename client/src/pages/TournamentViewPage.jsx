@@ -321,8 +321,8 @@ export function TournamentViewPage() {
             {activePlayer ? (
               <>
                 <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-[#131722] shadow-2xl">
-                  <div className="relative h-[40vh] min-h-[270px] sm:h-[46vh] w-full overflow-hidden bg-slate-950">
-                    <SafeImg src={activePlayer.photo_url} alt={activePlayer.name} name={activePlayer.name} eager className="h-full w-full object-contain sm:object-cover object-top" />
+                  <div className="relative h-[42vh] min-h-[280px] sm:h-[48vh] w-full overflow-hidden bg-slate-950 p-1.5">
+                    <SafeImg src={activePlayer.photo_url} alt={activePlayer.name} name={activePlayer.name} eager className="h-full w-full object-contain" />
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0d12] via-transparent to-black/20 keep-white" />
 
                     <div
@@ -533,7 +533,7 @@ export function TournamentViewPage() {
                       <img
                         src={highlights.mostExpensivePlayer.photo_url}
                         alt={highlights.mostExpensivePlayer.name}
-                        className="h-14 w-12 rounded-xl object-cover border border-amber-400/50 shrink-0"
+                        className="h-14 w-14 rounded-xl object-contain bg-slate-950 p-0.5 border border-amber-400/50 shrink-0"
                       />
                       <div className="min-w-0">
                         <div className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-amber-400">
@@ -626,7 +626,7 @@ export function TournamentViewPage() {
                   <img
                     src={highlights.mostExpensivePlayer.photo_url}
                     alt={highlights.mostExpensivePlayer.name}
-                    className="h-14 w-12 rounded-xl object-cover border border-amber-400/50 shrink-0"
+                    className="h-14 w-14 rounded-xl object-contain bg-slate-950 p-0.5 border border-amber-400/50 shrink-0"
                   />
                   <div className="min-w-0">
                     <div className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-amber-400">
@@ -1134,8 +1134,8 @@ export function TournamentViewPage() {
               ) : (
                 selectedTeam.squad.map((p) => (
                   <div key={p.id} className="flex items-start gap-3 rounded-2xl border border-slate-800 bg-[#0d1018] p-3">
-                    <div className="relative h-16 w-14 shrink-0 overflow-hidden rounded-xl border border-slate-700 bg-slate-900">
-                      <img src={p.photo_url} alt={p.name} className="h-full w-full object-cover" />
+                    <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-700 bg-slate-950 p-0.5">
+                      <img src={p.photo_url} alt={p.name} className="h-full w-full object-contain" />
                       <span className="absolute top-0 right-0 bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-white rounded-bl">
                         #{p.lot_number}
                       </span>

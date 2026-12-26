@@ -1741,7 +1741,7 @@ export function AuctioneerConsole() {
                         src={p.photo_url}
                         alt={p.name}
                         name={p.name}
-                        className="h-28 w-24 shrink-0 rounded-2xl object-cover border border-slate-700"
+                        className="h-28 w-24 shrink-0 rounded-2xl object-contain bg-slate-950 p-0.5 border border-slate-700"
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
@@ -3566,7 +3566,7 @@ export function AuctioneerConsole() {
                 />
                 <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-3 text-amber-400 cursor-pointer">
                   <Upload className="h-3.5 w-3.5" />
-                  <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setPlayerForm((p) => ({ ...p, photo_url: u })), { aspect: '4:5', title: 'Adjust Player Photo' }, e)} />
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setPlayerForm((p) => ({ ...p, photo_url: u })), { aspect: 'free', title: 'Adjust Player Photo' }, e)} />
                 </label>
               </div>
             </div>

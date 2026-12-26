@@ -148,18 +148,12 @@ function renderPlayerCardDataUrl(
 
   drawRoundedRect(ctx, photoX, photoY, photoW, photoH, Math.round(14 * s), { fill: '#0b0e16' });
   if (pImg) {
-    const ratio = Math.max(photoW / pImg.width, photoH / pImg.height);
+    const ratio = Math.min(photoW / pImg.width, photoH / pImg.height);
     const dw = pImg.width * ratio;
     const dh = pImg.height * ratio;
     const dx = photoX + (photoW - dw) / 2;
-    const dy = photoY + Math.min(0, (photoH - dh) * 0.2); // bias top-center so faces/caps are visible
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect?.(photoX, photoY, photoW, photoH, Math.round(14 * s));
-    if (!ctx.roundRect) ctx.rect(photoX, photoY, photoW, photoH);
-    ctx.clip();
+    const dy = photoY + (photoH - dh) / 2;
     ctx.drawImage(pImg, dx, dy, dw, dh);
-    ctx.restore();
   }
 
   // Status Pill

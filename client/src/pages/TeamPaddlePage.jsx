@@ -143,7 +143,7 @@ export function TeamPaddlePage() {
         {activePlayer ? (
           <div className="rounded-3xl border border-slate-800 bg-[#131722] p-4 space-y-4">
             <div className="flex items-center gap-3.5">
-              <img src={activePlayer.photo_url} alt={activePlayer.name} className="h-24 w-20 rounded-2xl object-cover border border-slate-700 shrink-0" />
+              <img src={activePlayer.photo_url} alt={activePlayer.name} className="h-24 w-24 rounded-2xl object-contain bg-slate-950 p-0.5 border border-slate-700 shrink-0" />
               <div className="min-w-0 flex-1">
                 <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">#{activePlayer.lot_number}</span>
                 <div className="mt-1 font-display text-2xl font-black uppercase text-white truncate">{activePlayer.name}</div>

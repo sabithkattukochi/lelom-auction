@@ -104,7 +104,7 @@ export function PlayerRegistrationPage() {
     setCropJob({
       file,
       field,
-      aspect: field === 'photo_url' ? '4:5' : 'free',
+      aspect: 'free',
       title: field === 'photo_url' ? 'Adjust Player Photo' : 'Adjust Payment Screenshot',
     });
   }
@@ -284,7 +284,7 @@ export function PlayerRegistrationPage() {
                           <img
                             src={p.photo_url}
                             alt={p.name}
-                            className="h-11 w-11 rounded-lg object-cover border border-slate-700 shrink-0"
+                            className="h-12 w-12 rounded-lg object-contain bg-slate-950 p-0.5 border border-slate-700 shrink-0"
                           />
                         )}
                         <div className="min-w-0">
@@ -563,7 +563,7 @@ export function PlayerRegistrationPage() {
                 </label>
                 <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-700 bg-slate-900/70 p-4 hover:border-amber-400 transition cursor-pointer">
                   {form.photo_url ? (
-                    <img src={form.photo_url} alt="Player preview" className="h-44 w-36 rounded-xl object-cover border border-amber-400/50 shadow-lg" />
+                    <img src={form.photo_url} alt="Player preview" className="max-h-48 max-w-full rounded-xl object-contain bg-slate-950 p-1 border border-amber-400/50 shadow-lg" />
                   ) : (
                     <div className="flex h-20 w-20 items-center justify-center rounded-full bg-slate-800 text-amber-400">
                       <Camera className="h-8 w-8" />
