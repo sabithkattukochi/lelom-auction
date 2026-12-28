@@ -53,6 +53,29 @@ export function getDefaultCategoryForSport(sport) {
   return categories[0] || '';
 }
 
+export const ASSIGNED_ROLE_OPTIONS = [
+  { value: 'ICON', label: 'Icon Player', shortLabel: 'Icon', hint: 'Assign as Team Icon & showcase photo' },
+  { value: 'CAPTAIN', label: 'Captain', shortLabel: 'Captain', hint: 'Assign as Team Captain' },
+  { value: 'VC', label: 'Vice Captain', shortLabel: 'VC', hint: 'Assign as Team Vice Captain' },
+  { value: 'OWNER', label: 'Team Owner', shortLabel: 'Owner', hint: 'Sets team Owner name & photo' },
+  { value: 'RETAINED', label: 'Retained / Direct', shortLabel: 'Retained', hint: 'Standard direct squad slot' },
+];
+
+const ASSIGNED_ROLE_META = {
+  OWNER: { code: 'OWNER', badge: 'OWNER', cardLabel: 'Team Owner', eventBanner: 'ASSIGNED TEAM OWNER' },
+  ICON: { code: 'ICON', badge: 'ICON', cardLabel: 'Icon Player', eventBanner: 'ASSIGNED TEAM ICON' },
+  CAPTAIN: { code: 'CAPTAIN', badge: 'CAPTAIN', cardLabel: 'Team Captain', eventBanner: 'ASSIGNED TEAM CAPTAIN' },
+  VC: { code: 'VC', badge: 'VC', cardLabel: 'Vice Captain', eventBanner: 'ASSIGNED VICE CAPTAIN' },
+  RETAINED: { code: 'RETAINED', badge: 'RETAINED', cardLabel: 'Retained By', eventBanner: 'RETAINED BY FRANCHISE' },
+};
+
+export function getAssignedRoleMeta(assignedRole, isRetained = false) {
+  const key = String(assignedRole || '').trim().toUpperCase();
+  if (ASSIGNED_ROLE_META[key]) return ASSIGNED_ROLE_META[key];
+  if (isRetained) return ASSIGNED_ROLE_META.RETAINED;
+  return { code: '', badge: 'SOLD', cardLabel: 'Sold To', eventBanner: 'SOLD TO FRANCHISE' };
+}
+
 /**
  * Computes auto-fitted font size and 1-2 line layout so a long title renders
  * in full within maxWidth on a Canvas 2D context without truncation.

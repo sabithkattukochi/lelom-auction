@@ -13,7 +13,7 @@ import {
   Wallet,
   Zap,
 } from 'lucide-react';
-import { formatMoney } from '../lib/format.js';
+import { formatMoney, getAssignedRoleMeta } from '../lib/format.js';
 import { downloadTeamCsv, downloadTeamExcel, downloadTeamImage } from '../lib/exportSquad.js';
 import { resolveCardTheme } from '../lib/themes.js';
 
@@ -174,19 +174,27 @@ export function TeamStandingsTable({
                     )}
                     {tm.squad && tm.squad.length > 0 ? (
                       <div className="space-y-1.5 pt-1">
-                        {tm.squad.map((p, idx) => (
-                          <div
-                            key={p.id}
-                            onClick={() => onSelectPlayer && onSelectPlayer(p)}
-                            className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#131722] p-2 cursor-pointer"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="text-[10px] font-black text-slate-400">#{p.lot_number}</span>
-                              <span className="font-bold text-white truncate">{idx + 1}. {p.name}</span>
+                        {tm.squad.map((p, idx) => {
+                          const roleMeta = getAssignedRoleMeta(p.assigned_role, p.is_retained);
+                          return (
+                            <div
+                              key={p.id}
+                              onClick={() => onSelectPlayer && onSelectPlayer(p)}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#131722] p-2 cursor-pointer"
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-[10px] font-black text-slate-400">#{p.lot_number}</span>
+                                <span className="font-bold text-white truncate">{idx + 1}. {p.name}</span>
+                                {roleMeta.code && (
+                                  <span className="rounded bg-amber-400/20 border border-amber-400/40 px-1.5 py-0.5 text-[9px] font-black text-amber-300 shrink-0">
+                                    {roleMeta.badge}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-black text-emerald-400 shrink-0">{formatMoney(p.sold_price, currency)}</span>
                             </div>
-                            <span className="font-black text-emerald-400 shrink-0">{formatMoney(p.sold_price, currency)}</span>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     ) : (
                       <div className="py-2 text-center text-[11px] text-slate-400">No players bought yet.</div>
@@ -443,7 +451,9 @@ export function TeamStandingsTable({
                                 Players Bought ({tm.squad.length})
                               </div>
                               <div className="grid sm:grid-cols-2 gap-2">
-                                {tm.squad.map((p, idx) => (
+                                {tm.squad.map((p, idx) => {
+                                  const roleMeta = getAssignedRoleMeta(p.assigned_role, p.is_retained);
+                                  return (
                                   <div
                                     key={p.id}
                                     onClick={(e) => {
@@ -469,6 +479,11 @@ export function TeamStandingsTable({
                                             #{p.lot_number}
                                           </span>
                                           <span className="font-extrabold text-white truncate">{p.name}</span>
+                                          {roleMeta.code && (
+                                            <span className="rounded bg-amber-400/20 border border-amber-400/40 px-1.5 py-0.5 text-[9px] font-black text-amber-300 shrink-0">
+                                              {roleMeta.badge}
+                                            </span>
+                                          )}
                                         </div>
                                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10px] text-amber-300 font-bold">
                                           <span className="inline-flex items-center gap-0.5">
@@ -491,7 +506,7 @@ export function TeamStandingsTable({
 
                                     <div className="text-right shrink-0">
                                       <div className="text-[9px] font-bold uppercase text-slate-400">
-                                        {p.is_retained ? 'Retained' : 'Sold Price'}
+                                        {roleMeta.code ? roleMeta.badge : 'Sold Price'}
                                       </div>
                                       <div className="text-sm font-black text-emerald-400">
                                         {formatMoney(p.sold_price, currency)}
@@ -501,7 +516,8 @@ export function TeamStandingsTable({
                                       </div>
                                     </div>
                                   </div>
-                                ))}
+                                  );
+                                })}
                               </div>
                             </div>
                           ) : (

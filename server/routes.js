@@ -2157,7 +2157,7 @@ export function createApiRouter({ broadcastTournament }) {
     }
 
     const rawRole = String(req.body?.assignedRole || 'RETAINED').trim().toUpperCase();
-    const assignedRole = ['RETAINED', 'ICON', 'OWNER'].includes(rawRole) ? rawRole : 'RETAINED';
+    const assignedRole = ['RETAINED', 'ICON', 'CAPTAIN', 'VC', 'OWNER'].includes(rawRole) ? rawRole : 'RETAINED';
 
     await execute(
       "UPDATE players SET approval_status = 'APPROVED', auction_status = 'SOLD', is_retained = 1, assigned_role = ?, sold_price = ?, sold_team_id = ?, sold_at = ? WHERE id = ?",
@@ -2225,8 +2225,8 @@ export function createApiRouter({ broadcastTournament }) {
 
     const p = await queryOne(
       isReplacingPhoto
-        ? 'SELECT id, lot_number, name, phone, place, category, jersey_size, jersey_name, jersey_number, photo_url, photo_hash, auction_set, base_price, has_custom_base_price, payment_status, approval_status, stats_text, custom_fields_json FROM players WHERE id = ? AND tournament_id = ?'
-        : 'SELECT id, lot_number, name, phone, place, category, jersey_size, jersey_name, jersey_number, auction_set, base_price, has_custom_base_price, payment_status, approval_status, stats_text, custom_fields_json FROM players WHERE id = ? AND tournament_id = ?',
+        ? 'SELECT id, lot_number, name, phone, place, category, jersey_size, jersey_name, jersey_number, photo_url, photo_hash, auction_set, base_price, has_custom_base_price, payment_status, approval_status, auction_status, sold_team_id, is_retained, assigned_role, stats_text, custom_fields_json FROM players WHERE id = ? AND tournament_id = ?'
+        : 'SELECT id, lot_number, name, phone, place, category, jersey_size, jersey_name, jersey_number, auction_set, base_price, has_custom_base_price, payment_status, approval_status, auction_status, sold_team_id, is_retained, assigned_role, stats_text, custom_fields_json FROM players WHERE id = ? AND tournament_id = ?',
       [req.params.playerId, t.id]
     );
     if (!p) return res.status(404).json({ error: 'Player not found.' });
@@ -2279,21 +2279,29 @@ export function createApiRouter({ broadcastTournament }) {
       nextBasePrice = defaultPriceForSet;
     }
 
+    const validEditRoles = ['', 'RETAINED', 'ICON', 'CAPTAIN', 'VC', 'OWNER'];
+    const rawAssignedRole = b.assigned_role !== undefined ? String(b.assigned_role || '').trim().toUpperCase() : undefined;
+    const nextAssignedRole =
+      rawAssignedRole !== undefined && validEditRoles.includes(rawAssignedRole) ? rawAssignedRole : p.assigned_role || '';
+    const nextIsRetained = nextAssignedRole ? 1 : Number(p.is_retained || 0);
+    const nextPlayerName = b.name !== undefined ? String(b.name).trim().toUpperCase() || p.name : p.name;
+    const nextCategory = b.category !== undefined ? String(b.category).toUpperCase() : p.category;
+
     if (isReplacingPhoto) {
       await execute(
         `
         UPDATE players SET
           lot_number = ?, name = ?, phone = ?, place = ?, category = ?,
           jersey_size = ?, jersey_name = ?, jersey_number = ?, photo_url = ?, photo_hash = ?,
-          auction_set = ?, base_price = ?, has_custom_base_price = ?, payment_status = ?, approval_status = ?, stats_text = ?, custom_fields_json = ?
+          auction_set = ?, base_price = ?, has_custom_base_price = ?, payment_status = ?, approval_status = ?, is_retained = ?, assigned_role = ?, stats_text = ?, custom_fields_json = ?
         WHERE id = ?
       `,
         [
           lotNumber,
-          b.name !== undefined ? String(b.name).trim().toUpperCase() || p.name : p.name,
+          nextPlayerName,
           b.phone !== undefined ? normalizePhone(b.phone) : p.phone,
           b.place !== undefined ? String(b.place).toUpperCase() : p.place,
-          b.category !== undefined ? String(b.category).toUpperCase() : p.category,
+          nextCategory,
           b.jersey_size !== undefined ? String(b.jersey_size) : p.jersey_size,
           b.jersey_name !== undefined ? String(b.jersey_name).toUpperCase() : p.jersey_name,
           b.jersey_number !== undefined ? String(b.jersey_number) : p.jersey_number,
@@ -2304,6 +2312,8 @@ export function createApiRouter({ broadcastTournament }) {
           nextHasCustomBase,
           nextPaymentStatus,
           nextApproval,
+          nextIsRetained,
+          nextAssignedRole,
           b.stats_text !== undefined ? String(b.stats_text) : p.stats_text,
           nextCustomFieldsJson,
           p.id,
@@ -2315,15 +2325,15 @@ export function createApiRouter({ broadcastTournament }) {
         UPDATE players SET
           lot_number = ?, name = ?, phone = ?, place = ?, category = ?,
           jersey_size = ?, jersey_name = ?, jersey_number = ?,
-          auction_set = ?, base_price = ?, has_custom_base_price = ?, payment_status = ?, approval_status = ?, stats_text = ?, custom_fields_json = ?
+          auction_set = ?, base_price = ?, has_custom_base_price = ?, payment_status = ?, approval_status = ?, is_retained = ?, assigned_role = ?, stats_text = ?, custom_fields_json = ?
         WHERE id = ?
       `,
         [
           lotNumber,
-          b.name !== undefined ? String(b.name).trim().toUpperCase() || p.name : p.name,
+          nextPlayerName,
           b.phone !== undefined ? normalizePhone(b.phone) : p.phone,
           b.place !== undefined ? String(b.place).toUpperCase() : p.place,
-          b.category !== undefined ? String(b.category).toUpperCase() : p.category,
+          nextCategory,
           b.jersey_size !== undefined ? String(b.jersey_size) : p.jersey_size,
           b.jersey_name !== undefined ? String(b.jersey_name).toUpperCase() : p.jersey_name,
           b.jersey_number !== undefined ? String(b.jersey_number) : p.jersey_number,
@@ -2332,11 +2342,31 @@ export function createApiRouter({ broadcastTournament }) {
           nextHasCustomBase,
           nextPaymentStatus,
           nextApproval,
+          nextIsRetained,
+          nextAssignedRole,
           b.stats_text !== undefined ? String(b.stats_text) : p.stats_text,
           nextCustomFieldsJson,
           p.id,
         ]
       );
+    }
+
+    if (p.sold_team_id && nextAssignedRole !== (p.assigned_role || '') && (nextAssignedRole === 'OWNER' || nextAssignedRole === 'ICON')) {
+      const photoRow = isReplacingPhoto
+        ? { photo_url: nextPhotoUrl }
+        : await queryOne('SELECT photo_url FROM players WHERE id = ?', [p.id]);
+      const rawPhoto = String(photoRow?.photo_url || '');
+      if (nextAssignedRole === 'OWNER') {
+        await execute(
+          "UPDATE teams SET owner_name = ?, owner_image_url = CASE WHEN ? != '' THEN ? ELSE owner_image_url END WHERE id = ?",
+          [nextPlayerName, rawPhoto, rawPhoto, p.sold_team_id]
+        );
+      } else {
+        await execute(
+          "UPDATE teams SET icon_name = ?, icon_role = ?, icon_image_url = CASE WHEN ? != '' THEN ? ELSE icon_image_url END WHERE id = ?",
+          [nextPlayerName, nextCategory || 'ICON', rawPhoto, rawPhoto, p.sold_team_id]
+        );
+      }
     }
 
     const actionType =
@@ -2584,7 +2614,7 @@ export function createApiRouter({ broadcastTournament }) {
 
     const zeroAmount = Boolean(req.body?.zeroAmount);
     const rawRole = String(req.body?.assignedRole || '').trim().toUpperCase();
-    const assignedRole = ['OWNER', 'ICON', 'RETAINED'].includes(rawRole) ? rawRole : '';
+    const assignedRole = ['OWNER', 'ICON', 'CAPTAIN', 'VC', 'RETAINED'].includes(rawRole) ? rawRole : '';
     const requestedTeamId = req.body?.teamId ? Number(req.body.teamId) : Number(t.leading_team_id || 0);
 
     if (!t.active_player_id || !requestedTeamId || (!zeroAmount && !t.current_bid)) {

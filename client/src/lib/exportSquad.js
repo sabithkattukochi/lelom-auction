@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
-import { formatMoney, layoutFittedCanvasText } from './format.js';
+import { formatMoney, getAssignedRoleMeta, layoutFittedCanvasText } from './format.js';
 import { getAuthToken } from './auth.js';
 import { getLelomHomeQrDataUrl, imageToJpegDataUrl, loadLelomHomeQrImage, pickFeaturedSponsor } from './lelomQr.js';
 
@@ -58,15 +58,9 @@ function buildSquadRows(tournament, team) {
     });
   }
   for (const p of team.squad || []) {
+    const meta = getAssignedRoleMeta(p.assigned_role, p.is_retained);
     rows.push({
-      RoleType:
-        p.assigned_role === 'OWNER'
-          ? 'OWNER'
-          : p.assigned_role === 'ICON'
-          ? 'ICON'
-          : p.is_retained
-          ? 'RETAINED'
-          : 'AUCTION BUY',
+      RoleType: meta.code || 'AUCTION BUY',
       SerialNo: p.lot_number,
       Name: p.name,
       Category: p.category,
@@ -462,14 +456,7 @@ export async function renderPlayerCardBlob(tournament, player, { showBasePrice =
   }
 
   // Status pill overlay
-  const roleBadgeLabel =
-    player.assigned_role === 'OWNER'
-      ? 'OWNER'
-      : player.assigned_role === 'ICON'
-      ? 'ICON'
-      : player.is_retained
-      ? 'RETAINED'
-      : 'SOLD';
+  const roleBadgeLabel = getAssignedRoleMeta(player.assigned_role, player.is_retained).badge;
   const statusLabel =
     player.auction_status === 'SOLD'
       ? `${roleBadgeLabel}: ${player.sold_team_name || 'TEAM'}`

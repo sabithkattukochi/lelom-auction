@@ -1,12 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
-import { formatMoney } from '../lib/format.js';
-
-const ROLE_OPTIONS = [
-  { value: 'RETAINED', label: 'Retained / Direct', hint: 'Standard direct squad slot' },
-  { value: 'ICON', label: 'Icon / Captain', hint: 'Sets team Icon Player & photo' },
-  { value: 'OWNER', label: 'Team Owner', hint: 'Sets team Owner name & photo' },
-];
+import { ASSIGNED_ROLE_OPTIONS, formatMoney } from '../lib/format.js';
 
 export function RetainPlayerModal({
   player,
@@ -68,8 +62,8 @@ export function RetainPlayerModal({
 
         <div>
           <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1.5">Assignment Role *</label>
-          <div className="grid grid-cols-3 gap-2">
-            {ROLE_OPTIONS.map((opt) => (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {ASSIGNED_ROLE_OPTIONS.map((opt) => (
               <button
                 key={opt.value}
                 type="button"
@@ -85,7 +79,7 @@ export function RetainPlayerModal({
             ))}
           </div>
           <p className="mt-1 text-[11px] text-slate-400">
-            {ROLE_OPTIONS.find((r) => r.value === assignedRole)?.hint}
+            {ASSIGNED_ROLE_OPTIONS.find((r) => r.value === assignedRole)?.hint}
           </p>
         </div>
 
@@ -147,7 +141,9 @@ export function RetainPlayerModal({
           disabled={saving || !teamId}
           className="w-full rounded-xl bg-amber-400 py-3 text-xs font-black uppercase text-slate-950 disabled:opacity-40 cursor-pointer"
         >
-          {saving ? 'Assigning...' : `Confirm ${assignedRole === 'OWNER' ? 'Team Owner' : assignedRole === 'ICON' ? 'Team Icon' : 'Assignment'}`}
+          {saving
+            ? 'Assigning...'
+            : `Confirm ${ASSIGNED_ROLE_OPTIONS.find((r) => r.value === assignedRole)?.label || 'Assignment'}`}
         </button>
       </form>
     </div>

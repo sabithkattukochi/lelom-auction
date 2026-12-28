@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from 'react';
 import { CheckCircle2, MapPin, Zap, Clock, XCircle, Shirt, Crown } from 'lucide-react';
-import { formatMoney } from '../lib/format.js';
+import { formatMoney, getAssignedRoleMeta } from '../lib/format.js';
 import { getLelomHomeQrDataUrl } from '../lib/lelomQr.js';
 import { resolveCardTheme } from '../lib/themes.js';
 import { SafeImg } from './SafeImg.jsx';
@@ -184,13 +184,7 @@ export const PlayerCard = memo(function PlayerCard({
         {isSold && (
           <div className="mt-2.5 flex items-center justify-between rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-xs">
             <span className="font-bold uppercase tracking-wider text-emerald-300">
-              {player.assigned_role === 'OWNER'
-                ? 'Team Owner'
-                : player.assigned_role === 'ICON'
-                ? 'Icon Player'
-                : player.is_retained
-                ? 'Retained By'
-                : 'Sold To'}
+              {getAssignedRoleMeta(player.assigned_role, player.is_retained).cardLabel}
             </span>
             <span className="font-black uppercase text-white truncate ml-2">{player.sold_team_name}</span>
           </div>

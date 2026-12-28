@@ -54,10 +54,12 @@ import {
 import { apiRequest, useTournamentLive } from '../lib/api.js';
 import { getStoredUser } from '../lib/auth.js';
 import {
+  ASSIGNED_ROLE_OPTIONS,
   buildTournamentPath,
   copyToClipboard,
   formatMoney,
   fromDatetimeLocalValue,
+  getAssignedRoleMeta,
   getCategoriesForSport,
   getDefaultCategoryForSport,
   getDefaultJerseySizeForConfig,
@@ -135,6 +137,8 @@ const emptyPlayerForm = {
   base_price: '',
   photo_url: '',
   stats_text: '',
+  assigned_role: '',
+  auction_status: '',
   custom_fields: {},
 };
 
@@ -1295,7 +1299,7 @@ export function AuctioneerConsole() {
                       >
                         <div className="text-xs font-extrabold text-white truncate">#{p.lot_number} {p.name}</div>
                         <div className="text-[10px] font-bold text-amber-400 truncate">
-                          {p.category}{p.auction_set ? ` • ${p.auction_set}` : ''}{p.assigned_role === 'OWNER' ? ' • OWNER' : p.assigned_role === 'ICON' ? ' • ICON' : p.is_retained ? ' • RETAINED' : ''}
+                          {p.category}{p.auction_set ? ` • ${p.auction_set}` : ''}{(p.assigned_role || p.is_retained) ? ` • ${getAssignedRoleMeta(p.assigned_role, p.is_retained).badge}` : ''}
                         </div>
                       </button>
                       <div className="flex items-center gap-1.5 shrink-0 ml-2">
@@ -1414,9 +1418,9 @@ export function AuctioneerConsole() {
                             setRetainTarget({ ...activePlayer, _initialAmount: 0, _initialRole: 'ICON', _initialTeamId: leadingTeam?.id || '' });
                           }}
                           className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/10 py-2 text-[11px] font-black uppercase text-amber-300 hover:bg-amber-400/20 disabled:opacity-40 cursor-pointer"
-                          title="Assign as Team Owner or Icon/Captain (₹0 or custom amount)"
+                          title="Assign as Team Icon, Captain, Vice Captain, Owner or Retained (₹0 or custom amount)"
                         >
-                          <ShieldCheck className="h-3.5 w-3.5" /> Owner / Icon
+                          <ShieldCheck className="h-3.5 w-3.5" /> Icon / Capt / VC
                         </button>
                       </div>
                     )}
@@ -2042,14 +2046,7 @@ export function AuctioneerConsole() {
                             </span>
                             {p.auction_status === 'SOLD' && (
                               <span className="rounded-full bg-emerald-500/20 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                                {p.assigned_role === 'OWNER'
-                                  ? 'OWNER'
-                                  : p.assigned_role === 'ICON'
-                                  ? 'ICON'
-                                  : p.is_retained
-                                  ? 'RETAINED'
-                                  : 'SOLD'}
-                                : {p.sold_team_name} ({formatMoney(p.sold_price, tournament.currency_symbol)})
+                                {getAssignedRoleMeta(p.assigned_role, p.is_retained).badge}: {p.sold_team_name} ({formatMoney(p.sold_price, tournament.currency_symbol)})
                               </span>
                             )}
                             {p.has_phone_conflict && (
@@ -2164,6 +2161,8 @@ export function AuctioneerConsole() {
                             base_price: p.has_custom_base_price ? p.base_price : '',
                             photo_url: p.photo_url,
                             stats_text: p.stats_text || '',
+                            assigned_role: p.assigned_role || '',
+                            auction_status: p.auction_status || '',
                             custom_fields: p.custom_fields || {},
                           });
                           setShowPlayerModal(true);
@@ -2314,17 +2313,43 @@ export function AuctioneerConsole() {
                     </div>
                   </div>
 
-                  {tm.icon_name && (
-                    <div className="flex items-center gap-2 rounded-xl border border-amber-400/20 bg-amber-400/10 px-2.5 py-1.5">
-                      {tm.icon_image_url && (
-                        <img src={tm.icon_image_url} alt={tm.icon_name} className="h-7 w-7 rounded-lg object-cover border border-amber-400/40 shrink-0" />
-                      )}
-                      <div className="min-w-0 text-[11px]">
-                        <div className="font-extrabold text-amber-300 truncate">Icon/Capt: {tm.icon_name}</div>
-                        {tm.icon_role && <div className="text-[10px] text-slate-300 truncate">{tm.icon_role}</div>}
+                  {(() => {
+                    const leaders = (tm.squad || []).filter((p) =>
+                      ['ICON', 'CAPTAIN', 'VC', 'OWNER'].includes(String(p.assigned_role || '').toUpperCase())
+                    );
+                    const hasIconRow = leaders.some((p) => String(p.assigned_role || '').toUpperCase() === 'ICON');
+                    if (leaders.length === 0 && !tm.icon_name) return null;
+                    return (
+                      <div className="space-y-1.5">
+                        {tm.icon_name && !hasIconRow && (
+                          <div className="flex items-center gap-2 rounded-xl border border-amber-400/20 bg-amber-400/10 px-2.5 py-1.5">
+                            {tm.icon_image_url && (
+                              <img src={tm.icon_image_url} alt={tm.icon_name} className="h-7 w-7 rounded-lg object-cover border border-amber-400/40 shrink-0" />
+                            )}
+                            <div className="min-w-0 text-[11px]">
+                              <div className="font-extrabold text-amber-300 truncate">Icon: {tm.icon_name}</div>
+                              {tm.icon_role && <div className="text-[10px] text-slate-300 truncate">{tm.icon_role}</div>}
+                            </div>
+                          </div>
+                        )}
+                        {leaders.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {leaders.map((lp) => (
+                              <span
+                                key={lp.id}
+                                className="inline-flex items-center gap-1 rounded-xl border border-amber-400/25 bg-amber-400/10 px-2 py-1 text-[10px] font-bold text-amber-200"
+                              >
+                                <span className="font-black text-amber-400">
+                                  {getAssignedRoleMeta(lp.assigned_role).badge}:
+                                </span>
+                                <span className="truncate max-w-[130px]">{lp.name}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#0d1018] p-2.5 text-center text-xs">
                     <div>
@@ -3798,6 +3823,24 @@ export function AuctioneerConsole() {
                 </div>
               )}
             </div>
+
+            {playerForm.id && playerForm.auction_status === 'SOLD' && (
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                  Team Role (Icon / Captain / VC / Owner)
+                </label>
+                <select
+                  value={playerForm.assigned_role || ''}
+                  onChange={(e) => setPlayerForm({ ...playerForm, assigned_role: e.target.value })}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                >
+                  <option value="">Regular Squad / Auction Buy</option>
+                  {ASSIGNED_ROLE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {(tournament.registration_form?.customFields || []).length > 0 && (
               <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-900/50 p-3">

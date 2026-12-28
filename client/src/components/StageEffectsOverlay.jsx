@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { Gavel, Sparkles, Dices, XCircle, Coins, Zap, Trophy, CheckCircle2, Crown } from 'lucide-react';
-import { formatMoney } from '../lib/format.js';
+import { formatMoney, getAssignedRoleMeta } from '../lib/format.js';
 
 export function StageEffectsOverlay({
   event,
@@ -324,13 +324,7 @@ export function StageEffectsOverlay({
             <div className="text-left min-w-0">
               <div className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.22em] text-emerald-300">
                 <CheckCircle2 className="h-3 w-3" />{' '}
-                {event.assignedRole === 'OWNER'
-                  ? 'ASSIGNED TEAM OWNER'
-                  : event.assignedRole === 'ICON'
-                  ? 'ASSIGNED TEAM ICON'
-                  : event.assignedRole === 'RETAINED'
-                  ? 'RETAINED BY FRANCHISE'
-                  : 'SOLD TO FRANCHISE'}
+                {getAssignedRoleMeta(event.assignedRole).eventBanner}
               </div>
               <div className="font-display text-2xl sm:text-3xl font-black uppercase text-white leading-tight truncate">
                 {event.teamName}
