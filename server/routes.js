@@ -7,7 +7,10 @@ import {
   getStorageStats,
   getTournamentByCode,
   getTournamentLightByCode,
+  getTournamentMediaSafeByCode,
+  getTournamentMetaByCode,
   getTournamentSnapshot,
+  getTournamentsMediaSafeRows,
   hasBlobStorage,
   insertRow,
   invalidateTournamentCaches,
@@ -193,8 +196,10 @@ export function createApiRouter({ broadcastTournament }) {
     message: 'Paddle requests slowed down. Please wait a moment.',
   });
 
-  async function requireTournament(req, res) {
-    const t = await getTournamentByCode(req.params.code);
+  async function requireTournament(req, res, { includeMedia = false } = {}) {
+    const t = includeMedia
+      ? await getTournamentByCode(req.params.code)
+      : await getTournamentMetaByCode(req.params.code);
     if (!t) {
       res.status(404).json({ error: `Tournament "${req.params.code}" not found.` });
       return null;
@@ -903,7 +908,7 @@ export function createApiRouter({ broadcastTournament }) {
     const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
     const host = req.headers['x-forwarded-host'] || req.headers.host || 'lelom-auction.vercel.app';
     const origin = `${proto}://${host}`;
-    const t = await getTournamentByCode(req.params.code);
+    const t = await getTournamentMediaSafeByCode(req.params.code);
 
     const slugify = (name) =>
       String(name || '')
@@ -945,8 +950,8 @@ export function createApiRouter({ broadcastTournament }) {
     let ogImg = `${origin}/lelom-logo.jpg`;
     if (!unlistedLocked) {
       const candidate =
-        buildMediaUrl({ kind: 'tournament', tournamentId: t.id, recordId: t.id, field: 'banner', rawUrl: t.banner_url }) ||
-        buildMediaUrl({ kind: 'tournament', tournamentId: t.id, recordId: t.id, field: 'logo', rawUrl: t.logo_url });
+        buildMediaUrl({ kind: 'tournament', tournamentId: t.id, recordId: t.id, field: 'banner', rawUrl: t.banner_url, digest: t.banner_url_digest || '' }) ||
+        buildMediaUrl({ kind: 'tournament', tournamentId: t.id, recordId: t.id, field: 'logo', rawUrl: t.logo_url, digest: t.logo_url_digest || '' });
       if (candidate) {
         ogImg = candidate.startsWith('http') ? candidate : `${origin}${candidate}`;
       }
@@ -1191,7 +1196,7 @@ export function createApiRouter({ broadcastTournament }) {
   });
 
   router.patch('/tournaments/:code', async (req, res) => {
-    const t = await requireTournament(req, res);
+    const t = await requireTournament(req, res, { includeMedia: true });
     if (!t) return;
     if (!(await requireOrganizer(t, req, res))) return;
 
@@ -1857,7 +1862,7 @@ export function createApiRouter({ broadcastTournament }) {
 
   // Full Tournament Backup JSON Download
   router.get('/tournaments/:code/backup', async (req, res) => {
-    const t = await requireTournament(req, res);
+    const t = await requireTournament(req, res, { includeMedia: true });
     if (!t) return;
     if (!(await requireOrganizer(t, req, res))) return;
 
@@ -2213,10 +2218,18 @@ export function createApiRouter({ broadcastTournament }) {
     if (!t) return;
     if (!(await requireOrganizer(t, req, res))) return;
 
-    const p = await queryOne('SELECT * FROM players WHERE id = ? AND tournament_id = ?', [req.params.playerId, t.id]);
+    const b = req.body || {};
+    const incomingPhotoRaw = b.photo_url !== undefined ? String(b.photo_url || '').trim() : undefined;
+    const isReplacingPhoto = incomingPhotoRaw !== undefined && !incomingPhotoRaw.startsWith('/api/media/');
+
+    const p = await queryOne(
+      isReplacingPhoto
+        ? 'SELECT id, lot_number, name, phone, place, category, jersey_size, jersey_name, jersey_number, photo_url, photo_hash, auction_set, base_price, has_custom_base_price, payment_status, approval_status, stats_text, custom_fields_json FROM players WHERE id = ? AND tournament_id = ?'
+        : 'SELECT id, lot_number, name, phone, place, category, jersey_size, jersey_name, jersey_number, auction_set, base_price, has_custom_base_price, payment_status, approval_status, stats_text, custom_fields_json FROM players WHERE id = ? AND tournament_id = ?',
+      [req.params.playerId, t.id]
+    );
     if (!p) return res.status(404).json({ error: 'Player not found.' });
 
-    const b = req.body || {};
     const nextApproval =
       b.approval_status && ['PENDING', 'APPROVED', 'REJECTED'].includes(String(b.approval_status).toUpperCase())
         ? String(b.approval_status).toUpperCase()
@@ -2242,8 +2255,9 @@ export function createApiRouter({ broadcastTournament }) {
         ? JSON.stringify(sanitizeCustomFieldValues(b.custom_fields))
         : p.custom_fields_json || '{}';
 
-    const nextPhotoUrl =
-      b.photo_url !== undefined ? resolveUpdatedImageUrl(b.photo_url, p.photo_url, sanitizeImageUrl) : p.photo_url;
+    const nextPhotoUrl = isReplacingPhoto
+      ? resolveUpdatedImageUrl(b.photo_url, p.photo_url, sanitizeImageUrl)
+      : undefined;
 
     const nextSet = b.auction_set !== undefined ? String(b.auction_set) : p.auction_set;
     const defaultPriceForSet = getSetBasePrice(t, nextSet, t.base_bid);
@@ -2264,35 +2278,65 @@ export function createApiRouter({ broadcastTournament }) {
       nextBasePrice = defaultPriceForSet;
     }
 
-    await execute(
-      `
-      UPDATE players SET
-        lot_number = ?, name = ?, phone = ?, place = ?, category = ?,
-        jersey_size = ?, jersey_name = ?, jersey_number = ?, photo_url = ?, photo_hash = ?,
-        auction_set = ?, base_price = ?, has_custom_base_price = ?, payment_status = ?, approval_status = ?, stats_text = ?, custom_fields_json = ?
-      WHERE id = ?
-    `,
-      [
-        lotNumber,
-        b.name !== undefined ? String(b.name).trim().toUpperCase() || p.name : p.name,
-        b.phone !== undefined ? normalizePhone(b.phone) : p.phone,
-        b.place !== undefined ? String(b.place).toUpperCase() : p.place,
-        b.category !== undefined ? String(b.category).toUpperCase() : p.category,
-        b.jersey_size !== undefined ? String(b.jersey_size) : p.jersey_size,
-        b.jersey_name !== undefined ? String(b.jersey_name).toUpperCase() : p.jersey_name,
-        b.jersey_number !== undefined ? String(b.jersey_number) : p.jersey_number,
-        nextPhotoUrl,
-        mediaDigest(nextPhotoUrl),
-        nextSet,
-        nextBasePrice,
-        nextHasCustomBase,
-        nextPaymentStatus,
-        nextApproval,
-        b.stats_text !== undefined ? String(b.stats_text) : p.stats_text,
-        nextCustomFieldsJson,
-        p.id,
-      ]
-    );
+    if (isReplacingPhoto) {
+      await execute(
+        `
+        UPDATE players SET
+          lot_number = ?, name = ?, phone = ?, place = ?, category = ?,
+          jersey_size = ?, jersey_name = ?, jersey_number = ?, photo_url = ?, photo_hash = ?,
+          auction_set = ?, base_price = ?, has_custom_base_price = ?, payment_status = ?, approval_status = ?, stats_text = ?, custom_fields_json = ?
+        WHERE id = ?
+      `,
+        [
+          lotNumber,
+          b.name !== undefined ? String(b.name).trim().toUpperCase() || p.name : p.name,
+          b.phone !== undefined ? normalizePhone(b.phone) : p.phone,
+          b.place !== undefined ? String(b.place).toUpperCase() : p.place,
+          b.category !== undefined ? String(b.category).toUpperCase() : p.category,
+          b.jersey_size !== undefined ? String(b.jersey_size) : p.jersey_size,
+          b.jersey_name !== undefined ? String(b.jersey_name).toUpperCase() : p.jersey_name,
+          b.jersey_number !== undefined ? String(b.jersey_number) : p.jersey_number,
+          nextPhotoUrl,
+          mediaDigest(nextPhotoUrl),
+          nextSet,
+          nextBasePrice,
+          nextHasCustomBase,
+          nextPaymentStatus,
+          nextApproval,
+          b.stats_text !== undefined ? String(b.stats_text) : p.stats_text,
+          nextCustomFieldsJson,
+          p.id,
+        ]
+      );
+    } else {
+      await execute(
+        `
+        UPDATE players SET
+          lot_number = ?, name = ?, phone = ?, place = ?, category = ?,
+          jersey_size = ?, jersey_name = ?, jersey_number = ?,
+          auction_set = ?, base_price = ?, has_custom_base_price = ?, payment_status = ?, approval_status = ?, stats_text = ?, custom_fields_json = ?
+        WHERE id = ?
+      `,
+        [
+          lotNumber,
+          b.name !== undefined ? String(b.name).trim().toUpperCase() || p.name : p.name,
+          b.phone !== undefined ? normalizePhone(b.phone) : p.phone,
+          b.place !== undefined ? String(b.place).toUpperCase() : p.place,
+          b.category !== undefined ? String(b.category).toUpperCase() : p.category,
+          b.jersey_size !== undefined ? String(b.jersey_size) : p.jersey_size,
+          b.jersey_name !== undefined ? String(b.jersey_name).toUpperCase() : p.jersey_name,
+          b.jersey_number !== undefined ? String(b.jersey_number) : p.jersey_number,
+          nextSet,
+          nextBasePrice,
+          nextHasCustomBase,
+          nextPaymentStatus,
+          nextApproval,
+          b.stats_text !== undefined ? String(b.stats_text) : p.stats_text,
+          nextCustomFieldsJson,
+          p.id,
+        ]
+      );
+    }
 
     const actionType =
       b.payment_status && nextPaymentStatus !== p.payment_status
@@ -2346,9 +2390,17 @@ export function createApiRouter({ broadcastTournament }) {
     const upperMode = String(mode || t.avail_mode || 'NEXT').toUpperCase();
     let chosen = null;
 
+    const selectPlayerCols = isPostgres
+      ? `id, lot_number, name, category, auction_status, auction_set,
+         CASE WHEN photo_url LIKE 'data:%' THEN '' ELSE photo_url END AS photo_url_raw,
+         CASE WHEN photo_hash IS NOT NULL AND photo_hash != '' THEN photo_hash WHEN photo_url LIKE 'data:%' THEN SUBSTR(MD5(photo_url), 1, 12) ELSE '' END AS photo_hash`
+      : `id, lot_number, name, category, auction_status, auction_set,
+         CASE WHEN photo_url LIKE 'data:%' THEN '' ELSE photo_url END AS photo_url_raw,
+         photo_hash`;
+
     if (playerId) {
       chosen = await queryOne(
-        "SELECT * FROM players WHERE id = ? AND tournament_id = ? AND approval_status = 'APPROVED'",
+        `SELECT ${selectPlayerCols} FROM players WHERE id = ? AND tournament_id = ? AND approval_status = 'APPROVED'`,
         [playerId, t.id]
       );
       if (!chosen) return res.status(404).json({ error: 'Approved player not found.' });
@@ -2361,11 +2413,11 @@ export function createApiRouter({ broadcastTournament }) {
     } else {
       const pool = auctionSet
         ? await queryAll(
-            "SELECT * FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'YET_TO_CALL' AND auction_set = ? ORDER BY lot_number ASC, id ASC",
+            `SELECT ${selectPlayerCols} FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'YET_TO_CALL' AND auction_set = ? ORDER BY lot_number ASC, id ASC`,
             [t.id, auctionSet]
           )
         : await queryAll(
-            "SELECT * FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'YET_TO_CALL' ORDER BY lot_number ASC, id ASC",
+            `SELECT ${selectPlayerCols} FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'YET_TO_CALL' ORDER BY lot_number ASC, id ASC`,
             [t.id]
           );
 
@@ -2384,6 +2436,16 @@ export function createApiRouter({ broadcastTournament }) {
       }
     }
 
+    const revealPhotoUrl =
+      chosen.photo_url_raw ||
+      buildMediaUrl({
+        kind: 'player',
+        tournamentId: t.id,
+        recordId: chosen.id,
+        field: 'photo',
+        digest: chosen.photo_hash,
+      });
+
     const revealEvent =
       upperMode === 'DRAW' || upperMode === 'CONFETTI' || upperMode === 'TOSS'
         ? JSON.stringify({
@@ -2395,7 +2457,7 @@ export function createApiRouter({ broadcastTournament }) {
             playerName: chosen.name,
             playerCategory: chosen.category,
             lotNumber: chosen.lot_number,
-            photoUrl: String(chosen.photo_url || '').startsWith('data:') ? '' : chosen.photo_url,
+            photoUrl: revealPhotoUrl,
             timestamp: new Date().toISOString(),
           })
         : null;
@@ -2533,19 +2595,18 @@ export function createApiRouter({ broadcastTournament }) {
     }
 
     const snap = await getTournamentSnapshot(t.code, { includeOrganizerPrivate: true });
-    const teamSnap = snap.teams.find((tm) => tm.id === requestedTeamId);
-    if (!teamSnap) return res.status(400).json({ error: 'Invalid team.' });
-    if (teamSnap.isSquadFull) {
-      return res.status(400).json({ error: `${teamSnap.name} squad is already full.` });
+    const team = snap.teams.find((tm) => tm.id === requestedTeamId);
+    if (!team) return res.status(400).json({ error: 'Invalid team.' });
+    if (team.isSquadFull) {
+      return res.status(400).json({ error: `${team.name} squad is already full.` });
     }
 
-    const player = await queryOne('SELECT * FROM players WHERE id = ? AND tournament_id = ?', [t.active_player_id, t.id]);
-    const team = await queryOne('SELECT * FROM teams WHERE id = ? AND tournament_id = ?', [requestedTeamId, t.id]);
-    if (!player || !team) return res.status(400).json({ error: 'Invalid player or team.' });
+    const player = snap.players.find((p) => p.id === t.active_player_id);
+    if (!player) return res.status(400).json({ error: 'Invalid player or team.' });
 
     const soldPrice = zeroAmount ? 0 : Math.max(0, Number(t.current_bid || 0));
-    if (soldPrice > teamSnap.remainingPurse) {
-      return res.status(400).json({ error: `${team.name} only has ${teamSnap.remainingPurse} remaining in purse.` });
+    if (soldPrice > team.remainingPurse) {
+      return res.status(400).json({ error: `${team.name} only has ${team.remainingPurse} remaining in purse.` });
     }
 
     await execute(
@@ -2558,7 +2619,8 @@ export function createApiRouter({ broadcastTournament }) {
     }
 
     if (assignedRole === 'OWNER' || assignedRole === 'ICON') {
-      const rawPhoto = String(player.photo_url || '');
+      const rawPlayerRow = await queryOne('SELECT photo_url FROM players WHERE id = ? AND tournament_id = ?', [player.id, t.id]);
+      const rawPhoto = String(rawPlayerRow?.photo_url || '');
       if (assignedRole === 'OWNER') {
         await execute(
           "UPDATE teams SET owner_name = ?, owner_image_url = CASE WHEN ? != '' THEN ? ELSE owner_image_url END WHERE id = ?",
@@ -2615,11 +2677,11 @@ export function createApiRouter({ broadcastTournament }) {
     const requestedId = req.body?.playerId ? Number(req.body.playerId) : null;
     const soldPlayer = requestedId
       ? await queryOne(
-          "SELECT * FROM players WHERE id = ? AND tournament_id = ? AND auction_status = 'SOLD'",
+          "SELECT id, lot_number, name, sold_team_id FROM players WHERE id = ? AND tournament_id = ? AND auction_status = 'SOLD'",
           [requestedId, t.id]
         )
       : await queryOne(
-          "SELECT * FROM players WHERE tournament_id = ? AND auction_status = 'SOLD' ORDER BY sold_at DESC, id DESC LIMIT 1",
+          "SELECT id, lot_number, name, sold_team_id FROM players WHERE tournament_id = ? AND auction_status = 'SOLD' ORDER BY sold_at DESC, id DESC LIMIT 1",
           [t.id]
         );
 
@@ -2682,11 +2744,31 @@ export function createApiRouter({ broadcastTournament }) {
     if (!requireAuctionApproved(t, res)) return;
     if (!t.active_player_id) return res.status(400).json({ error: 'No active player on stage.' });
 
-    const player = await queryOne('SELECT * FROM players WHERE id = ? AND tournament_id = ?', [t.active_player_id, t.id]);
-    await execute("UPDATE players SET auction_status = 'UNSOLD', is_retained = 0, sold_price = 0, sold_team_id = NULL, sold_at = NULL WHERE id = ?", [
+    const playerSelectSql = isPostgres
+      ? `SELECT id, lot_number, name, category,
+                CASE WHEN photo_url LIKE 'data:%' THEN '' ELSE photo_url END AS photo_url_raw,
+                CASE WHEN photo_hash IS NOT NULL AND photo_hash != '' THEN photo_hash WHEN photo_url LIKE 'data:%' THEN SUBSTR(MD5(photo_url), 1, 12) ELSE '' END AS photo_hash
+         FROM players WHERE id = ? AND tournament_id = ?`
+      : `SELECT id, lot_number, name, category,
+                CASE WHEN photo_url LIKE 'data:%' THEN '' ELSE photo_url END AS photo_url_raw,
+                photo_hash
+         FROM players WHERE id = ? AND tournament_id = ?`;
+    const player = await queryOne(playerSelectSql, [t.active_player_id, t.id]);
+    if (!player) return res.status(404).json({ error: 'Active player not found.' });
+    await execute("UPDATE players SET auction_status = 'UNSOLD', is_retained = 0, assigned_role = '', sold_price = 0, sold_team_id = NULL, sold_at = NULL WHERE id = ?", [
       player.id,
     ]);
     await execute('DELETE FROM bids WHERE tournament_id = ? AND player_id = ?', [t.id, player.id]);
+
+    const unsoldPhotoUrl =
+      player.photo_url_raw ||
+      buildMediaUrl({
+        kind: 'player',
+        tournamentId: t.id,
+        recordId: player.id,
+        field: 'photo',
+        digest: player.photo_hash,
+      });
 
     const lastEvent = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -2695,7 +2777,7 @@ export function createApiRouter({ broadcastTournament }) {
       playerName: player.name,
       playerCategory: player.category,
       lotNumber: player.lot_number,
-      photoUrl: String(player.photo_url || '').startsWith('data:') ? '' : player.photo_url,
+      photoUrl: unsoldPhotoUrl,
       timestamp: new Date().toISOString(),
     };
 
@@ -2935,7 +3017,7 @@ export function createApiRouter({ broadcastTournament }) {
   // ---------------- DEVELOPER SUPER ADMIN CONSOLE ----------------
   async function buildSuperAdminOverview(adminUser) {
     const [allTournaments, allUsers, storageStats] = await Promise.all([
-      queryAll('SELECT * FROM tournaments ORDER BY created_at DESC, id DESC'),
+      getTournamentsMediaSafeRows(),
       queryAll('SELECT id, name, phone, email, created_at FROM users ORDER BY id DESC'),
       getStorageStats(),
     ]);

@@ -1099,6 +1099,33 @@ export function canAccessTournamentViewer(tournament, { isOrganizer = false, sha
   return false;
 }
 
+function pgMediaProj(col) {
+  return `CASE WHEN ${col} LIKE 'data:%' THEN '' ELSE ${col} END AS ${col}, CASE WHEN ${col} LIKE 'data:%' THEN SUBSTR(MD5(${col}), 1, 12) ELSE '' END AS ${col}_digest`;
+}
+
+const TOURNAMENT_META_COLS = `
+  id, code, name, sport, status, date_time, auction_date_time, venue, currency_symbol,
+  max_teams, max_players, budget_per_team, base_bid, bid_increment,
+  increment_rules_json, auction_sets_json, set_base_prices_json, min_squad_size, max_squad_size,
+  payment_required, registration_fee, upi_id, upi_payee_name, upi_phone,
+  auctioneer_name, sponsor_config_json, prize_pool, match_format, helpline, organiser_whatsapp,
+  avail_mode, shot_clock_seconds, bid_deadline_at, paddle_mode, paddle_requests_json,
+  owner_user_id, panel_invite_token, visibility, share_access_token,
+  registration_locked, registration_deadline, registration_lock_on_max, registration_cap_basis,
+  registration_form_json, groups_data_json, ui_theme, card_theme, sync_version,
+  auction_approved, registration_approved, crowd_saver_mode,
+  active_player_id, current_bid, leading_team_id, last_event_json, created_at
+`;
+
+const PG_TOURNAMENT_MEDIA_SAFE_COLS = `
+  ${TOURNAMENT_META_COLS},
+  sponsors_json,
+  ${pgMediaProj('logo_url')},
+  ${pgMediaProj('banner_url')},
+  ${pgMediaProj('upi_qr_url')},
+  ${pgMediaProj('auctioneer_image_url')}
+`;
+
 function rewriteTournamentMediaFields(tournament, sponsorsList) {
   const tid = tournament.id;
   return {
@@ -1108,6 +1135,7 @@ function rewriteTournamentMediaFields(tournament, sponsorsList) {
       recordId: tid,
       field: 'logo',
       rawUrl: tournament.logo_url,
+      digest: tournament.logo_url_digest || '',
     }),
     banner_url: buildMediaUrl({
       kind: 'tournament',
@@ -1115,6 +1143,7 @@ function rewriteTournamentMediaFields(tournament, sponsorsList) {
       recordId: tid,
       field: 'banner',
       rawUrl: tournament.banner_url,
+      digest: tournament.banner_url_digest || '',
     }),
     upi_qr_url: buildMediaUrl({
       kind: 'tournament',
@@ -1122,6 +1151,7 @@ function rewriteTournamentMediaFields(tournament, sponsorsList) {
       recordId: tid,
       field: 'upi_qr',
       rawUrl: tournament.upi_qr_url,
+      digest: tournament.upi_qr_url_digest || '',
     }),
     auctioneer_image_url: buildMediaUrl({
       kind: 'tournament',
@@ -1129,6 +1159,7 @@ function rewriteTournamentMediaFields(tournament, sponsorsList) {
       recordId: tid,
       field: 'auctioneer_image',
       rawUrl: tournament.auctioneer_image_url,
+      digest: tournament.auctioneer_image_url_digest || '',
     }),
     sponsors: (Array.isArray(sponsorsList) ? sponsorsList : []).map((sp) => ({
       ...sp,
@@ -1141,6 +1172,13 @@ function rewriteTournamentMediaFields(tournament, sponsorsList) {
       }),
     })),
   };
+}
+
+export async function getTournamentsMediaSafeRows() {
+  if (!isPostgres) {
+    return queryAll('SELECT * FROM tournaments ORDER BY created_at DESC, id DESC');
+  }
+  return queryAll(`SELECT ${PG_TOURNAMENT_MEDIA_SAFE_COLS} FROM tournaments ORDER BY created_at DESC, id DESC`);
 }
 
 // Short-lived per-process caches eliminate repeated multi-MB Postgres egress across polls/viewers
@@ -1170,7 +1208,7 @@ export async function listTournaments(viewerUser = null) {
   }
 
   const [rows, teamCounts, playerStats] = await Promise.all([
-    queryAll('SELECT * FROM tournaments ORDER BY created_at DESC, id DESC'),
+    getTournamentsMediaSafeRows(),
     queryAll('SELECT tournament_id, COUNT(*) AS c FROM teams GROUP BY tournament_id'),
     queryAll(
       `SELECT tournament_id,
@@ -1222,6 +1260,10 @@ export async function listTournaments(viewerUser = null) {
         last_event_json: _lastEv,
         groups_data_json: _groupsRaw,
         sponsors_json: _spRaw,
+        logo_url_digest: _ld,
+        banner_url_digest: _bd,
+        upi_qr_url_digest: _ud,
+        auctioneer_image_url_digest: _ad,
         ...safe
       } = t;
       const parsedSponsors = parseJsonSafe(t.sponsors_json, []);
@@ -1261,12 +1303,23 @@ export async function getTournamentLightByCode(code) {
   );
 }
 
+export async function getTournamentMetaByCode(code) {
+  return queryOne(`SELECT ${TOURNAMENT_META_COLS} FROM tournaments WHERE UPPER(code) = UPPER(?)`, [code]);
+}
+
+export async function getTournamentMediaSafeByCode(code) {
+  if (!isPostgres) {
+    return getTournamentByCode(code);
+  }
+  return queryOne(`SELECT ${PG_TOURNAMENT_MEDIA_SAFE_COLS} FROM tournaments WHERE UPPER(code) = UPPER(?)`, [code]);
+}
+
 export async function getTournamentByCode(code) {
   return queryOne('SELECT * FROM tournaments WHERE UPPER(code) = UPPER(?)', [code]);
 }
 
 export async function getTournamentSnapshot(code, { includeOrganizerPrivate = false } = {}) {
-  const tournament = await getTournamentByCode(code);
+  const tournament = await getTournamentMediaSafeByCode(code);
   if (!tournament) return null;
 
   const syncVer = Number(tournament.sync_version || 1);
@@ -1276,10 +1329,29 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     return cached;
   }
 
-  const [teams, allPlayers, creator, organizers, auditLogs, bidWarRow] = await Promise.all([
-    queryAll('SELECT * FROM teams WHERE tournament_id = ? ORDER BY id ASC', [tournament.id]),
-    queryAll(
-      `SELECT id, tournament_id, lot_number, player_code, name, phone, place, category,
+  const teamSelectSql = isPostgres
+    ? `SELECT id, tournament_id, name, short_name, color, owner_name, co_owner_name,
+              sponsor_name, icon_name, icon_role, paddle_token, budget, created_at,
+              ${pgMediaProj('logo_url')},
+              ${pgMediaProj('owner_image_url')},
+              ${pgMediaProj('co_owner_image_url')},
+              ${pgMediaProj('sponsor_logo_url')},
+              ${pgMediaProj('icon_image_url')}
+       FROM teams WHERE tournament_id = ? ORDER BY id ASC`
+    : 'SELECT * FROM teams WHERE tournament_id = ? ORDER BY id ASC';
+
+  const playerSelectSql = isPostgres
+    ? `SELECT id, tournament_id, lot_number, player_code, name, phone, place, category,
+              jersey_size, jersey_name, jersey_number,
+              CASE WHEN photo_url LIKE 'data:%' THEN '' ELSE photo_url END AS photo_url_raw,
+              CASE WHEN photo_hash IS NOT NULL AND photo_hash != '' THEN photo_hash WHEN photo_url LIKE 'data:%' THEN SUBSTR(MD5(photo_url), 1, 12) ELSE '' END AS photo_hash,
+              CASE WHEN payment_screenshot_url LIKE 'data:%' THEN '' ELSE payment_screenshot_url END AS payment_url_raw,
+              CASE WHEN payment_screenshot_url != '' THEN 1 ELSE 0 END AS has_payment_proof,
+              CASE WHEN payment_hash IS NOT NULL AND payment_hash != '' THEN payment_hash WHEN payment_screenshot_url LIKE 'data:%' THEN SUBSTR(MD5(payment_screenshot_url), 1, 12) ELSE '' END AS payment_hash,
+              payment_status, approval_status, auction_status, auction_set, base_price, has_custom_base_price,
+              sold_price, sold_team_id, sold_at, is_retained, assigned_role, stats_text, custom_fields_json, created_at
+       FROM players WHERE tournament_id = ? ORDER BY lot_number ASC, id ASC`
+    : `SELECT id, tournament_id, lot_number, player_code, name, phone, place, category,
               jersey_size, jersey_name, jersey_number,
               CASE WHEN photo_url LIKE 'data:%' AND (photo_hash IS NULL OR photo_hash = '') THEN photo_url WHEN photo_url LIKE 'data:%' THEN '' ELSE photo_url END AS photo_url_raw,
               photo_hash,
@@ -1288,9 +1360,11 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
               payment_hash,
               payment_status, approval_status, auction_status, auction_set, base_price, has_custom_base_price,
               sold_price, sold_team_id, sold_at, is_retained, assigned_role, stats_text, custom_fields_json, created_at
-       FROM players WHERE tournament_id = ? ORDER BY lot_number ASC, id ASC`,
-      [tournament.id]
-    ),
+       FROM players WHERE tournament_id = ? ORDER BY lot_number ASC, id ASC`;
+
+  const [teams, allPlayers, creator, organizers, auditLogs, bidWarRow] = await Promise.all([
+    queryAll(teamSelectSql, [tournament.id]),
+    queryAll(playerSelectSql, [tournament.id]),
     queryOne('SELECT phone FROM users WHERE id = ?', [tournament.owner_user_id]),
     includeOrganizerPrivate
       ? queryAll(
@@ -1345,14 +1419,22 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
   const enrichedTeams = teams.map((team) => {
     const squad = playersByTeam.get(team.id) || [];
     const financials = computeTeamFinancials(tournament, team, squad);
-    const { paddle_token, ...publicTeam } = team;
+    const {
+      paddle_token,
+      logo_url_digest,
+      owner_image_url_digest,
+      co_owner_image_url_digest,
+      sponsor_logo_url_digest,
+      icon_image_url_digest,
+      ...publicTeam
+    } = team;
     return {
       ...publicTeam,
-      logo_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'logo', rawUrl: team.logo_url }),
-      owner_image_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'owner_image', rawUrl: team.owner_image_url }),
-      co_owner_image_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'co_owner_image', rawUrl: team.co_owner_image_url }),
-      sponsor_logo_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'sponsor_logo', rawUrl: team.sponsor_logo_url }),
-      icon_image_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'icon_image', rawUrl: team.icon_image_url }),
+      logo_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'logo', rawUrl: team.logo_url, digest: logo_url_digest || '' }),
+      owner_image_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'owner_image', rawUrl: team.owner_image_url, digest: owner_image_url_digest || '' }),
+      co_owner_image_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'co_owner_image', rawUrl: team.co_owner_image_url, digest: co_owner_image_url_digest || '' }),
+      sponsor_logo_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'sponsor_logo', rawUrl: team.sponsor_logo_url, digest: sponsor_logo_url_digest || '' }),
+      icon_image_url: buildMediaUrl({ kind: 'team', tournamentId: tournament.id, recordId: team.id, field: 'icon_image', rawUrl: team.icon_image_url, digest: icon_image_url_digest || '' }),
       ...(includeOrganizerPrivate ? { paddle_token } : {}),
       ...financials,
       squad: squad.map((p) => ({
@@ -1575,6 +1657,10 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     last_event_json: _rawLastEv,
     groups_data_json: _rawGroups,
     sponsors_json: _rawSponsors,
+    logo_url_digest: _rawLogoDig,
+    banner_url_digest: _rawBannerDig,
+    upi_qr_url_digest: _rawUpiDig,
+    auctioneer_image_url_digest: _rawAucDig,
     ...safeTournament
   } = tournament;
   const parsedSponsors = parseJsonSafe(tournament.sponsors_json, []);
