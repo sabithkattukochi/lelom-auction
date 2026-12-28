@@ -181,6 +181,7 @@ export function AuctioneerConsole() {
 
   // Teams tab state
   const [teamForm, setTeamForm] = useState(emptyTeamForm);
+  const [editTeamForm, setEditTeamForm] = useState(null);
 
   // Tournament Info tab state
   const [infoSection, setInfoSection] = useState('BASIC'); // BASIC | AUCTION | PLAYER_FORM | SPONSORS | PRIVACY | GROUPS
@@ -542,7 +543,7 @@ export function AuctioneerConsole() {
 
   // Stage keyboard shortcuts: N = Next, S = Sold, U = Unsold, Z = Undo Bid, 1-9 = Bid for Team #1..9
   useEffect(() => {
-    if (!isOrganizer || tab !== 'STAGE' || showPlayerModal || showBulkImport || retainTarget || cropJob || approvalLockModal || showCardsPdfModal) return undefined;
+    if (!isOrganizer || tab !== 'STAGE' || showPlayerModal || editTeamForm || showBulkImport || retainTarget || cropJob || approvalLockModal || showCardsPdfModal) return undefined;
     function onKeyDown(e) {
       const tag = String(e.target?.tagName || '').toUpperCase();
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
@@ -577,27 +578,243 @@ export function AuctioneerConsole() {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  async function handleSaveTeam(e) {
-    e.preventDefault();
-    const trimmedName = String(teamForm.name || '').trim();
+  function openEditTeam(tm) {
+    if (!tm) return;
+    const validHexColor = /^#[0-9a-fA-F]{6}$/.test(String(tm.color || '')) ? tm.color : '#10b981';
+    setActionError('');
+    setEditTeamForm({
+      id: tm.id,
+      name: tm.name || '',
+      short_name: tm.short_name || '',
+      color: validHexColor,
+      logo_url: tm.logo_url || '',
+      owner_name: tm.owner_name || '',
+      owner_image_url: tm.owner_image_url || '',
+      co_owner_name: tm.co_owner_name || '',
+      co_owner_image_url: tm.co_owner_image_url || '',
+      sponsor_name: tm.sponsor_name || '',
+      sponsor_logo_url: tm.sponsor_logo_url || '',
+      icon_name: tm.icon_name || '',
+      icon_image_url: tm.icon_image_url || '',
+      icon_role: tm.icon_role || '',
+      budget: tm.budget ?? tournament?.budget_per_team ?? '',
+    });
+  }
+
+  async function saveTeamPayload(formState, onReset) {
+    const trimmedName = String(formState.name || '').trim();
     if (trimmedName.length < 2) {
       setActionError('Team name must be at least 2 characters.');
       return;
     }
     try {
       const payload = {
-        ...teamForm,
-        budget: teamForm.budget !== '' ? Number(teamForm.budget) : tournament.budget_per_team,
+        ...formState,
+        name: trimmedName,
+        budget: formState.budget !== '' && formState.budget !== null && formState.budget !== undefined
+          ? Number(formState.budget)
+          : tournament.budget_per_team,
       };
-      if (teamForm.id) {
-        await apiCall(`/teams/${teamForm.id}`, 'PATCH', payload);
+      if (formState.id) {
+        await apiCall(`/teams/${formState.id}`, 'PATCH', payload);
       } else {
         await apiCall('/teams', 'POST', payload);
       }
-      setTeamForm(emptyTeamForm);
+      onReset();
     } catch {
       // handled
     }
+  }
+
+  function handleSaveTeam(e) {
+    e.preventDefault();
+    saveTeamPayload(teamForm, () => setTeamForm(emptyTeamForm));
+  }
+
+  function handleUpdateTeamModal(e) {
+    e.preventDefault();
+    if (!editTeamForm) return;
+    saveTeamPayload(editTeamForm, () => setEditTeamForm(null));
+  }
+
+  function renderTeamFormFields(form, setForm) {
+    const setField = (key, value) => setForm((prev) => ({ ...(prev || emptyTeamForm), [key]: value }));
+    return (
+      <>
+        <div className="grid grid-cols-4 gap-2">
+          <div className="col-span-2">
+            <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Team Name *</label>
+            <input
+              required
+              value={form.name}
+              onChange={(e) => setField('name', e.target.value)}
+              placeholder="e.g. Royal Strikers"
+              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Short</label>
+            <input
+              maxLength={6}
+              value={form.short_name}
+              onChange={(e) => setField('short_name', e.target.value.toUpperCase())}
+              placeholder="RSK"
+              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-sm uppercase text-white"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Color</label>
+            <input
+              type="color"
+              value={/^#[0-9a-fA-F]{6}$/.test(String(form.color || '')) ? form.color : '#10b981'}
+              onChange={(e) => setField('color', e.target.value)}
+              className="h-9 w-full rounded-xl border border-slate-700 bg-slate-900 p-1 cursor-pointer"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Team Logo</label>
+            <div className="flex gap-1.5">
+              <input
+                value={form.logo_url}
+                onChange={(e) => setField('logo_url', e.target.value)}
+                placeholder="URL or upload"
+                className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
+              />
+              <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
+                <Upload className="h-3.5 w-3.5" />
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setField('logo_url', u), { aspect: '1:1', title: 'Adjust Team Logo' }, e)} />
+              </label>
+            </div>
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Team Purse</label>
+            <input
+              type="number"
+              value={form.budget}
+              onChange={(e) => setField('budget', e.target.value)}
+              placeholder={String(tournament.budget_per_team)}
+              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Owner Name</label>
+            <input
+              value={form.owner_name}
+              onChange={(e) => setField('owner_name', e.target.value)}
+              placeholder="Owner Name"
+              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Owner Image (Optional)</label>
+            <div className="flex gap-1.5">
+              <input
+                value={form.owner_image_url}
+                onChange={(e) => setField('owner_image_url', e.target.value)}
+                placeholder="URL or upload"
+                className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
+              />
+              <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
+                <Upload className="h-3.5 w-3.5" />
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setField('owner_image_url', u), { aspect: '4:5', title: 'Adjust Owner Photo' }, e)} />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Co-Owner Name (Optional)</label>
+            <input
+              value={form.co_owner_name}
+              onChange={(e) => setField('co_owner_name', e.target.value)}
+              placeholder="Co-Owner Name"
+              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Co-Owner Image (Optional)</label>
+            <div className="flex gap-1.5">
+              <input
+                value={form.co_owner_image_url}
+                onChange={(e) => setField('co_owner_image_url', e.target.value)}
+                placeholder="URL or upload"
+                className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
+              />
+              <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
+                <Upload className="h-3.5 w-3.5" />
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setField('co_owner_image_url', u), { aspect: '4:5', title: 'Adjust Co-Owner Photo' }, e)} />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Team Sponsor (Optional)</label>
+            <input
+              value={form.sponsor_name}
+              onChange={(e) => setField('sponsor_name', e.target.value)}
+              placeholder="Sponsor Name"
+              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Sponsor Logo (Optional)</label>
+            <div className="flex gap-1.5">
+              <input
+                value={form.sponsor_logo_url}
+                onChange={(e) => setField('sponsor_logo_url', e.target.value)}
+                placeholder="URL or upload"
+                className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
+              />
+              <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
+                <Upload className="h-3.5 w-3.5" />
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setField('sponsor_logo_url', u), { aspect: '1:1', title: 'Adjust Sponsor Logo' }, e)} />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-amber-400/20 bg-amber-400/5 p-3 space-y-2">
+          <div className="text-[11px] font-black uppercase tracking-wider text-amber-300">
+            Icon / Captain (Optional)
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              value={form.icon_name}
+              onChange={(e) => setField('icon_name', e.target.value)}
+              placeholder="Icon / Captain Name"
+              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+            />
+            <input
+              value={form.icon_role}
+              onChange={(e) => setField('icon_role', e.target.value)}
+              placeholder="Role (e.g. Captain / Allrounder)"
+              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+            />
+          </div>
+          <div className="flex gap-1.5">
+            <input
+              value={form.icon_image_url}
+              onChange={(e) => setField('icon_image_url', e.target.value)}
+              placeholder="Icon / Captain Image URL or upload"
+              className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
+            />
+            <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
+              <Upload className="h-3.5 w-3.5" />
+              <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setField('icon_image_url', u), { aspect: '4:5', title: 'Adjust Icon / Captain Photo' }, e)} />
+            </label>
+          </div>
+        </div>
+      </>
+    );
   }
 
   async function handleSavePlayer(e) {
@@ -1991,188 +2208,22 @@ export function AuctioneerConsole() {
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="font-display text-xl font-black uppercase text-white">
-                    {teamForm.id ? 'Edit Team' : 'Add Team'}
+                    Add Team
                   </h3>
                   <div className="text-[10px] font-bold uppercase text-emerald-400">
                     Organiser Panel Only • Works Before &amp; During Live Auction
                   </div>
                 </div>
-                {teamForm.id && (
-                  <button type="button" onClick={() => setTeamForm(emptyTeamForm)} className="text-xs text-amber-400 underline cursor-pointer">
-                    Cancel Edit
-                  </button>
-                )}
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                <div className="col-span-2">
-                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Team Name *</label>
-                  <input
-                    required
-                    value={teamForm.name}
-                    onChange={(e) => setTeamForm({ ...teamForm, name: e.target.value })}
-                    placeholder="e.g. Royal Strikers"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Color</label>
-                  <input
-                    type="color"
-                    value={teamForm.color}
-                    onChange={(e) => setTeamForm({ ...teamForm, color: e.target.value })}
-                    className="h-9 w-full rounded-xl border border-slate-700 bg-slate-900 p-1 cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Team Logo</label>
-                  <div className="flex gap-1.5">
-                    <input
-                      value={teamForm.logo_url}
-                      onChange={(e) => setTeamForm({ ...teamForm, logo_url: e.target.value })}
-                      placeholder="URL or upload"
-                      className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
-                    />
-                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
-                      <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, logo_url: u })), { aspect: '1:1', title: 'Adjust Team Logo' }, e)} />
-                    </label>
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Team Purse</label>
-                  <input
-                    type="number"
-                    value={teamForm.budget}
-                    onChange={(e) => setTeamForm({ ...teamForm, budget: e.target.value })}
-                    placeholder={String(tournament.budget_per_team)}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Owner Name</label>
-                  <input
-                    value={teamForm.owner_name}
-                    onChange={(e) => setTeamForm({ ...teamForm, owner_name: e.target.value })}
-                    placeholder="Owner Name"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Owner Image (Optional)</label>
-                  <div className="flex gap-1.5">
-                    <input
-                      value={teamForm.owner_image_url}
-                      onChange={(e) => setTeamForm({ ...teamForm, owner_image_url: e.target.value })}
-                      placeholder="URL or upload"
-                      className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
-                    />
-                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
-                      <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, owner_image_url: u })), { aspect: '4:5', title: 'Adjust Owner Photo' }, e)} />
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Co-Owner Name (Optional)</label>
-                  <input
-                    value={teamForm.co_owner_name}
-                    onChange={(e) => setTeamForm({ ...teamForm, co_owner_name: e.target.value })}
-                    placeholder="Co-Owner Name"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Co-Owner Image (Optional)</label>
-                  <div className="flex gap-1.5">
-                    <input
-                      value={teamForm.co_owner_image_url}
-                      onChange={(e) => setTeamForm({ ...teamForm, co_owner_image_url: e.target.value })}
-                      placeholder="URL or upload"
-                      className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
-                    />
-                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
-                      <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, co_owner_image_url: u })), { aspect: '4:5', title: 'Adjust Co-Owner Photo' }, e)} />
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Team Sponsor (Optional)</label>
-                  <input
-                    value={teamForm.sponsor_name}
-                    onChange={(e) => setTeamForm({ ...teamForm, sponsor_name: e.target.value })}
-                    placeholder="Sponsor Name"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1">Sponsor Logo (Optional)</label>
-                  <div className="flex gap-1.5">
-                    <input
-                      value={teamForm.sponsor_logo_url}
-                      onChange={(e) => setTeamForm({ ...teamForm, sponsor_logo_url: e.target.value })}
-                      placeholder="URL or upload"
-                      className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
-                    />
-                    <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
-                      <Upload className="h-3.5 w-3.5" />
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, sponsor_logo_url: u })), { aspect: '1:1', title: 'Adjust Sponsor Logo' }, e)} />
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-amber-400/20 bg-amber-400/5 p-3 space-y-2">
-                <div className="text-[11px] font-black uppercase tracking-wider text-amber-300">
-                  Icon / Captain (Optional)
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    value={teamForm.icon_name}
-                    onChange={(e) => setTeamForm({ ...teamForm, icon_name: e.target.value })}
-                    placeholder="Icon / Captain Name"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                  />
-                  <input
-                    value={teamForm.icon_role}
-                    onChange={(e) => setTeamForm({ ...teamForm, icon_role: e.target.value })}
-                    placeholder="Role (e.g. Captain / Allrounder)"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
-                  />
-                </div>
-                <div className="flex gap-1.5">
-                  <input
-                    value={teamForm.icon_image_url}
-                    onChange={(e) => setTeamForm({ ...teamForm, icon_image_url: e.target.value })}
-                    placeholder="Icon / Captain Image URL or upload"
-                    className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white"
-                  />
-                  <label className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-amber-400 cursor-pointer">
-                    <Upload className="h-3.5 w-3.5" />
-                    <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0], (u) => setTeamForm((f) => ({ ...f, icon_image_url: u })), { aspect: '4:5', title: 'Adjust Icon / Captain Photo' }, e)} />
-                  </label>
-                </div>
-              </div>
+              {renderTeamFormFields(teamForm, setTeamForm)}
 
               <button
                 type="submit"
                 disabled={busy}
                 className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 py-2.5 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 cursor-pointer"
               >
-                <Plus className="h-4 w-4" /> {teamForm.id ? 'Update Team' : 'Add Team'}
+                <Plus className="h-4 w-4" /> Add Team
               </button>
             </form>
 
@@ -2214,6 +2265,7 @@ export function AuctioneerConsole() {
                   tournament={tournament}
                   teams={teams}
                   showExports={false}
+                  onEditTeam={openEditTeam}
                   cardThemeKey={tournament.card_theme}
                 />
               )}
@@ -2242,34 +2294,20 @@ export function AuctioneerConsole() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="relative z-10 flex items-center gap-1.5 shrink-0">
                       <button
-                        onClick={() =>
-                          setTeamForm({
-                            id: tm.id,
-                            name: tm.name,
-                            short_name: tm.short_name,
-                            color: tm.color,
-                            logo_url: tm.logo_url || '',
-                            owner_name: tm.owner_name || '',
-                            owner_image_url: tm.owner_image_url || '',
-                            co_owner_name: tm.co_owner_name || '',
-                            co_owner_image_url: tm.co_owner_image_url || '',
-                            sponsor_name: tm.sponsor_name || '',
-                            sponsor_logo_url: tm.sponsor_logo_url || '',
-                            icon_name: tm.icon_name || '',
-                            icon_image_url: tm.icon_image_url || '',
-                            icon_role: tm.icon_role || '',
-                            budget: tm.budget,
-                          })
-                        }
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-amber-400 cursor-pointer"
+                        type="button"
+                        onClick={() => openEditTeam(tm)}
+                        title="Edit Team"
+                        className="inline-flex items-center gap-1 rounded-xl border border-amber-400/40 bg-amber-400/10 px-2.5 py-1.5 text-[11px] font-black text-amber-300 hover:bg-amber-400/20 cursor-pointer"
                       >
-                        <Pencil className="h-4 w-4" />
+                        <Pencil className="h-3.5 w-3.5" /> Edit
                       </button>
                       <button
+                        type="button"
                         onClick={() => apiCall(`/teams/${tm.id}`, 'DELETE')}
-                        className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer"
+                        title="Delete Team"
+                        className="rounded-xl border border-slate-800 p-1.5 text-slate-400 hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -3586,6 +3624,55 @@ export function AuctioneerConsole() {
           </div>
         )}
       </main>
+
+      {/* Edit Team Modal */}
+      {editTeamForm && (
+        <div
+          onClick={() => setEditTeamForm(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleUpdateTeamModal}
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-3xl border border-slate-800 bg-[#131722] p-5 sm:p-6 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-2xl font-black uppercase text-white">Edit Team</h3>
+                <div className="text-[10px] font-bold uppercase text-amber-400">
+                  Update Team Name, Purse, Owner, Sponsor &amp; Icon
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditTeamForm(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {renderTeamFormFields(editTeamForm, setEditTeamForm)}
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={busy}
+                className="flex-1 rounded-xl bg-amber-400 py-3 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'Saving...' : 'Update Team'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditTeamForm(null)}
+                className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Add / Edit Player Modal */}
       {showPlayerModal && (

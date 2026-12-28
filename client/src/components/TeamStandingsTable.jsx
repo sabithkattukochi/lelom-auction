@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   ImageDown,
   MapPin,
+  Pencil,
   Shirt,
   Users,
   Wallet,
@@ -20,6 +21,7 @@ export function TeamStandingsTable({
   tournament,
   teams = [],
   onSelectPlayer = null,
+  onEditTeam = null,
   showExports = true,
   cardThemeKey = '',
 }) {
@@ -120,29 +122,54 @@ export function TeamStandingsTable({
                         style={{ width: `${spentPct}%` }}
                       />
                     </div>
-                    {showExports && (
+                    {(showExports || onEditTeam) && (
                       <div className="flex flex-wrap gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => downloadTeamExcel(tournament, tm)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-emerald-300 cursor-pointer"
-                        >
-                          <FileSpreadsheet className="h-3 w-3" /> Excel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => downloadTeamCsv(tournament, tm)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-amber-300 cursor-pointer"
-                        >
-                          <Download className="h-3 w-3" /> CSV
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => downloadTeamImage(tournament, tm)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-sky-300 cursor-pointer"
-                        >
-                          <ImageDown className="h-3 w-3" /> Squad PNG
-                        </button>
+                        {onEditTeam && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEditTeam(tm);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-400/15 px-2.5 py-1 text-[10px] font-black text-amber-300 cursor-pointer"
+                          >
+                            <Pencil className="h-3 w-3" /> Edit Team
+                          </button>
+                        )}
+                        {showExports && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                downloadTeamExcel(tournament, tm);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-emerald-300 cursor-pointer"
+                            >
+                              <FileSpreadsheet className="h-3 w-3" /> Excel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                downloadTeamCsv(tournament, tm);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-amber-300 cursor-pointer"
+                            >
+                              <Download className="h-3 w-3" /> CSV
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                downloadTeamImage(tournament, tm);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-sky-300 cursor-pointer"
+                            >
+                              <ImageDown className="h-3 w-3" /> Squad PNG
+                            </button>
+                          </>
+                        )}
                       </div>
                     )}
                     {tm.squad && tm.squad.length > 0 ? (
@@ -321,38 +348,54 @@ export function TeamStandingsTable({
                               </div>
                             </div>
 
-                            {showExports && (
+                            {(showExports || onEditTeam) && (
                               <div className="flex flex-wrap gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    downloadTeamExcel(tournament, tm);
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-emerald-300 hover:border-emerald-400 cursor-pointer"
-                                >
-                                  <FileSpreadsheet className="h-3 w-3" /> Excel
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    downloadTeamCsv(tournament, tm);
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-amber-300 hover:border-amber-400 cursor-pointer"
-                                >
-                                  <Download className="h-3 w-3" /> CSV
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    downloadTeamImage(tournament, tm);
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-sky-300 hover:border-sky-400 cursor-pointer"
-                                >
-                                  <ImageDown className="h-3 w-3" /> Squad PNG
-                                </button>
+                                {onEditTeam && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onEditTeam(tm);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-400/15 px-3 py-1.5 text-[10px] font-black text-amber-300 hover:bg-amber-400/25 cursor-pointer"
+                                  >
+                                    <Pencil className="h-3 w-3" /> Edit Team
+                                  </button>
+                                )}
+                                {showExports && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        downloadTeamExcel(tournament, tm);
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-emerald-300 hover:border-emerald-400 cursor-pointer"
+                                    >
+                                      <FileSpreadsheet className="h-3 w-3" /> Excel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        downloadTeamCsv(tournament, tm);
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-amber-300 hover:border-amber-400 cursor-pointer"
+                                    >
+                                      <Download className="h-3 w-3" /> CSV
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        downloadTeamImage(tournament, tm);
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-sky-300 hover:border-sky-400 cursor-pointer"
+                                    >
+                                      <ImageDown className="h-3 w-3" /> Squad PNG
+                                    </button>
+                                  </>
+                                )}
                               </div>
                             )}
                           </div>
