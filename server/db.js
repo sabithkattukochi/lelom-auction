@@ -21,6 +21,8 @@ import { buildMediaUrl, mediaDigest } from './media.js';
 const { Pool, Client } = pg;
 
 const PG_URL =
+  process.env.NEW_DATABASE_URL ||
+  process.env.NEW_POSTGRES_URL ||
   process.env.NEON_SABI_POSTGRES_URL ||
   process.env.NEON_SABI_DATABASE_URL ||
   process.env.NEON_SABI_POSTGRES_PRISMA_URL ||
@@ -28,11 +30,12 @@ const PG_URL =
   process.env.POSTGRES_URL ||
   process.env.DATABASE_URL ||
   process.env.POSTGRES_PRISMA_URL ||
-  process.env.NEW_DATABASE_URL ||
-  process.env.NEW_POSTGRES_URL ||
   '';
 
 const PG_DIRECT_URL =
+  process.env.NEW_DATABASE_URL_UNPOOLED ||
+  process.env.NEW_POSTGRES_URL_NON_POOLING ||
+  process.env.NEW_DATABASE_URL ||
   process.env.NEON_SABI_POSTGRES_URL_NON_POOLING ||
   process.env.NEON_SABI_DATABASE_URL_UNPOOLED ||
   process.env.NEON_SABI_DATABASE_URL ||
@@ -40,9 +43,6 @@ const PG_DIRECT_URL =
   process.env.DATABASE_URL_UNPOOLED ||
   process.env.DATABASE_URL ||
   process.env.POSTGRES_URL ||
-  process.env.NEW_DATABASE_URL_UNPOOLED ||
-  process.env.NEW_POSTGRES_URL_NON_POOLING ||
-  process.env.NEW_DATABASE_URL ||
   PG_URL;
 
 function hasSeparateNewTargetDb() {
