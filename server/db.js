@@ -1078,7 +1078,8 @@ function normalizeSponsorConfig(raw) {
   const placements = Array.isArray(obj?.placements)
     ? obj.placements.map((p) => String(p).toUpperCase()).filter(Boolean)
     : ['INFO'];
-  return { mode, placements };
+  const showAuctioneerOnHome = obj?.showAuctioneerOnHome === undefined ? true : Boolean(obj.showAuctioneerOnHome);
+  return { mode, placements, showAuctioneerOnHome };
 }
 
 export function normalizeVisibility(raw) {

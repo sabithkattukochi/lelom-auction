@@ -719,6 +719,27 @@ export function HomePortal() {
                         </div>
 
                         <SponsorDisplay tournament={t} placement="HOME" variant="mini" className="mt-3" />
+
+                        {t.sponsor_config?.showAuctioneerOnHome !== false && (t.auctioneer_name || t.auctioneer_image_url) && (
+                          <div className="mt-3 flex items-center gap-3 rounded-2xl border border-amber-400/30 bg-[#0d1018] px-3 py-2">
+                            {t.auctioneer_image_url && (
+                              <img
+                                src={t.auctioneer_image_url}
+                                alt={t.auctioneer_name || 'Auctioneer'}
+                                loading="lazy"
+                                className="h-10 w-10 rounded-xl object-contain bg-slate-950 border border-amber-400/40 shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="text-[9px] font-black uppercase tracking-widest text-amber-400">
+                                Official Auctioneer
+                              </div>
+                              <div className="text-xs font-extrabold uppercase text-white truncate">
+                                {t.auctioneer_name || 'Tournament Auctioneer'}
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
 

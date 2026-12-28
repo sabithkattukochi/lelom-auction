@@ -627,6 +627,29 @@ export function TournamentViewPage() {
                 </div>
               </div>
             )}
+            {tournament.sponsor_config?.showAuctioneerOnHome !== false &&
+              (tournament.auctioneer_name || tournament.auctioneer_image_url) && (
+                <div className="rounded-3xl border border-amber-400/30 bg-[#131722] p-4 flex items-center gap-4">
+                  {tournament.auctioneer_image_url && (
+                    <img
+                      src={tournament.auctioneer_image_url}
+                      alt={tournament.auctioneer_name || 'Official Auctioneer'}
+                      className="h-16 w-16 rounded-2xl object-contain bg-slate-950 border border-amber-400/50 shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-black uppercase tracking-widest text-amber-400">
+                      Official Auctioneer
+                    </div>
+                    <div className="font-display text-2xl font-black uppercase text-white truncate">
+                      {tournament.auctioneer_name || 'Tournament Auctioneer'}
+                    </div>
+                    {scheduleInfo.auctionVenue && (
+                      <div className="text-xs text-slate-400 truncate mt-0.5">{scheduleInfo.auctionVenue}</div>
+                    )}
+                  </div>
+                </div>
+              )}
             <SponsorDisplay tournament={tournament} placement="LIVE_BOTTOM" variant="grid" />
           </div>
         )}

@@ -1237,8 +1237,10 @@ export function createApiRouter({ broadcastTournament }) {
             placements: Array.isArray(b.sponsor_config.placements)
               ? [...new Set(b.sponsor_config.placements.map((p) => String(p || '').toUpperCase().trim()).filter(Boolean))]
               : ['INFO'],
+            showAuctioneerOnHome:
+              b.sponsor_config.showAuctioneerOnHome === undefined ? true : Boolean(b.sponsor_config.showAuctioneerOnHome),
           })
-        : t.sponsor_config_json || JSON.stringify({ mode: 'STATIC', placements: ['INFO'] });
+        : t.sponsor_config_json || JSON.stringify({ mode: 'STATIC', placements: ['INFO'], showAuctioneerOnHome: true });
     const setsJson = Array.isArray(b.auction_sets) ? JSON.stringify(b.auction_sets) : t.auction_sets_json;
     const setBasePricesJson =
       b.set_base_prices && typeof b.set_base_prices === 'object'

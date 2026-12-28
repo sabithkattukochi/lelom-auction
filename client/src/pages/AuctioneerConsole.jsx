@@ -2939,6 +2939,31 @@ export function AuctioneerConsole() {
                         </div>
                       </div>
 
+                      <label className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 px-4 py-2.5 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-extrabold uppercase text-amber-300">
+                            Show Official Auctioneer on Home &amp; Live View
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            Enable or disable displaying auctioneer name &amp; photo on the home card and tournament LIVE page.
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={infoForm.sponsor_config?.showAuctioneerOnHome !== false}
+                          onChange={(e) =>
+                            setInfoForm({
+                              ...infoForm,
+                              sponsor_config: {
+                                ...(infoForm.sponsor_config || { mode: 'STATIC', placements: ['INFO'] }),
+                                showAuctioneerOnHome: e.target.checked,
+                              },
+                            })
+                          }
+                          className="h-5 w-5 accent-amber-400 cursor-pointer shrink-0"
+                        />
+                      </label>
+
                       {/* Auction Sets Builder */}
                       <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-2.5">
                         <div className="text-xs font-extrabold uppercase text-white">Auction Sets &amp; Optional Set Base Price</div>
