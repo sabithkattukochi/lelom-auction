@@ -155,11 +155,11 @@ export function StageEffectsOverlay({
     return (
       <div
         onClick={dismissOverlay}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 cursor-pointer keep-white"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4 cursor-pointer keep-white"
       >
-        <div className="animate-draw-reveal max-w-sm w-full rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-[#1a2234] to-[#0b0d12] p-7 text-center shadow-[0_0_60px_rgba(245,158,11,0.3)]">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-lg">
-            <Coins className="w-7 h-7" />
+        <div className="animate-draw-reveal max-w-xl w-full max-h-[92dvh] overflow-y-auto rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-[#1a2234] to-[#0b0d12] p-5 sm:p-6 text-center shadow-[0_0_60px_rgba(245,158,11,0.3)]">
+          <div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-lg">
+            <Coins className="w-6 h-6" />
           </div>
           <div className="text-xs font-black uppercase tracking-[0.25em] text-amber-400">
             NEXT PLAYER
@@ -168,10 +168,10 @@ export function StageEffectsOverlay({
             <img
               src={event.photoUrl}
               alt={event.playerName}
-              className="mx-auto mt-4 h-52 w-44 rounded-2xl object-contain bg-slate-950 p-1 border-2 border-amber-400/60 shadow-lg"
+              className="mx-auto mt-3 w-full h-[48dvh] max-h-[420px] min-h-[240px] rounded-2xl object-contain bg-slate-950 p-1.5 border-2 border-amber-400/60 shadow-2xl"
             />
           )}
-          <div className="mt-4 font-display text-3xl font-black uppercase text-white">
+          <div className="mt-3 font-display text-2xl sm:text-3xl font-black uppercase text-white leading-tight">
             #{event.lotNumber} {event.playerName}
           </div>
           <div className="text-xs font-extrabold uppercase tracking-wider text-amber-400 mt-1">
@@ -187,11 +187,11 @@ export function StageEffectsOverlay({
     return (
       <div
         onClick={dismissOverlay}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 cursor-pointer keep-white"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4 cursor-pointer keep-white"
       >
-        <div className="animate-draw-reveal max-w-sm w-full rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-[#1a2234] to-[#0b0d12] p-7 text-center shadow-[0_0_60px_rgba(245,158,11,0.28)]">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-lg">
-            {isConfetti ? <Sparkles className="w-7 h-7" /> : <Dices className="w-7 h-7" />}
+        <div className="animate-draw-reveal max-w-xl w-full max-h-[92dvh] overflow-y-auto rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-[#1a2234] to-[#0b0d12] p-5 sm:p-6 text-center shadow-[0_0_60px_rgba(245,158,11,0.28)]">
+          <div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-lg">
+            {isConfetti ? <Sparkles className="w-6 h-6" /> : <Dices className="w-6 h-6" />}
           </div>
           <div className="text-xs font-black uppercase tracking-[0.25em] text-amber-400">
             NEXT PLAYER
@@ -200,10 +200,10 @@ export function StageEffectsOverlay({
             <img
               src={event.photoUrl}
               alt={event.playerName}
-              className="mx-auto mt-4 h-52 w-44 rounded-2xl object-contain bg-slate-950 p-1 border-2 border-amber-400/60 shadow-lg"
+              className="mx-auto mt-3 w-full h-[48dvh] max-h-[420px] min-h-[240px] rounded-2xl object-contain bg-slate-950 p-1.5 border-2 border-amber-400/60 shadow-2xl"
             />
           )}
-          <div className="mt-4 font-display text-3xl font-black uppercase text-white">
+          <div className="mt-3 font-display text-2xl sm:text-3xl font-black uppercase text-white leading-tight">
             #{event.lotNumber} {event.playerName}
           </div>
           <div className="text-xs font-extrabold uppercase tracking-wider text-amber-400 mt-1">

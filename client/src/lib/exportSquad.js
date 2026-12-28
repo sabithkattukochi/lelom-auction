@@ -886,6 +886,38 @@ export async function downloadGroupsPdf(tournament, groupsData) {
     }
   }
 
+  // Subsequent / Next Match Draw Rounds Section
+  const nextDraws = Array.isArray(groupsData.nextMatchDraws) ? groupsData.nextMatchDraws : [];
+  for (const roundDraw of nextDraws) {
+    const rMatches = roundDraw?.matches || [];
+    if (rMatches.length === 0) continue;
+    ensureSpace(70);
+    y += 8;
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.text(String(roundDraw.label || `NEXT MATCH ROUND ${roundDraw.roundNumber || ''}`).toUpperCase(), margin, y);
+    y += 16;
+
+    for (const m of rMatches) {
+      ensureSpace(44);
+      doc.setFillColor(240, 249, 255);
+      doc.setDrawColor(125, 211, 252);
+      doc.roundedRect(margin, y, pageW - margin * 2, 34, 5, 5, 'FD');
+
+      doc.setTextColor(3, 105, 161);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.text(`MATCH ${m.matchNumber} • ${String(m.groupName || '').toUpperCase()}`, margin + 12, y + 13);
+
+      doc.setTextColor(15, 23, 42);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.text(`${m.teamA?.name || ''}   VS   ${m.teamB?.name || ''}`, margin + 12, y + 27);
+      y += 42;
+    }
+  }
+
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p += 1) {
     doc.setPage(p);

@@ -1449,9 +1449,9 @@ export function AuctioneerConsole() {
               ) : (
                 <div className="rounded-3xl border border-slate-800 bg-[#131722] p-10 text-center space-y-3">
                   <Gavel className="mx-auto h-10 w-10 text-amber-400" />
-                  <h3 className="text-lg font-black text-white">No Player On Stage</h3>
+                  <h3 className="text-lg font-black uppercase text-white">Draw the Next Player</h3>
                   <p className="text-xs text-slate-400">
-                    Use Confetti, Draw, Random, Next Lot, or click any player in the queue.
+                    Spin, Draw, Toss, or select any player from the queue to bring them onto the stage.
                   </p>
                 </div>
               )}

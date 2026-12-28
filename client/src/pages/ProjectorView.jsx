@@ -212,9 +212,9 @@ export function ProjectorView() {
         {activePlayer ? (
           <>
             <div className="lg:col-span-6 flex justify-center h-full">
-              <div className="w-full h-[42dvh] sm:h-[52dvh] lg:h-[58dvh] flex flex-col overflow-hidden rounded-[2rem] border-2 border-slate-800 bg-[#0d111a] shadow-2xl">
+              <div className="w-full h-[46dvh] sm:h-[56dvh] lg:h-[63dvh] flex flex-col overflow-hidden rounded-[2rem] border-2 border-slate-800 bg-[#0d111a] shadow-2xl">
                 {/* Pure unobstructed player image frame — full image always visible */}
-                <div className="flex-1 min-h-0 flex items-center justify-center bg-[#07090e] p-2 sm:p-3">
+                <div className="flex-1 min-h-0 flex items-center justify-center bg-[#07090e] p-1.5 sm:p-2">
                   <SafeImg
                     src={activePlayer.photo_url}
                     alt={activePlayer.name}
@@ -225,7 +225,7 @@ export function ProjectorView() {
                 </div>
 
                 {/* Dedicated player info bar strictly below the image (never overlapping photo) */}
-                <div className="shrink-0 border-t border-slate-800/90 bg-[#111520] px-5 py-3 flex items-center justify-between gap-4">
+                <div className="shrink-0 border-t border-slate-800/90 bg-[#111520] px-4 py-2.5 flex items-center justify-between gap-4">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="shrink-0 rounded-xl bg-rose-600 px-2.5 py-0.5 text-sm sm:text-base font-black text-white shadow">
@@ -382,10 +382,10 @@ export function ProjectorView() {
             ) : (
               <>
                 <div className="font-display text-4xl sm:text-5xl font-black uppercase tracking-wider text-amber-400">
-                  Auction Stage Ready
+                  Draw the Next Player
                 </div>
                 <p className="mt-2 text-lg text-slate-400">
-                  Waiting for the organising panel to bring the next player to the stage...
+                  Spin &amp; draw the next player to bring them to the stage...
                 </p>
               </>
             )}

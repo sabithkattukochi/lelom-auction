@@ -77,15 +77,45 @@ export function generateTournamentGroups({
   }
 
   const diffPairs = [];
+  const bannedGroupsByTeam = new Map();
+  const requiredGroupsByTeam = new Map();
+
+  const normalizeGroupIndices = (c) => {
+    const rawList = Array.isArray(c?.groupIndices)
+      ? c.groupIndices
+      : c?.groupIndex !== undefined && c?.groupIndex !== null && c?.groupIndex !== ''
+        ? [c.groupIndex]
+        : [];
+    return rawList
+      .map((g) => Number(g))
+      .filter((gi) => Number.isInteger(gi) && gi >= 0 && gi < k);
+  };
+
   for (const c of constraints || []) {
-    const a = String(c?.teamAId ?? '');
-    const b = String(c?.teamBId ?? '');
     const type = String(c?.type || '').toUpperCase();
-    if (!a || !b || a === b || !teamById.has(a) || !teamById.has(b)) continue;
-    if (type === 'SAME') {
-      union(a, b);
-    } else if (type === 'DIFFERENT') {
-      diffPairs.push([a, b]);
+    if (type === 'SAME' || type === 'DIFFERENT') {
+      const a = String(c?.teamAId ?? '');
+      const b = String(c?.teamBId ?? '');
+      if (!a || !b || a === b || !teamById.has(a) || !teamById.has(b)) continue;
+      if (type === 'SAME') {
+        union(a, b);
+      } else {
+        diffPairs.push([a, b]);
+      }
+      continue;
+    }
+
+    const tid = String(c?.teamId ?? c?.teamAId ?? '');
+    if (!tid || !teamById.has(tid)) continue;
+    const indices = normalizeGroupIndices(c);
+    if (indices.length === 0) continue;
+
+    if (type === 'EXCLUDE_GROUP' || type === 'NOT_IN_GROUP') {
+      if (!bannedGroupsByTeam.has(tid)) bannedGroupsByTeam.set(tid, new Set());
+      for (const gi of indices) bannedGroupsByTeam.get(tid).add(gi);
+    } else if (type === 'INCLUDE_GROUP' || type === 'MUST_IN_GROUP' || type === 'IN_GROUP') {
+      if (!requiredGroupsByTeam.has(tid)) requiredGroupsByTeam.set(tid, new Set());
+      for (const gi of indices) requiredGroupsByTeam.get(tid).add(gi);
     }
   }
 
@@ -97,7 +127,7 @@ export function generateTournamentGroups({
     compMap.get(root).push(t);
   }
 
-  // Verify no SAME-component has an internal DIFFERENT conflict, and no cluster exceeds maxSz
+  // Verify no SAME-component has an internal DIFFERENT conflict, conflicting group lock/ban, or exceeds maxSz
   const diffComponents = new Map();
   for (const root of compMap.keys()) diffComponents.set(root, new Set());
 
@@ -124,16 +154,59 @@ export function generateTournamentGroups({
         error: `${members.length} teams are linked in the SAME group, which exceeds max teams per group (${maxSz}).`,
       };
     }
+
+    const bannedGroups = new Set();
+    const reqSet = new Set();
+    for (const m of members) {
+      const mid = String(m.id);
+      for (const gi of bannedGroupsByTeam.get(mid) || []) bannedGroups.add(gi);
+      for (const gi of requiredGroupsByTeam.get(mid) || []) reqSet.add(gi);
+    }
+
+    const labelNames = members.map((m) => `"${m.name}"`).join(' & ');
+    if (reqSet.size > 1) {
+      return {
+        ok: false,
+        error: `Conflicting custom rules: ${labelNames} cannot be forced into multiple different groups (${[...reqSet].map(groupLabel).join(', ')}).`,
+      };
+    }
+
+    const requiredGroup = reqSet.size === 1 ? [...reqSet][0] : null;
+    if (requiredGroup !== null && bannedGroups.has(requiredGroup)) {
+      return {
+        ok: false,
+        error: `Conflicting custom rules: ${labelNames} cannot be both placed in and excluded from ${groupLabel(requiredGroup)}.`,
+      };
+    }
+
+    if (bannedGroups.size >= k) {
+      return {
+        ok: false,
+        error: `Conflicting custom rules: ${labelNames} is excluded from every available group.`,
+      };
+    }
+
     components.push({
       id: root,
       members: shuffleInPlace([...members], rng),
       conflicts: diffComponents.get(root),
+      bannedGroups,
+      requiredGroup,
     });
   }
 
   // Sort most-constrained / largest components first, randomize ties
   shuffleInPlace(components, rng);
-  components.sort((a, b) => b.members.length - a.members.length || b.conflicts.size - a.conflicts.size);
+  components.sort((a, b) => {
+    const aReq = a.requiredGroup !== null ? 1 : 0;
+    const bReq = b.requiredGroup !== null ? 1 : 0;
+    return (
+      bReq - aReq ||
+      b.bannedGroups.size - a.bannedGroups.size ||
+      b.members.length - a.members.length ||
+      b.conflicts.size - a.conflicts.size
+    );
+  });
 
   // Target balanced capacities within [minSz, maxSz] (with slight randomness if uneven)
   const baseSize = Math.floor(nTeams / k);
@@ -154,12 +227,16 @@ export function generateTournamentGroups({
         return buckets.every((b, gi) => b.length >= minSz && b.length <= caps[gi]);
       }
       const comp = components[idx];
-      const order = shuffleInPlace(
-        Array.from({ length: k }, (_, i) => i),
-        rng
-      );
+      const order =
+        comp.requiredGroup !== null
+          ? [comp.requiredGroup]
+          : shuffleInPlace(
+              Array.from({ length: k }, (_, i) => i),
+              rng
+            );
 
       for (const gi of order) {
+        if (comp.bannedGroups.has(gi)) continue;
         if (buckets[gi].length + comp.members.length > caps[gi]) continue;
         let conflict = false;
         for (const otherId of comp.conflicts) {
@@ -213,6 +290,104 @@ export function generateTournamentGroups({
   };
 }
 
+function drawRoundMatches({
+  groups = [],
+  excludedTeamIds = [],
+  withinGroups = true,
+  pairAll = false,
+  startMatchNumber = 1,
+  mode = 'DRAW',
+  rng = Math.random,
+  emptyError = 'Each group needs at least 2 included teams to draw a match. Adjust your included teams.',
+}) {
+  if (!Array.isArray(groups) || groups.length === 0) {
+    return { ok: false, error: 'Please form groups before drawing matches.' };
+  }
+
+  const excludedSet = new Set((excludedTeamIds || []).map((id) => String(id)));
+  const matches = [];
+  let matchNo = Math.max(1, Number(startMatchNumber) || 1);
+
+  if (withinGroups) {
+    for (const grp of groups) {
+      const eligible = shuffleInPlace(
+        (grp.teams || []).filter((t) => !excludedSet.has(String(t.id))),
+        rng
+      );
+      if (eligible.length < 2) continue;
+
+      if (pairAll) {
+        for (let i = 0; i + 1 < eligible.length; i += 2) {
+          matches.push({
+            id: `m-${grp.id}-${matchNo}`,
+            matchNumber: matchNo++,
+            groupId: grp.id,
+            groupName: grp.name,
+            teamA: eligible[i],
+            teamB: eligible[i + 1],
+          });
+        }
+      } else {
+        matches.push({
+          id: `m-${grp.id}-${matchNo}`,
+          matchNumber: matchNo++,
+          groupId: grp.id,
+          groupName: grp.name,
+          teamA: eligible[0],
+          teamB: eligible[1],
+        });
+      }
+    }
+  } else {
+    const seenIds = new Set();
+    const pool = [];
+    for (const grp of groups) {
+      for (const t of grp.teams || []) {
+        const sid = String(t.id);
+        if (excludedSet.has(sid) || seenIds.has(sid)) continue;
+        seenIds.add(sid);
+        pool.push({ ...t, _groupName: grp.name });
+      }
+    }
+    shuffleInPlace(pool, rng);
+    if (pool.length >= 2) {
+      if (pairAll) {
+        for (let i = 0; i + 1 < pool.length; i += 2) {
+          matches.push({
+            id: `m-open-${matchNo}`,
+            matchNumber: matchNo++,
+            groupId: 'open',
+            groupName: 'Open Draw',
+            teamA: pool[i],
+            teamB: pool[i + 1],
+          });
+        }
+      } else {
+        matches.push({
+          id: `m-open-${matchNo}`,
+          matchNumber: matchNo++,
+          groupId: 'open',
+          groupName: 'Open Draw',
+          teamA: pool[0],
+          teamB: pool[1],
+        });
+      }
+    }
+  }
+
+  if (matches.length === 0) {
+    return { ok: false, error: emptyError };
+  }
+
+  return {
+    ok: true,
+    mode: String(mode || 'DRAW').toUpperCase() === 'RANDOM' ? 'RANDOM' : 'DRAW',
+    excludedTeamIds: [...excludedSet],
+    withinGroups: Boolean(withinGroups),
+    matches,
+  };
+}
+
 /**
  * Draws the opening / first match(es) from each formed group, excluding any
  * organiser-excluded team IDs.
@@ -224,56 +399,49 @@ export function drawFirstMatchesPerGroup({
   mode = 'DRAW',
   rng = Math.random,
 }) {
-  if (!Array.isArray(groups) || groups.length === 0) {
-    return { ok: false, error: 'Please form groups before drawing first matches.' };
-  }
-
-  const excludedSet = new Set((excludedTeamIds || []).map((id) => String(id)));
-  const matches = [];
-  let matchNo = 1;
-
-  for (const grp of groups) {
-    const eligible = shuffleInPlace(
-      (grp.teams || []).filter((t) => !excludedSet.has(String(t.id))),
-      rng
-    );
-    if (eligible.length < 2) continue;
-
-    if (pairAllRound1) {
-      for (let i = 0; i + 1 < eligible.length; i += 2) {
-        matches.push({
-          id: `m-${grp.id}-${matchNo}`,
-          matchNumber: matchNo++,
-          groupId: grp.id,
-          groupName: grp.name,
-          teamA: eligible[i],
-          teamB: eligible[i + 1],
-        });
-      }
-    } else {
-      matches.push({
-        id: `m-${grp.id}-${matchNo}`,
-        matchNumber: matchNo++,
-        groupId: grp.id,
-        groupName: grp.name,
-        teamA: eligible[0],
-        teamB: eligible[1],
-      });
-    }
-  }
-
-  if (matches.length === 0) {
-    return {
-      ok: false,
-      error: 'Each group needs at least 2 included teams to draw a first match. Adjust your included teams.',
-    };
-  }
-
+  const res = drawRoundMatches({
+    groups,
+    excludedTeamIds,
+    withinGroups: true,
+    pairAll: pairAllRound1,
+    startMatchNumber: 1,
+    mode,
+    rng,
+    emptyError: 'Each group needs at least 2 included teams to draw a first match. Adjust your included teams.',
+  });
+  if (!res.ok) return res;
   return {
     ok: true,
-    mode: String(mode || 'DRAW').toUpperCase() === 'RANDOM' ? 'RANDOM' : 'DRAW',
-    excludedTeamIds: [...excludedSet],
+    mode: res.mode,
+    excludedTeamIds: res.excludedTeamIds,
     pairAllRound1: Boolean(pairAllRound1),
-    matches,
+    matches: res.matches,
   };
+}
+
+/**
+ * Draws subsequent ("Next") match(es) after first matches are drawn,
+ * excluding any organiser-selected team IDs (such as teams already drawn or sitting out).
+ */
+export function drawNextMatchesPerGroup({
+  groups = [],
+  excludedTeamIds = [],
+  withinGroups = true,
+  pairAll = false,
+  startMatchNumber = 1,
+  mode = 'DRAW',
+  rng = Math.random,
+}) {
+  return drawRoundMatches({
+    groups,
+    excludedTeamIds,
+    withinGroups,
+    pairAll,
+    startMatchNumber,
+    mode,
+    rng,
+    emptyError: withinGroups
+      ? 'Need at least 2 non-excluded teams inside at least one group (or switch to Open Cross-Group Pool) to draw next matches.'
+      : 'Need at least 2 non-excluded teams overall to draw a next match.',
+  });
 }

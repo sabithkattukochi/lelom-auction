@@ -349,7 +349,7 @@ export function TournamentViewPage() {
             {activePlayer ? (
               <>
                 <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-[#131722] shadow-2xl">
-                  <div className="relative h-[42vh] min-h-[280px] sm:h-[48vh] w-full overflow-hidden bg-slate-950 p-1.5">
+                  <div className="relative h-[46dvh] min-h-[300px] sm:h-[54dvh] max-h-[540px] w-full overflow-hidden bg-slate-950 p-1.5">
                     <SafeImg src={activePlayer.photo_url} alt={activePlayer.name} name={activePlayer.name} eager className="h-full w-full object-contain" />
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0d12] via-transparent to-black/20 keep-white" />
 
@@ -535,9 +535,9 @@ export function TournamentViewPage() {
                     </>
                   ) : (
                     <>
-                      <h2 className="text-xl font-black uppercase text-white">Waiting for Next Player</h2>
+                      <h2 className="text-xl font-black uppercase text-white">Draw the Next Player</h2>
                       <p className="text-xs text-slate-400">
-                        Auction is underway{scheduleInfo.auctionVenue ? ` at ${scheduleInfo.auctionVenue}` : ''} — waiting for the next player to come onto the stage.
+                        Auction is underway{scheduleInfo.auctionVenue ? ` at ${scheduleInfo.auctionVenue}` : ''} — spin &amp; draw the next player onto the stage.
                       </p>
                     </>
                   )}
