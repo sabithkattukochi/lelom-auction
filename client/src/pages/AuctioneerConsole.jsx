@@ -2173,7 +2173,12 @@ export function AuctioneerConsole() {
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
                       <button
-                        onClick={() => apiCall(`/players/${p.id}`, 'DELETE')}
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`Delete player #${p.lot_number} ${p.name}? This cannot be undone.`)) {
+                            apiCall(`/players/${p.id}`, 'DELETE');
+                          }
+                        }}
                         className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-rose-400 hover:bg-rose-500/15 cursor-pointer"
                         title="Delete Player"
                       >
@@ -2304,7 +2309,11 @@ export function AuctioneerConsole() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => apiCall(`/teams/${tm.id}`, 'DELETE')}
+                        onClick={() => {
+                          if (window.confirm(`Delete team "${tm.name}" and release its ${tm.playersCount || 0} player(s) back to pool?`)) {
+                            apiCall(`/teams/${tm.id}`, 'DELETE');
+                          }
+                        }}
                         title="Delete Team"
                         className="rounded-xl border border-slate-800 p-1.5 text-slate-400 hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-400 cursor-pointer"
                       >

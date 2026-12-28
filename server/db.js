@@ -2065,3 +2065,199 @@ export async function copyPostgresToNewDatabase() {
     await targetPool.end().catch(() => {});
   }
 }
+
+export async function recoverDeletedTeamFromBackupAndLogs(tournamentCode, requestedTeamName = '') {
+  const t = await getTournamentMetaByCode(tournamentCode);
+  if (!t) throw new Error('Tournament not found.');
+
+  let targetName = String(requestedTeamName || '').trim();
+  if (!targetName) {
+    const delLog = await queryOne(
+      "SELECT details FROM audit_logs WHERE tournament_id = ? AND action = 'DELETE_TEAM' ORDER BY id DESC LIMIT 1",
+      [t.id]
+    );
+    if (delLog?.details) {
+      targetName = String(delLog.details).replace(/^Deleted team\s+/i, '').trim();
+    }
+  }
+  if (!targetName || /^\d+$/.test(targetName)) {
+    targetName = 'FASC COPA';
+  }
+
+  const existingTeams = await queryAll('SELECT id, name FROM teams WHERE tournament_id = ?', [t.id]);
+  const alreadyExists = existingTeams.find(
+    (tm) => String(tm.name || '').trim().toUpperCase() === targetName.toUpperCase()
+  );
+  if (alreadyExists) {
+    throw new Error(`Team "${alreadyExists.name}" already exists (ID ${alreadyExists.id}).`);
+  }
+
+  let restoredTeamRow = null;
+  const fallbackUrl =
+    process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL || process.env.NEON_SABI_POSTGRES_URL || '';
+  if (isPostgres && fallbackUrl) {
+    let sameTarget = false;
+    try {
+      sameTarget = new URL(fallbackUrl).hostname === new URL(PG_URL).hostname;
+    } catch {
+      sameTarget = fallbackUrl === PG_URL;
+    }
+    if (!sameTarget) {
+      const oldPool = new Pool({
+        connectionString: fallbackUrl,
+        ssl: { rejectUnauthorized: false },
+        max: 1,
+        connectionTimeoutMillis: 15000,
+        query_timeout: 20000,
+      });
+      try {
+        const oldRes = await oldPool.query(
+          'SELECT * FROM teams WHERE tournament_id = $1 AND UPPER(TRIM(name)) = UPPER(TRIM($2)) LIMIT 1',
+          [t.id, targetName]
+        );
+        restoredTeamRow = oldRes.rows[0] || null;
+      } catch {
+        restoredTeamRow = null;
+      } finally {
+        await oldPool.end().catch(() => {});
+      }
+    }
+  }
+
+  let restoredTeamId = null;
+  const idFree = restoredTeamRow?.id && !existingTeams.some((tm) => Number(tm.id) === Number(restoredTeamRow.id));
+
+  if (restoredTeamRow && idFree) {
+    const teamCols = [
+      'id', 'tournament_id', 'name', 'short_name', 'color', 'logo_url', 'owner_name', 'owner_image_url',
+      'co_owner_name', 'co_owner_image_url', 'sponsor_name', 'sponsor_logo_url',
+      'icon_name', 'icon_image_url', 'icon_role', 'paddle_token', 'budget', 'created_at',
+    ];
+    await execute(
+      `INSERT INTO teams (${teamCols.join(', ')}) VALUES (${teamCols.map(() => '?').join(', ')})`,
+      teamCols.map((c) => restoredTeamRow[c] ?? (c === 'budget' ? t.budget_per_team : ''))
+    );
+    restoredTeamId = Number(restoredTeamRow.id);
+    if (isPostgres) {
+      await execute(
+        "SELECT setval(pg_get_serial_sequence('teams', 'id'), COALESCE((SELECT MAX(id) FROM teams), 1), true)"
+      );
+    }
+  } else {
+    const src = restoredTeamRow || {};
+    const ins = await insertRow(
+      `INSERT INTO teams (
+        tournament_id, name, short_name, color, logo_url, owner_name, owner_image_url,
+        co_owner_name, co_owner_image_url, sponsor_name, sponsor_logo_url,
+        icon_name, icon_image_url, icon_role, paddle_token, budget
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        t.id,
+        src.name || targetName,
+        src.short_name || targetName.replace(/[^A-Z0-9]/gi, '').slice(0, 4).toUpperCase() || 'TEAM',
+        src.color || '#10b981',
+        src.logo_url || '',
+        src.owner_name || '',
+        src.owner_image_url || '',
+        src.co_owner_name || '',
+        src.co_owner_image_url || '',
+        src.sponsor_name || '',
+        src.sponsor_logo_url || '',
+        src.icon_name || '',
+        src.icon_image_url || '',
+        src.icon_role || '',
+        src.paddle_token || '',
+        src.budget ?? t.budget_per_team,
+      ]
+    );
+    restoredTeamId = Number(ins.lastInsertRowid);
+  }
+
+  const waitingPlayers = await queryAll(
+    "SELECT id, lot_number, name, assigned_role, is_retained FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'YET_TO_CALL' ORDER BY lot_number ASC, id ASC",
+    [t.id]
+  );
+  const logs = await queryAll(
+    "SELECT action, details, created_at FROM audit_logs WHERE tournament_id = ? AND action IN ('SOLD', 'RETAIN_PLAYER') ORDER BY id DESC",
+    [t.id]
+  );
+
+  const normalizedTarget = targetName.trim().toUpperCase();
+  const byLot = new Map();
+  for (const row of logs) {
+    const det = String(row.details || '').trim();
+    if (row.action === 'SOLD') {
+      const m = /^#(\d+)\s+(.+?)\s+SOLD\s+to\s+(.+?)\s+for\s+(\d+)(?:\s+\(([A-Z]+)\))?/i.exec(det);
+      if (m) {
+        const lot = Number(m[1]);
+        const teamPart = m[3].trim().toUpperCase();
+        if (teamPart === normalizedTarget && !byLot.has(lot)) {
+          byLot.set(lot, {
+            amount: Number(m[4]),
+            isRetained: m[5] ? 1 : 0,
+            assignedRole: m[5] ? String(m[5]).toUpperCase() : '',
+            soldAt: row.created_at || new Date().toISOString(),
+          });
+        }
+      }
+    } else if (row.action === 'RETAIN_PLAYER') {
+      const m = /^Retained\s+#(\d+)\s+(.+?)\s+->\s+(.+?)\s+\((\d+)\)(?:\s+\[([A-Z]+)\])?/i.exec(det);
+      if (m) {
+        const lot = Number(m[1]);
+        const teamPart = m[3].trim().toUpperCase();
+        if (teamPart === normalizedTarget && !byLot.has(lot)) {
+          byLot.set(lot, {
+            amount: Number(m[4]),
+            isRetained: 1,
+            assignedRole: m[5] ? String(m[5]).toUpperCase() : 'RETAINED',
+            soldAt: row.created_at || new Date().toISOString(),
+          });
+        }
+      }
+    }
+  }
+
+  const restoredPlayers = [];
+  for (const p of waitingPlayers) {
+    const match = byLot.get(Number(p.lot_number));
+    if (match) {
+      const finalRole = p.assigned_role || match.assignedRole || '';
+      await execute(
+        "UPDATE players SET auction_status = 'SOLD', is_retained = ?, assigned_role = ?, sold_price = ?, sold_team_id = ?, sold_at = ? WHERE id = ?",
+        [match.isRetained || (finalRole ? 1 : 0), finalRole, match.amount, restoredTeamId, match.soldAt, p.id]
+      );
+      restoredPlayers.push({ id: p.id, lot_number: p.lot_number, name: p.name, amount: match.amount, role: finalRole });
+      continue;
+    }
+
+    // Fallback: check winning bids on the restored team ID or Captain/Icon role still sitting on YET_TO_CALL
+    const bidRow = await queryOne(
+      'SELECT MAX(amount) AS max_amt, MAX(created_at) AS last_at FROM bids WHERE tournament_id = ? AND player_id = ? AND team_id = ?',
+      [t.id, p.id, restoredTeamId]
+    );
+    if (Number(bidRow?.max_amt) > 0) {
+      const amt = Number(bidRow.max_amt);
+      await execute(
+        "UPDATE players SET auction_status = 'SOLD', is_retained = 0, sold_price = ?, sold_team_id = ?, sold_at = ? WHERE id = ?",
+        [amt, restoredTeamId, bidRow.last_at || new Date().toISOString(), p.id]
+      );
+      restoredPlayers.push({ id: p.id, lot_number: p.lot_number, name: p.name, amount: amt, role: p.assigned_role || '' });
+    } else if (String(p.assigned_role || '').trim() !== '') {
+      await execute(
+        "UPDATE players SET auction_status = 'SOLD', is_retained = 1, sold_price = 0, sold_team_id = ?, sold_at = ? WHERE id = ?",
+        [restoredTeamId, new Date().toISOString(), p.id]
+      );
+      restoredPlayers.push({ id: p.id, lot_number: p.lot_number, name: p.name, amount: 0, role: p.assigned_role });
+    }
+  }
+
+  await bumpTournamentSyncVersion(t.code);
+  return {
+    ok: true,
+    teamId: restoredTeamId,
+    teamName: restoredTeamRow?.name || targetName,
+    restoredTeamDetailsFromBackup: Boolean(restoredTeamRow),
+    playersRestoredCount: restoredPlayers.length,
+    restoredPlayers,
+  };
+}

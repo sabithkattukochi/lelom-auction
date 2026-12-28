@@ -18,6 +18,7 @@ import {
   LogOut,
   Phone,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -1032,6 +1033,37 @@ export function SuperAdminPage() {
                             >
                               <Gavel className="h-4 w-4" /> View as Organiser (Console)
                             </Link>
+
+                            {Array.isArray(t.recoverableTeams) && t.recoverableTeams.map((rt) => (
+                              <button
+                                key={rt}
+                                type="button"
+                                disabled={busyKey === `recover:${t.code}:${rt}`}
+                                onClick={async () => {
+                                  setError('');
+                                  setNotice('');
+                                  setBusyKey(`recover:${t.code}:${rt}`);
+                                  try {
+                                    const res = await apiRequest(`/super-admin/tournaments/${t.code}/recover-team`, {
+                                      method: 'POST',
+                                      body: JSON.stringify({ teamName: rt }),
+                                    });
+                                    if (res?.overview) setOverview(res.overview);
+                                    setNotice(
+                                      `Recovered "${res.teamName}" with ${res.playersRestoredCount} player(s) restored!`
+                                    );
+                                  } catch (err) {
+                                    setError(err.message || 'Failed to recover deleted team.');
+                                  } finally {
+                                    setBusyKey('');
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black uppercase text-slate-950 hover:bg-emerald-400 shadow cursor-pointer disabled:opacity-50"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                {busyKey === `recover:${t.code}:${rt}` ? 'Restoring...' : `Restore Deleted Team: ${rt}`}
+                              </button>
+                            ))}
 
                             <Link
                               to={publicHref}

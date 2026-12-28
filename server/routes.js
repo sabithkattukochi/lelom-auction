@@ -24,6 +24,7 @@ import {
   queryMediaOne,
   queryOne,
   recordAuditLog,
+  recoverDeletedTeamFromBackupAndLogs,
 } from './db.js';
 import { hasRealtimeSubscribers, registerSseClient } from './wsHub.js';
 import {
@@ -3059,19 +3060,32 @@ export function createApiRouter({ broadcastTournament }) {
 
     const tournaments = await Promise.all(
       allTournaments.map(async (t) => {
-        const [teamsRow, playersRow, pendingRow, soldRow, organizersRows] = await Promise.all([
-          queryOne('SELECT COUNT(*) AS c FROM teams WHERE tournament_id = ?', [t.id]),
+        const [teamsRows, playersRow, pendingRow, soldRow, organizersRows, deletedTeamLogs] = await Promise.all([
+          queryAll('SELECT name FROM teams WHERE tournament_id = ?', [t.id]),
           queryOne('SELECT COUNT(*) AS c FROM players WHERE tournament_id = ?', [t.id]),
           queryOne("SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'PENDING'", [t.id]),
           queryOne(
-            "SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'SOLD'",
+            "SELECT COUNT(*) AS c FROM players WHERE tournament_id = ? AND approval_status = 'APPROVED' AND auction_status = 'SOLD' AND COALESCE(sold_price, 0) > 0",
             [t.id]
           ),
           queryAll(
             'SELECT id, user_id, name, phone, email, role, created_at FROM tournament_organizers WHERE tournament_id = ? ORDER BY id ASC',
             [t.id]
           ),
+          queryAll(
+            "SELECT details, created_at FROM audit_logs WHERE tournament_id = ? AND action = 'DELETE_TEAM' ORDER BY id DESC LIMIT 5",
+            [t.id]
+          ),
         ]);
+
+        const activeTeamSet = new Set(teamsRows.map((tm) => String(tm.name || '').trim().toUpperCase()));
+        const recoverableTeams = [
+          ...new Set(
+            (deletedTeamLogs || [])
+              .map((row) => String(row.details || '').replace(/^Deleted team\s+/i, '').trim())
+              .filter((nm) => nm && !/^\d+$/.test(nm) && !activeTeamSet.has(nm.toUpperCase()))
+          ),
+        ];
 
         const owner = t.owner_user_id ? userMap.get(Number(t.owner_user_id)) || null : null;
         return {
@@ -3090,10 +3104,11 @@ export function createApiRouter({ broadcastTournament }) {
           share_access_token: t.share_access_token,
           owner,
           organizers: organizersRows,
-          teamsCount: Number(teamsRow?.c || 0),
+          teamsCount: teamsRows.length,
           playersCount: Number(playersRow?.c || 0),
           pendingPlayersCount: Number(pendingRow?.c || 0),
           soldPlayersCount: Number(soldRow?.c || 0),
+          recoverableTeams,
         };
       })
     );
@@ -3283,6 +3298,24 @@ export function createApiRouter({ broadcastTournament }) {
       res.json(result);
     } catch (err) {
       res.status(400).json({ error: err.message || 'Database migration failed.' });
+    }
+  });
+
+  router.post('/super-admin/tournaments/:code/recover-team', async (req, res) => {
+    const admin = await requireSuperAdmin(req, res);
+    if (!admin) return;
+    try {
+      const result = await recoverDeletedTeamFromBackupAndLogs(req.params.code, req.body?.teamName);
+      await recordAuditLog({
+        tournamentId: (await getTournamentMetaByCode(req.params.code))?.id,
+        user: admin,
+        action: 'SUPER_ADMIN_RECOVER_TEAM',
+        details: `Recovered deleted team ${result.teamName} (${result.playersRestoredCount} players restored)`,
+      });
+      await emitSnapshot(req.params.code);
+      res.json({ ...result, overview: await buildSuperAdminOverview(admin) });
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'Failed to recover deleted team.' });
     }
   });
 
