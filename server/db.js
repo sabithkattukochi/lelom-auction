@@ -1232,7 +1232,7 @@ export async function listTournaments(viewerUser = null) {
               SUM(CASE WHEN approval_status != 'REJECTED' THEN 1 ELSE 0 END) AS active_count,
               SUM(CASE WHEN approval_status = 'APPROVED' THEN 1 ELSE 0 END) AS approved_count,
               SUM(CASE WHEN approval_status = 'PENDING' THEN 1 ELSE 0 END) AS pending_count,
-              SUM(CASE WHEN approval_status = 'APPROVED' AND auction_status = 'SOLD' THEN 1 ELSE 0 END) AS sold_count
+              SUM(CASE WHEN approval_status = 'APPROVED' AND auction_status = 'SOLD' AND COALESCE(sold_price, 0) > 0 THEN 1 ELSE 0 END) AS sold_count
        FROM players
        GROUP BY tournament_id`
     ),
@@ -1399,7 +1399,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
       `SELECT b.player_id, COUNT(*) AS bid_count
        FROM bids b
        JOIN players p ON p.id = b.player_id
-       WHERE b.tournament_id = ? AND p.approval_status = 'APPROVED' AND p.auction_status = 'SOLD'
+       WHERE b.tournament_id = ? AND p.approval_status = 'APPROVED' AND p.auction_status = 'SOLD' AND COALESCE(p.sold_price, 0) > 0
        GROUP BY b.player_id
        ORDER BY bid_count DESC, MAX(b.id) DESC
        LIMIT 1`,
@@ -1572,7 +1572,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
 
   const approvedList = allPlayers.filter((p) => p.approval_status === 'APPROVED');
   const soldPlayers = enrichedPlayers
-    .filter((p) => p.approval_status === 'APPROVED' && p.auction_status === 'SOLD')
+    .filter((p) => p.approval_status === 'APPROVED' && p.auction_status === 'SOLD' && (Number(p.sold_price) || 0) > 0)
     .sort((a, b) => (b.sold_price || 0) - (a.sold_price || 0));
   const totalSpent = soldPlayers.reduce((sum, p) => sum + (Number(p.sold_price) || 0), 0);
 
@@ -1591,10 +1591,10 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
         bidsCount: Number(bidWarRow.bid_count || 0),
       }
     : null;
-  const topSpendingTeam =
-    enrichedTeams.length > 0
-      ? [...enrichedTeams].sort((a, b) => (b.spent || 0) - (a.spent || 0))[0]
-      : null;
+  const paidSpendingTeams = enrichedTeams
+    .filter((t) => (Number(t.spent) || 0) > 0)
+    .sort((a, b) => (b.spent || 0) - (a.spent || 0));
+  const topSpendingTeam = paidSpendingTeams[0] || null;
   const biggestPurseLeftTeam =
     enrichedTeams.length > 0
       ? [...enrichedTeams].sort((a, b) => (b.remainingPurse || 0) - (a.remainingPurse || 0))[0]
@@ -1641,7 +1641,8 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     pendingApproval: allPlayers.filter((p) => p.approval_status === 'PENDING').length,
     approved: approvedList.length,
     rejected: allPlayers.filter((p) => p.approval_status === 'REJECTED').length,
-    sold: approvedList.filter((p) => p.auction_status === 'SOLD').length,
+    sold: approvedList.filter((p) => p.auction_status === 'SOLD' && (Number(p.sold_price) || 0) > 0).length,
+    assigned: approvedList.filter((p) => p.auction_status === 'SOLD' && (Number(p.sold_price) || 0) <= 0).length,
     yetToCall: approvedList.filter((p) => p.auction_status === 'YET_TO_CALL').length,
     unsold: approvedList.filter((p) => p.auction_status === 'UNSOLD').length,
     ...(includeOrganizerPrivate

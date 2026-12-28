@@ -1,6 +1,6 @@
 # LELOM — Live Sports Player Auction Platform
 
-**Live App:** [https://lelom-auction.vercel.app](https://lelom-auction.vercel.app)
+**Live App:** [https://lelom-complete-auction.vercel.app](https://lelom-complete-auction.vercel.app)
 
 LELOM is a full-stack, mobile-first multi-sport player auction platform built for local leagues, franchise tournaments, and stadium events across Cricket, Football, Volleyball, Kabaddi, Basketball, and Badminton.
 

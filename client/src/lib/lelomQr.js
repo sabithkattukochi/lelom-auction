@@ -7,7 +7,7 @@ export function getLelomHomeUrl() {
   if (typeof window !== 'undefined' && window.location?.origin) {
     return `${window.location.origin}/`;
   }
-  return 'https://lelom-auction.vercel.app/';
+  return 'https://lelom-complete-auction.vercel.app/';
 }
 
 export function getLelomHomeQrDataUrl() {

@@ -1,7 +1,7 @@
 const DEFAULT_TITLE = 'LELOM — Sports Player Auction Platform';
 const DEFAULT_DESC =
   'Run live cricket, football, volleyball & kabaddi player auctions with smart purse limits, custom registration, UPI QR payments, PDF player cards, and real-time projector screen.';
-const DEFAULT_IMAGE = 'https://lelom-auction.vercel.app/lelom-logo.jpg';
+const DEFAULT_IMAGE = 'https://lelom-complete-auction.vercel.app/lelom-logo.jpg';
 
 function upsertMeta(attrName, attrValue, content) {
   if (typeof document === 'undefined' || !content) return;
@@ -21,7 +21,7 @@ export function updateDocumentSeo({
   url = '',
 } = {}) {
   if (typeof document === 'undefined') return;
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://lelom-auction.vercel.app';
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://lelom-complete-auction.vercel.app';
   const resolvedImage = image
     ? image.startsWith('http') || image.startsWith('data:')
       ? image

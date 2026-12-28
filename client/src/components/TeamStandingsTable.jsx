@@ -191,7 +191,9 @@ export function TeamStandingsTable({
                                   </span>
                                 )}
                               </div>
-                              <span className="font-black text-emerald-400 shrink-0">{formatMoney(p.sold_price, currency)}</span>
+                              <span className="font-black text-emerald-400 shrink-0">
+                                {Number(p.sold_price || 0) > 0 ? formatMoney(p.sold_price, currency) : roleMeta.badge || 'Assigned'}
+                              </span>
                             </div>
                           );
                         })}
@@ -509,7 +511,7 @@ export function TeamStandingsTable({
                                         {roleMeta.code ? roleMeta.badge : 'Sold Price'}
                                       </div>
                                       <div className="text-sm font-black text-emerald-400">
-                                        {formatMoney(p.sold_price, currency)}
+                                        {Number(p.sold_price || 0) > 0 ? formatMoney(p.sold_price, currency) : roleMeta.badge || 'Assigned'}
                                       </div>
                                       <div className="text-[9px] text-slate-500">
                                         Base {formatMoney(p.base_price, currency)}

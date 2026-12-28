@@ -114,7 +114,14 @@ export function isAllowedCorsOrigin(origin, req) {
   if (reqHost && host === reqHost) return true;
   if (host === 'localhost' || host === '127.0.0.1') return true;
   if (/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) return true;
-  if (host === 'lelom-auction.vercel.app' || /^lelom-auction-[a-z0-9-]+\.vercel\.app$/.test(host)) return true;
+  if (
+    host === 'lelom-complete-auction.vercel.app' ||
+    /^lelom-complete-auction-[a-z0-9-]+\.vercel\.app$/.test(host) ||
+    host === 'lelom-auction.vercel.app' ||
+    /^lelom-auction-[a-z0-9-]+\.vercel\.app$/.test(host)
+  ) {
+    return true;
+  }
 
   const extra = String(process.env.ALLOWED_ORIGINS || '')
     .split(',')

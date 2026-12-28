@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from 'react';
 import { CheckCircle2, MapPin, Zap, Clock, XCircle, Shirt, Crown } from 'lucide-react';
-import { formatMoney, getAssignedRoleMeta } from '../lib/format.js';
+import { formatMoney, getAssignedRoleMeta, isPreAssignedSlot } from '../lib/format.js';
 import { getLelomHomeQrDataUrl } from '../lib/lelomQr.js';
 import { resolveCardTheme } from '../lib/themes.js';
 import { SafeImg } from './SafeImg.jsx';
@@ -14,6 +14,19 @@ export const PlayerCard = memo(function PlayerCard({
   onClick,
 }) {
   const isSold = player.auction_status === 'SOLD';
+  const isPreAssigned = isPreAssignedSlot(player);
+  const isPaidSold = isSold && !isPreAssigned;
+  const roleMeta = getAssignedRoleMeta(player.assigned_role, player.is_retained);
+  const preAssignedText =
+    roleMeta.code === 'CAPTAIN'
+      ? 'Captain Assigned'
+      : roleMeta.code === 'ICON'
+      ? 'Icon Assigned'
+      : roleMeta.code === 'VC'
+      ? 'VC Assigned'
+      : roleMeta.code === 'OWNER'
+      ? 'Owner Assigned'
+      : 'Captain/Icon Assigned';
   const isUnsold = player.auction_status === 'UNSOLD';
   const theme = resolveCardTheme(cardThemeKey);
   const [lelomQr, setLelomQr] = useState('');
@@ -58,7 +71,11 @@ export const PlayerCard = memo(function PlayerCard({
                 <CheckCircle2 className="w-3 h-3" />
                 {player.sold_team_short || player.sold_team_name}
               </div>
-              <div className="text-xs font-black text-amber-300 mt-0.5">{formatMoney(player.sold_price, currencySymbol)}</div>
+              {isPaidSold ? (
+                <div className="text-xs font-black text-amber-300 mt-0.5">{formatMoney(player.sold_price, currencySymbol)}</div>
+              ) : (
+                <div className="text-[10px] font-black uppercase text-amber-300 mt-0.5">{preAssignedText}</div>
+              )}
             </>
           ) : isUnsold ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 border border-rose-500/30 px-2.5 py-0.5 text-[11px] font-bold text-rose-300">
@@ -91,7 +108,10 @@ export const PlayerCard = memo(function PlayerCard({
           {isSold && (
             <div className={`absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-gradient-to-r ${theme.soldBannerClass} px-2.5 py-0.5 text-[10px] font-black text-white shadow-lg keep-white`}>
               <CheckCircle2 className="w-3 h-3" />
-              <span className="truncate max-w-[95px]">{player.sold_team_short || player.sold_team_name}</span>
+              <span className="truncate max-w-[105px]">
+                {player.sold_team_short || player.sold_team_name}
+                {isPreAssigned && roleMeta.code ? ` • ${roleMeta.badge}` : ''}
+              </span>
             </div>
           )}
           {isUnsold && (
@@ -112,8 +132,8 @@ export const PlayerCard = memo(function PlayerCard({
             <span className={`inline-flex items-center gap-1 text-[11px] font-bold ${theme.badgeClass}`}>
               <Zap className="w-3 h-3" /> {player.category}
             </span>
-            <span className={`text-[11px] font-black ${isSold ? 'text-emerald-400' : 'text-slate-200'}`}>
-              {formatMoney(isSold ? player.sold_price : player.base_price, currencySymbol)}
+            <span className={`text-[11px] font-black ${isPaidSold ? 'text-emerald-400' : isPreAssigned ? 'text-amber-300' : 'text-slate-200'}`}>
+              {isPaidSold ? formatMoney(player.sold_price, currencySymbol) : isPreAssigned ? preAssignedText : formatMoney(player.base_price, currencySymbol)}
             </span>
           </div>
         </div>
@@ -139,7 +159,7 @@ export const PlayerCard = memo(function PlayerCard({
         {isSold ? (
           <div className={`keep-white absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r ${theme.soldBannerClass} border border-amber-300/60 px-3.5 py-1 text-xs font-black uppercase tracking-wide text-white shadow-xl`}>
             <Crown className="w-3.5 h-3.5 text-amber-200" />
-            SOLD: {player.sold_team_name}
+            {isPreAssigned ? `${preAssignedText}: ${player.sold_team_name}` : `SOLD: ${player.sold_team_name}`}
           </div>
         ) : isUnsold ? (
           <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-white shadow-lg">
@@ -173,10 +193,14 @@ export const PlayerCard = memo(function PlayerCard({
 
           <div className="text-right shrink-0">
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              {isSold ? 'Sold Price' : 'Base Price'}
+              {isPaidSold ? 'Sold Price' : isPreAssigned ? 'Assignment' : 'Base Price'}
             </div>
-            <div className={`text-lg font-black ${isSold ? 'text-emerald-400' : 'text-slate-100'}`}>
-              {formatMoney(isSold ? player.sold_price : player.base_price, currencySymbol)}
+            <div className={`text-lg font-black ${isPaidSold ? 'text-emerald-400' : isPreAssigned ? 'text-amber-300' : 'text-slate-100'}`}>
+              {isPaidSold
+                ? formatMoney(player.sold_price, currencySymbol)
+                : isPreAssigned
+                ? preAssignedText
+                : formatMoney(player.base_price, currencySymbol)}
             </div>
           </div>
         </div>

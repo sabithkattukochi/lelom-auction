@@ -860,7 +860,7 @@ export function createApiRouter({ broadcastTournament }) {
   // Dynamic XML Sitemap for Search Engines
   router.get('/sitemap.xml', async (req, res) => {
     const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-    const host = req.headers['x-forwarded-host'] || req.headers.host || 'lelom-auction.vercel.app';
+    const host = req.headers['x-forwarded-host'] || req.headers.host || 'lelom-complete-auction.vercel.app';
     const origin = `${proto}://${host}`;
     const publicRows = await queryAll(
       "SELECT code, name, created_at FROM tournaments WHERE COALESCE(visibility, 'PUBLIC') = 'PUBLIC' ORDER BY id DESC LIMIT 200"
@@ -907,7 +907,7 @@ export function createApiRouter({ broadcastTournament }) {
   // Dynamic Open Graph Share HTML for WhatsApp / Social Crawlers + Redirect
   router.get('/share/tournament/:code', async (req, res) => {
     const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-    const host = req.headers['x-forwarded-host'] || req.headers.host || 'lelom-auction.vercel.app';
+    const host = req.headers['x-forwarded-host'] || req.headers.host || 'lelom-complete-auction.vercel.app';
     const origin = `${proto}://${host}`;
     const t = await getTournamentMediaSafeByCode(req.params.code);
 

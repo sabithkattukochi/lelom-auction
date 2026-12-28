@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { MapPin, Zap, Maximize2, Minimize2, ArrowLeft, Volume2, VolumeX, Wifi, Shirt, Trophy, Flame, Hand, Lock, LogIn } from 'lucide-react';
 import { useTournamentLive, withShareKey } from '../lib/api.js';
-import { formatMoney } from '../lib/format.js';
+import { formatCountdownClock, formatMoney, parseScheduleTimestampMs, resolveScheduleAndVenues } from '../lib/format.js';
 import { resetDocumentSeo, updateDocumentSeo } from '../lib/seo.js';
 import { playBidBeep, playCoinToss, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
 import { AuthModal } from '../components/AuthModal.jsx';
@@ -19,6 +19,7 @@ export function ProjectorView() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [showAuth, setShowAuth] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const prevBidRef = useRef(0);
   const prevEventIdRef = useRef(null);
@@ -29,8 +30,15 @@ export function ProjectorView() {
   const teams = snapshot?.teams || [];
   const activeBids = snapshot?.activeBids || [];
   const paddleRequests = tournament?.paddle_requests || [];
-  const counts = snapshot?.counts || { approved: 0, sold: 0 };
+  const counts = snapshot?.counts || { approved: 0, sold: 0, assigned: 0 };
   const mostExpensive = snapshot?.highlights?.mostExpensivePlayer || null;
+
+  useEffect(() => {
+    const startMs = parseScheduleTimestampMs(tournament?.auction_date_time);
+    if (!Number.isFinite(startMs) || activePlayer || startMs <= Date.now()) return undefined;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [tournament?.auction_date_time, activePlayer]);
 
   useEffect(() => {
     if (!soundOn || !tournament) return;
@@ -123,10 +131,13 @@ export function ProjectorView() {
   }
 
   const glowColor = leadingTeam?.color || '#eab308';
+  const scheduleInfo = resolveScheduleAndVenues(tournament);
+  const auctionStartMs = parseScheduleTimestampMs(tournament.auction_date_time);
+  const countdownText = formatCountdownClock(auctionStartMs, nowMs);
 
   return (
     <div
-      className="min-h-screen bg-[#07090e] text-slate-100 flex flex-col justify-between p-3 sm:p-4 lg:p-6 overflow-x-hidden overflow-y-auto lg:overflow-hidden relative"
+      className="min-h-screen bg-[#07090e] text-slate-100 flex flex-col justify-between p-3 sm:p-4 lg:px-5 lg:py-3 overflow-x-hidden overflow-y-auto lg:overflow-hidden relative"
       style={{
         backgroundImage: `radial-gradient(circle at 75% 35%, ${glowColor}22 0%, transparent 52%), radial-gradient(circle at 20% 25%, #eab30818 0%, transparent 45%)`,
       }}
@@ -138,31 +149,32 @@ export function ProjectorView() {
         tournamentLogo={tournament.logo_url}
       />
 
-      <header className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-4 border-b border-slate-800/80 pb-3">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-slate-800/80 pb-2.5 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <HomeButton />
           <Link to={withShareKey(`/t/${tournament.code}`)} className="rounded-xl border border-slate-800 bg-slate-900/80 p-2 text-slate-400 hover:text-white" title="Back to Tournament">
             <ArrowLeft className="h-4 w-4" />
           </Link>
           {tournament.logo_url ? (
-            <img src={tournament.logo_url} alt="Logo" className="h-11 w-11 rounded-2xl object-contain bg-slate-950 p-0.5 border border-slate-700 shrink-0" />
+            <img src={tournament.logo_url} alt="Logo" className="h-10 w-10 rounded-xl object-contain bg-slate-950 p-0.5 border border-slate-700 shrink-0" />
           ) : (
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-400 font-black text-base text-slate-950 uppercase">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-400 font-black text-base text-slate-950 uppercase">
               {tournament.sport.slice(0, 2)}
             </div>
           )}
           <div className="min-w-0">
-            <div className="flex items-center gap-3">
-              <h1 className="font-display text-2xl lg:text-3xl font-black uppercase tracking-wider text-white truncate">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h1 className="font-display text-lg sm:text-xl lg:text-2xl font-black uppercase tracking-wider text-white truncate">
                 {tournament.name}
               </h1>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/20 border border-rose-500/40 px-3 py-0.5 text-xs font-black uppercase text-rose-300 shrink-0">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/20 border border-rose-500/40 px-2.5 py-0.5 text-[10px] font-black uppercase text-rose-300 shrink-0">
                 <span className="h-2 w-2 rounded-full bg-rose-400 animate-ping" />
-                LIVE AUCTION
+                {countdownText ? 'STARTING SOON' : 'LIVE AUCTION'}
               </span>
             </div>
-            <div className="text-xs font-semibold text-slate-400 uppercase tracking-widest mt-0.5">
-              {tournament.venue || tournament.code} • {counts.sold}/{counts.approved} Players Sold
+            <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mt-0.5 truncate">
+              {scheduleInfo.auctionVenue || tournament.code} • {counts.sold}/{counts.approved} Sold
+              {counts.assigned > 0 ? ` • ${counts.assigned} Captain/Icon Assigned` : ''}
             </div>
           </div>
         </div>
@@ -196,11 +208,11 @@ export function ProjectorView() {
         </div>
       )}
 
-      <main className="my-4 grid flex-1 items-center gap-6 lg:grid-cols-12">
+      <main className="my-2 lg:my-3 grid flex-1 min-h-0 items-center gap-4 lg:gap-5 lg:grid-cols-12">
         {activePlayer ? (
           <>
             <div className="lg:col-span-6 flex justify-center h-full">
-              <div className="w-full h-[46dvh] sm:h-[56dvh] lg:h-[66dvh] flex flex-col overflow-hidden rounded-[2rem] border-2 border-slate-800 bg-[#0d111a] shadow-2xl">
+              <div className="w-full h-[42dvh] sm:h-[52dvh] lg:h-[58dvh] flex flex-col overflow-hidden rounded-[2rem] border-2 border-slate-800 bg-[#0d111a] shadow-2xl">
                 {/* Pure unobstructed player image frame — full image always visible */}
                 <div className="flex-1 min-h-0 flex items-center justify-center bg-[#07090e] p-2 sm:p-3">
                   <SafeImg
@@ -350,30 +362,56 @@ export function ProjectorView() {
             </div>
           </>
         ) : (
-          <div className="lg:col-span-12 py-20 text-center">
-            <div className="font-display text-5xl font-black uppercase tracking-wider text-amber-400">Auction Stage Ready</div>
-            <p className="mt-3 text-lg text-slate-400">Waiting for the organising panel to avail the next player...</p>
+          <div className="lg:col-span-12 py-10 text-center space-y-4">
+            <div className="text-xs font-black uppercase tracking-[0.25em] text-amber-300">
+              {tournament.name}
+            </div>
+            {countdownText ? (
+              <>
+                <div className="font-display text-4xl sm:text-5xl font-black uppercase tracking-wider text-amber-400">
+                  Auction Starts {scheduleInfo.auctionDateText}
+                </div>
+                <div className="inline-flex items-center gap-3 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-6 py-3 font-mono text-2xl sm:text-3xl font-black text-white shadow-lg">
+                  Starts in {countdownText}
+                </div>
+                <p className="text-sm sm:text-base text-slate-400">
+                  {scheduleInfo.auctionVenue ? `Venue: ${scheduleInfo.auctionVenue} • ` : ''}
+                  Waiting for the organising panel to bring the next player to the stage...
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="font-display text-4xl sm:text-5xl font-black uppercase tracking-wider text-amber-400">
+                  Auction Stage Ready
+                </div>
+                <p className="mt-2 text-lg text-slate-400">
+                  Waiting for the organising panel to bring the next player to the stage...
+                </p>
+              </>
+            )}
           </div>
         )}
       </main>
 
-      <footer className="border-t border-slate-800/80 pt-3 space-y-2.5">
+      <footer className="border-t border-slate-800/80 pt-2.5 space-y-2 shrink-0">
         <SponsorDisplay tournament={tournament} placement="PROJECTOR" variant="strip" />
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
           {teams.map((tm) => {
             const isLeading = tournament.leading_team_id === tm.id;
             return (
-              <div key={tm.id} className={`rounded-2xl border p-3 transition ${isLeading ? 'border-emerald-400 bg-emerald-500/15 shadow-lg' : 'border-slate-800 bg-[#111520]/85'}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+              <div key={tm.id} className={`rounded-2xl border p-2.5 transition ${isLeading ? 'border-emerald-400 bg-emerald-500/15 shadow-lg' : 'border-slate-800 bg-[#111520]/85'}`}>
+                <div className="flex items-start justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     {tm.logo_url ? (
                       <img src={tm.logo_url} alt={tm.name} className="h-5 w-5 rounded object-cover shrink-0" />
                     ) : (
                       <span className="h-3 w-3 rounded-full shrink-0" style={{ backgroundColor: tm.color }} />
                     )}
-                    <span className="truncate text-xs font-black uppercase text-white">{tm.name}</span>
+                    <span className="text-[11px] leading-tight line-clamp-2 font-black uppercase text-white break-words">
+                      {tm.name}
+                    </span>
                   </div>
-                  <span className="text-[11px] font-bold text-slate-400 shrink-0">{tm.playersCount}/{tm.maxSquad}</span>
+                  <span className="text-[10px] font-bold text-slate-400 shrink-0">{tm.playersCount}/{tm.maxSquad}</span>
                 </div>
                 <div className="mt-1.5 flex items-baseline justify-between">
                   <span className="text-sm font-black text-emerald-400">{formatMoney(tm.remainingPurse, tournament.currency_symbol)}</span>

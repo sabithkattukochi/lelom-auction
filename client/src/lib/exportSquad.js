@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
-import { formatMoney, getAssignedRoleMeta, layoutFittedCanvasText } from './format.js';
+import { formatMoney, getAssignedRoleMeta, layoutFittedCanvasText, resolveScheduleAndVenues } from './format.js';
 import { getAuthToken } from './auth.js';
 import { getLelomHomeQrDataUrl, imageToJpegDataUrl, loadLelomHomeQrImage, pickFeaturedSponsor } from './lelomQr.js';
 
@@ -459,7 +459,9 @@ export async function renderPlayerCardBlob(tournament, player, { showBasePrice =
   const roleBadgeLabel = getAssignedRoleMeta(player.assigned_role, player.is_retained).badge;
   const statusLabel =
     player.auction_status === 'SOLD'
-      ? `${roleBadgeLabel}: ${player.sold_team_name || 'TEAM'}`
+      ? Number(player.sold_price || 0) > 0
+        ? `${roleBadgeLabel}: ${player.sold_team_name || 'TEAM'}`
+        : `${roleBadgeLabel} ASSIGNED: ${player.sold_team_name || 'TEAM'}`
       : player.auction_status === 'UNSOLD'
       ? 'UNSOLD'
       : player.approval_status === 'PENDING'
@@ -563,11 +565,13 @@ export async function sharePlayerCardOnWhatsApp(tournament, player, { showBasePr
   const filename = `${tournament?.code || 'LELOM'}-player-${player.lot_number || player.name}.png`;
   const priceText =
     player.auction_status === 'SOLD'
-      ? `Sold to ${player.sold_team_name || 'Team'} for ${formatMoney(player.sold_price, tournament?.currency_symbol)}`
+      ? Number(player.sold_price || 0) > 0
+        ? `Sold to ${player.sold_team_name || 'Team'} for ${formatMoney(player.sold_price, tournament?.currency_symbol)}`
+        : `Captain/Icon Assigned to ${player.sold_team_name || 'Team'}`
       : player.auction_status === 'UNSOLD'
       ? 'UNSOLD'
       : `Base Price: ${formatMoney(player.base_price || tournament?.base_bid || 0, tournament?.currency_symbol)}`;
-  const targetUrl = shareUrl || (typeof window !== 'undefined' ? window.location.href : 'https://lelom-auction.vercel.app');
+  const targetUrl = shareUrl || (typeof window !== 'undefined' ? window.location.href : 'https://lelom-complete-auction.vercel.app');
   const shareText = `*#${player.lot_number || '-'} ${String(player.name || '').toUpperCase()}* (${player.category || ''})\n${tournament?.name || 'LELOM Auction'}\n${priceText}\nView live on LELOM:\n${targetUrl}`;
 
   if (blob && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function') {
@@ -625,13 +629,16 @@ export async function downloadTournamentSummaryPoster(tournament, teams = [], hi
   ctx.font = '900 40px Arial, sans-serif';
   ctx.fillText(String(tournament.name || '').toUpperCase().slice(0, 28), logo ? 196 : 64, 118);
 
+  const scheduleInfo = resolveScheduleAndVenues(tournament);
   ctx.fillStyle = '#94a3b8';
-  ctx.font = 'bold 18px Arial, sans-serif';
-  ctx.fillText(
-    `Sold: ${counts.sold || 0}/${counts.approved || 0}  •  Total Spent: ${formatMoney(highlights.totalSpent || 0, tournament.currency_symbol)}  •  Avg: ${formatMoney(highlights.averageSoldPrice || 0, tournament.currency_symbol)}`,
-    logo ? 196 : 64,
-    152
-  );
+  ctx.font = 'bold 17px Arial, sans-serif';
+  const summaryStats =
+    (highlights.totalSpent || 0) > 0
+      ? `Sold: ${counts.sold || 0}/${counts.approved || 0}  •  Total Spent: ${formatMoney(highlights.totalSpent || 0, tournament.currency_symbol)}  •  Avg: ${formatMoney(highlights.averageSoldPrice || 0, tournament.currency_symbol)}`
+      : scheduleInfo.auctionLine
+      ? `Auction: ${scheduleInfo.auctionLine}`
+      : `Teams: ${teams.length}  •  Players Pool: ${counts.approved || 0}`;
+  ctx.fillText(summaryStats, logo ? 196 : 64, 152);
 
   // 4 Award Tiles
   const awards = [

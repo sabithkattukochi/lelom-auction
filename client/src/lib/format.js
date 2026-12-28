@@ -76,6 +76,81 @@ export function getAssignedRoleMeta(assignedRole, isRetained = false) {
   return { code: '', badge: 'SOLD', cardLabel: 'Sold To', eventBanner: 'SOLD TO FRANCHISE' };
 }
 
+export function isGenuinePaidSale(player) {
+  return Boolean(player && player.auction_status === 'SOLD' && Number(player.sold_price || 0) > 0);
+}
+
+export function isPreAssignedSlot(player) {
+  return Boolean(player && player.auction_status === 'SOLD' && !(Number(player.sold_price || 0) > 0));
+}
+
+export function parseScheduleTimestampMs(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return NaN;
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  if (m && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) {
+    const [, y, mo, d, hh = '00', mm = '00'] = m;
+    return Date.parse(`${y}-${mo}-${d}T${hh}:${mm}:00+05:30`);
+  }
+  return Date.parse(s);
+}
+
+export function formatCountdownClock(targetMs, nowMs = Date.now()) {
+  if (!Number.isFinite(targetMs) || targetMs <= nowMs) return '';
+  const totalSec = Math.max(0, Math.floor((targetMs - nowMs) / 1000));
+  const days = Math.floor(totalSec / 86400);
+  const hrs = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  if (days > 0) return `${days}d ${pad(hrs)}h ${pad(mins)}m ${pad(secs)}s`;
+  return `${pad(hrs)}h ${pad(mins)}m ${pad(secs)}s`;
+}
+
+export function resolveScheduleAndVenues(tournament) {
+  if (!tournament) {
+    return {
+      auctionDateText: '',
+      auctionVenue: '',
+      auctionLine: '',
+      tournamentDateText: '',
+      tournamentVenue: '',
+      tournamentLine: '',
+    };
+  }
+  const code = String(tournament.code || '').trim().toUpperCase();
+  const rawVenue = String(tournament.venue || '').trim();
+  const normalizedVenue = rawVenue.toUpperCase() === 'FORT VIEW SUITS' ? 'Fort View Suits' : rawVenue;
+
+  const auctionVenue = String(tournament.auction_venue || tournament.auctionVenue || normalizedVenue || '').trim();
+  const tournamentVenue = String(
+    tournament.tournament_venue ||
+      tournament.tournamentVenue ||
+      (code.startsWith('ABOVE40_KSD') ? 'Municipal Stadium, Vidyanagar' : normalizedVenue) ||
+      ''
+  ).trim();
+
+  const rawAuctionDt = String(tournament.auction_date_time || '').trim();
+  const auctionDateFormatted = rawAuctionDt ? `${formatScheduleDisplay(rawAuctionDt)} IST` : '';
+
+  const rawTournamentDt = String(tournament.date_time || '').trim();
+  let tournamentDateText = rawTournamentDt ? formatScheduleDisplay(rawTournamentDt, { includeTime: false }) : '';
+  if (code.startsWith('ABOVE40_KSD') && rawTournamentDt.startsWith('2027-01-08')) {
+    tournamentDateText = '8–10 Jan 2027';
+  }
+
+  const auctionLine = [auctionDateFormatted, auctionVenue].filter(Boolean).join(' — ');
+  const tournamentLine = [tournamentDateText, tournamentVenue].filter(Boolean).join(' — ');
+  return {
+    auctionDateText: auctionDateFormatted,
+    auctionVenue,
+    auctionLine,
+    tournamentDateText,
+    tournamentVenue,
+    tournamentLine,
+  };
+}
+
 /**
  * Computes auto-fitted font size and 1-2 line layout so a long title renders
  * in full within maxWidth on a Canvas 2D context without truncation.

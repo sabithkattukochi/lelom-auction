@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { clearAuthSession, getAuthToken, getStoredUser } from '../lib/auth.js';
-import { buildTournamentPath, formatMoney, formatScheduleDisplay, SPORTS_LIST } from '../lib/format.js';
+import { buildTournamentPath, formatMoney, formatScheduleDisplay, parseScheduleTimestampMs, resolveScheduleAndVenues, SPORTS_LIST } from '../lib/format.js';
 import { resetDocumentSeo } from '../lib/seo.js';
 import { useDebouncedValue } from '../lib/useDebouncedValue.js';
 import { AuthModal } from '../components/AuthModal.jsx';
@@ -66,11 +66,8 @@ const FAQ_ITEMS = [
 ];
 
 function parseDateSortValue(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return Number.MAX_SAFE_INTEGER;
-  const normalized = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}$/.test(s) ? `${s.replace(' ', 'T')}:00+05:30` : s;
-  const ms = Date.parse(normalized);
-  return Number.isFinite(ms) ? ms : Number.MAX_SAFE_INTEGER;
+  const ts = parseScheduleTimestampMs(raw);
+  return Number.isNaN(ts) ? Number.MAX_SAFE_INTEGER : ts;
 }
 
 export function HomePortal() {
@@ -675,21 +672,23 @@ export function HomePortal() {
                               {t.name}
                             </h2>
                             <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
-                              {t.auction_date_time && (
-                                <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
-                                  <Gavel className="h-3.5 w-3.5 text-amber-400" /> Auction: {formatScheduleDisplay(t.auction_date_time)}
-                                </span>
-                              )}
-                              {t.date_time && (
-                                <span className="inline-flex items-center gap-1">
-                                  <Calendar className="h-3.5 w-3.5 text-amber-400" /> Tournament: {formatScheduleDisplay(t.date_time)}
-                                </span>
-                              )}
-                              {t.venue && (
-                                <span className="inline-flex items-center gap-1">
-                                  <MapPin className="h-3.5 w-3.5 text-amber-400" /> {t.venue}
-                                </span>
-                              )}
+                              {(() => {
+                                const info = resolveScheduleAndVenues(t);
+                                return (
+                                  <>
+                                    {info.auctionLine && (
+                                      <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
+                                        <Gavel className="h-3.5 w-3.5 text-amber-400 shrink-0" /> Auction: {info.auctionLine}
+                                      </span>
+                                    )}
+                                    {info.tournamentLine && (
+                                      <span className="inline-flex items-center gap-1">
+                                        <Calendar className="h-3.5 w-3.5 text-amber-400 shrink-0" /> Tournament: {info.tournamentLine}
+                                      </span>
+                                    )}
+                                  </>
+                                );
+                              })()}
                             </div>
                           </div>
                         </div>
@@ -935,19 +934,27 @@ export function HomePortal() {
             </h2>
             <div className="grid grid-cols-2 gap-3 text-center">
               <div className="rounded-2xl border border-slate-800 bg-[#0d1018] p-3">
-                <div className="font-display text-2xl font-black text-amber-400">{platformStats.totalTournaments}</div>
+                <div className="font-display text-2xl font-black text-amber-400">
+                  {loading ? '—' : platformStats.totalTournaments}
+                </div>
                 <div className="text-[10px] font-bold uppercase text-slate-400">Public Tournaments</div>
               </div>
               <div className="rounded-2xl border border-slate-800 bg-[#0d1018] p-3">
-                <div className="font-display text-2xl font-black text-white">{platformStats.totalTeams}</div>
+                <div className="font-display text-2xl font-black text-white">
+                  {loading ? '—' : platformStats.totalTeams}
+                </div>
                 <div className="text-[10px] font-bold uppercase text-slate-400">Franchise Teams</div>
               </div>
               <div className="rounded-2xl border border-slate-800 bg-[#0d1018] p-3">
-                <div className="font-display text-2xl font-black text-sky-400">{platformStats.totalPlayers}</div>
+                <div className="font-display text-2xl font-black text-sky-400">
+                  {loading ? '—' : platformStats.totalPlayers}
+                </div>
                 <div className="text-[10px] font-bold uppercase text-slate-400">Approved Players</div>
               </div>
               <div className="rounded-2xl border border-slate-800 bg-[#0d1018] p-3">
-                <div className="font-display text-2xl font-black text-emerald-400">{platformStats.totalSold}</div>
+                <div className="font-display text-2xl font-black text-emerald-400">
+                  {loading ? '—' : platformStats.totalSold}
+                </div>
                 <div className="text-[10px] font-bold uppercase text-slate-400">Players Sold</div>
               </div>
             </div>

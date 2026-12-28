@@ -38,7 +38,18 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { useTournamentLive, withShareKey } from '../lib/api.js';
-import { buildTournamentPath, formatMoney, formatNumber, formatScheduleDisplay } from '../lib/format.js';
+import {
+  buildTournamentPath,
+  formatCountdownClock,
+  formatMoney,
+  formatNumber,
+  formatScheduleDisplay,
+  getAssignedRoleMeta,
+  isGenuinePaidSale,
+  isPreAssignedSlot,
+  parseScheduleTimestampMs,
+  resolveScheduleAndVenues,
+} from '../lib/format.js';
 import { resetDocumentSeo, updateDocumentSeo } from '../lib/seo.js';
 import { playBidBeep, playCoinToss, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
 import { useDebouncedValue } from '../lib/useDebouncedValue.js';
@@ -78,7 +89,7 @@ export function TournamentViewPage() {
   const [sortBy, setSortBy] = useState('lot'); // lot | amount_desc | amount_asc | alpha | team
   const [teamFilter, setTeamFilter] = useState('ALL');
   const [setFilter, setSetFilter] = useState('ALL');
-  const [viewMode, setViewMode] = useState('card');
+  const [viewMode, setViewMode] = useState('list');
   const [selectedTeamId, setSelectedTeamId] = useState(null);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
   const [showShare, setShowShare] = useState(false);
@@ -87,6 +98,7 @@ export function TournamentViewPage() {
   const [showAuth, setShowAuth] = useState(false);
   const [visibleCount, setVisibleCount] = useState(24);
   const [soundOn, setSoundOn] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const prevBidRef = useRef(0);
   const prevEventIdRef = useRef(null);
   const debouncedSearch = useDebouncedValue(searchQuery, 220);
@@ -147,7 +159,9 @@ export function TournamentViewPage() {
     const q = debouncedSearch.trim().toLowerCase();
     let list = players.filter((p) => {
       if (p.approval_status !== 'APPROVED') return false;
-      if (auctionFilter !== 'ALL' && p.auction_status !== auctionFilter) return false;
+      if (auctionFilter === 'SOLD' && !isGenuinePaidSale(p)) return false;
+      else if (auctionFilter === 'ASSIGNED' && !isPreAssignedSlot(p)) return false;
+      else if (auctionFilter !== 'ALL' && auctionFilter !== 'SOLD' && auctionFilter !== 'ASSIGNED' && p.auction_status !== auctionFilter) return false;
       if (teamFilter !== 'ALL' && String(p.sold_team_id || '') !== teamFilter) return false;
       if (setFilter !== 'ALL' && (p.auction_set || '') !== setFilter) return false;
       if (q) {
@@ -183,6 +197,13 @@ export function TournamentViewPage() {
 
   const selectedTeam = teams.find((t) => t.id === selectedTeamId) || null;
 
+  useEffect(() => {
+    const startMs = parseScheduleTimestampMs(tournament?.auction_date_time);
+    if (!Number.isFinite(startMs) || activePlayer || startMs <= Date.now()) return undefined;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [tournament?.auction_date_time, activePlayer]);
+
   if (loading) {
     return <TournamentViewSkeleton />;
   }
@@ -215,9 +236,16 @@ export function TournamentViewPage() {
 
   const sponsors = tournament.sponsors || [];
   const regOpen = tournament.registrationStatus?.isOpen !== false;
+  const scheduleInfo = resolveScheduleAndVenues(tournament);
+  const auctionStartMs = parseScheduleTimestampMs(tournament.auction_date_time);
+  const countdownText = formatCountdownClock(auctionStartMs, nowMs);
+  const isTodayAuction = Boolean(
+    Number.isFinite(auctionStartMs) &&
+      new Date(auctionStartMs).toDateString() === new Date(nowMs).toDateString()
+  );
 
   return (
-    <div className="min-h-screen bg-[#0b0d12] text-slate-100 pb-[calc(6rem+env(safe-area-inset-bottom))]">
+    <div className="min-h-screen bg-[#0b0d12] text-slate-100 pb-[calc(7.5rem+env(safe-area-inset-bottom))]">
       <StageEffectsOverlay
         event={snapshot.lastEvent}
         currencySymbol={tournament.currency_symbol}
@@ -484,35 +512,50 @@ export function TournamentViewPage() {
                     <img src={tournament.banner_url} alt={tournament.name} className="relative h-full w-full object-contain" />
                   </div>
                 )}
-                <div className="p-8 space-y-3">
+                <div className="p-6 sm:p-8 space-y-3">
                   <Zap className="mx-auto h-10 w-10 text-amber-400" />
-                  <h2 className="text-xl font-black uppercase text-white">No Player Currently On Stage</h2>
-                  <p className="text-xs text-slate-400">
-                    The organising panel will bring the next player onto the block shortly.
-                  </p>
-                  <div className="pt-2 flex justify-center gap-2">
-                    {regOpen && (
-                      <Link
-                        to={withShareKey(`/t/${tournament.code}/register`)}
-                        className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-slate-950"
-                      >
-                        + Register Player
-                      </Link>
-                    )}
-                    {isOrganizer && (
+                  {countdownText ? (
+                    <>
+                      <h2 className="font-display text-2xl sm:text-3xl font-black uppercase text-white">
+                        Auction Starts {isTodayAuction ? 'Today, ' : ''}{scheduleInfo.auctionDateText}
+                      </h2>
+                      <div className="inline-flex items-center gap-2 rounded-2xl border border-amber-400/40 bg-amber-400/15 px-5 py-2 font-mono text-xl sm:text-2xl font-black text-amber-300">
+                        Starts in {countdownText}
+                      </div>
+                      {scheduleInfo.auctionVenue && (
+                        <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-slate-300">
+                          <MapPin className="h-3.5 w-3.5 text-amber-400" /> {scheduleInfo.auctionVenue}
+                        </div>
+                      )}
+                      {scheduleInfo.tournamentLine && (
+                        <div className="text-[11px] text-slate-400">
+                          Tournament: {scheduleInfo.tournamentLine}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <h2 className="text-xl font-black uppercase text-white">Waiting for Next Player</h2>
+                      <p className="text-xs text-slate-400">
+                        Auction is underway{scheduleInfo.auctionVenue ? ` at ${scheduleInfo.auctionVenue}` : ''} — waiting for the next player to come onto the stage.
+                      </p>
+                    </>
+                  )}
+                  {isOrganizer && (
+                    <div className="pt-2 flex justify-center">
                       <Link
                         to={`/t/${tournament.code}/console`}
                         className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-white"
                       >
                         Open Console
                       </Link>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
 
-            {(highlights.mostExpensivePlayer || highlights.biggestBiddingWar || teams.length > 0) && (
+            {(highlights.totalSpent > 0 && highlights.mostExpensivePlayer) && (
               <div className="rounded-3xl border border-amber-400/35 bg-gradient-to-br from-amber-500/10 via-[#131722] to-[#131722] p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-300">
@@ -620,7 +663,7 @@ export function TournamentViewPage() {
             </div>
 
             {/* Most Expensive Player Highlight */}
-            {highlights.mostExpensivePlayer && (
+            {(highlights.totalSpent > 0 && highlights.mostExpensivePlayer) && (
               <div className="rounded-3xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-[#131722] to-[#131722] p-4 flex items-center justify-between gap-3 shadow-lg">
                 <div className="flex items-center gap-3 min-w-0">
                   <img
@@ -725,9 +768,10 @@ export function TournamentViewPage() {
             <div className="flex items-center gap-2 overflow-x-auto pb-1">
               {[
                 { key: 'ALL', label: `Players List (${counts.approved || 0})` },
-                { key: 'SOLD', label: `Sold List (${counts.sold || 0})` },
-                { key: 'UNSOLD', label: `Unsold List (${counts.unsold || 0})` },
-                { key: 'YET_TO_CALL', label: `Upcoming List (${counts.yetToCall || 0})` },
+                { key: 'SOLD', label: `Sold (${counts.sold || 0})` },
+                ...(counts.assigned > 0 ? [{ key: 'ASSIGNED', label: `Captain/Icon Assigned (${counts.assigned})` }] : []),
+                { key: 'UNSOLD', label: `Unsold (${counts.unsold || 0})` },
+                { key: 'YET_TO_CALL', label: `Upcoming (${counts.yetToCall || 0})` },
               ].map((pill) => (
                 <button
                   key={pill.key}
@@ -927,13 +971,19 @@ export function TournamentViewPage() {
                 </div>
                 <div className="rounded-2xl border border-slate-800 bg-[#131722] p-4 text-center">
                   <Calendar className="mx-auto h-5 w-5 text-amber-400 mb-1.5" />
-                  <div className="text-xs font-black text-white">{tournament.date_time ? formatScheduleDisplay(tournament.date_time) : 'TBD'}</div>
-                  <div className="text-[10px] font-bold uppercase text-slate-400 mt-1">TOURNAMENT DATE</div>
+                  <div className="text-xs font-black text-white">{scheduleInfo.tournamentDateText || 'TBD'}</div>
+                  {scheduleInfo.tournamentVenue && (
+                    <div className="text-[11px] font-semibold text-amber-300 mt-0.5">{scheduleInfo.tournamentVenue}</div>
+                  )}
+                  <div className="text-[10px] font-bold uppercase text-slate-400 mt-1">TOURNAMENT SCHEDULE</div>
                 </div>
                 <div className="rounded-2xl border border-slate-800 bg-[#131722] p-4 text-center">
                   <Gavel className="mx-auto h-5 w-5 text-emerald-400 mb-1.5" />
-                  <div className="text-xs font-black text-white">{tournament.auction_date_time ? formatScheduleDisplay(tournament.auction_date_time) : 'TBD'}</div>
-                  <div className="text-[10px] font-bold uppercase text-slate-400 mt-1">AUCTION DATE &amp; TIME</div>
+                  <div className="text-xs font-black text-white">{scheduleInfo.auctionDateText || 'TBD'}</div>
+                  {scheduleInfo.auctionVenue && (
+                    <div className="text-[11px] font-semibold text-emerald-300 mt-0.5">{scheduleInfo.auctionVenue}</div>
+                  )}
+                  <div className="text-[10px] font-bold uppercase text-slate-400 mt-1">AUCTION SCHEDULE</div>
                 </div>
               </div>
             </div>
@@ -951,7 +1001,7 @@ export function TournamentViewPage() {
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-widest text-amber-400">Official Auctioneer</div>
                   <div className="font-display text-2xl font-black text-white">{tournament.auctioneer_name}</div>
-                  {tournament.venue && <div className="text-xs text-slate-400 mt-0.5">{tournament.venue}</div>}
+                  {scheduleInfo.auctionVenue && <div className="text-xs text-slate-400 mt-0.5">{scheduleInfo.auctionVenue}</div>}
                 </div>
               </div>
             )}
@@ -1150,11 +1200,13 @@ export function TournamentViewPage() {
                         </div>
                         <div className="text-right shrink-0">
                           <div className="font-black text-emerald-400 text-sm">
-                            {formatMoney(p.sold_price, tournament.currency_symbol)}
+                            {Number(p.sold_price || 0) > 0
+                              ? formatMoney(p.sold_price, tournament.currency_symbol)
+                              : getAssignedRoleMeta(p.assigned_role, p.is_retained).badge || 'Assigned'}
                           </div>
-                          {p.is_retained && (
+                          {(p.assigned_role || p.is_retained) && (
                             <span className="inline-block rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-black text-amber-300">
-                              RETAINED
+                              {getAssignedRoleMeta(p.assigned_role, p.is_retained).badge}
                             </span>
                           )}
                           <div className="text-[10px] text-slate-500">
@@ -1178,8 +1230,8 @@ export function TournamentViewPage() {
 
       {/* Player Card Detail & Download Modal */}
       {selectedPlayer && (
-        <div onClick={() => setSelectedPlayer(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 cursor-pointer">
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm space-y-3 cursor-default">
+        <div onClick={() => setSelectedPlayer(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 py-6 overflow-y-auto cursor-pointer">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm my-auto space-y-3 cursor-default">
             <PlayerCard player={selectedPlayer} currencySymbol={tournament.currency_symbol} variant="card" cardThemeKey={tournament.card_theme} />
             {selectedPlayer.auction_status !== 'SOLD' && (
               <label className="flex items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#131722] px-4 py-2.5 text-xs font-bold text-slate-200 cursor-pointer">
