@@ -727,6 +727,42 @@ export function SuperAdminPage() {
                   </button>
                 </div>
 
+                {storageStats.hasNewTargetDb && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs">
+                    <div>
+                      <div className="font-black uppercase tracking-wide text-emerald-300">
+                        New Neon DB Detected (NEW_DATABASE_URL)
+                      </div>
+                      <p className="text-[11px] text-slate-300 mt-0.5">
+                        Copy all users, tournament settings, teams, and player photos from the current DB into the fresh Neon DB before switching over.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busyKey === 'migrate-new-db'}
+                      onClick={async () => {
+                        setError('');
+                        setNotice('');
+                        setBusyKey('migrate-new-db');
+                        try {
+                          const res = await apiRequest('/super-admin/migrate-new-db', { method: 'POST' });
+                          const tc = res?.targetCounts || {};
+                          setNotice(
+                            `Copied to NEW_DATABASE_URL ✓ — Tournaments: ${tc.tournaments ?? 0}, Teams: ${tc.teams ?? 0}, Players: ${tc.players ?? 0}, Users: ${tc.users ?? 0}. Tell the assistant "copied" to finish switching live traffic!`
+                          );
+                        } catch (err) {
+                          setError(err.message || 'Database copy failed.');
+                        } finally {
+                          setBusyKey('');
+                        }
+                      }}
+                      className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black uppercase text-slate-950 hover:bg-emerald-400 disabled:opacity-50 cursor-pointer shrink-0"
+                    >
+                      {busyKey === 'migrate-new-db' ? 'Copying Data (~150 MB)...' : 'Copy All Data to New DB'}
+                    </button>
+                  </div>
+                )}
+
                 <div className="grid gap-3 md:grid-cols-3">
                   {/* Live DB Size vs Limit */}
                   <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 space-y-2">

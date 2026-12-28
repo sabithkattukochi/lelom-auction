@@ -3,6 +3,7 @@ import os from 'node:os';
 import {
   bumpTournamentSyncVersion,
   canAccessTournamentViewer,
+  copyPostgresToNewDatabase,
   execute,
   getStorageStats,
   getTournamentByCode,
@@ -3239,6 +3240,17 @@ export function createApiRouter({ broadcastTournament }) {
       res.json({ ok: true, ...result, overview: await buildSuperAdminOverview(admin) });
     } catch (err) {
       res.status(400).json({ error: err.message });
+    }
+  });
+
+  router.post('/super-admin/migrate-new-db', async (req, res) => {
+    const admin = await requireSuperAdmin(req, res);
+    if (!admin) return;
+    try {
+      const result = await copyPostgresToNewDatabase();
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'Database migration failed.' });
     }
   });
 

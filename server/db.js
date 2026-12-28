@@ -28,6 +28,8 @@ const PG_URL =
   process.env.POSTGRES_URL ||
   process.env.DATABASE_URL ||
   process.env.POSTGRES_PRISMA_URL ||
+  process.env.NEW_DATABASE_URL ||
+  process.env.NEW_POSTGRES_URL ||
   '';
 
 const PG_DIRECT_URL =
@@ -38,7 +40,22 @@ const PG_DIRECT_URL =
   process.env.DATABASE_URL_UNPOOLED ||
   process.env.DATABASE_URL ||
   process.env.POSTGRES_URL ||
+  process.env.NEW_DATABASE_URL_UNPOOLED ||
+  process.env.NEW_POSTGRES_URL_NON_POOLING ||
+  process.env.NEW_DATABASE_URL ||
   PG_URL;
+
+function hasSeparateNewTargetDb() {
+  const targetUrl = process.env.NEW_DATABASE_URL_UNPOOLED || process.env.NEW_DATABASE_URL || process.env.NEW_POSTGRES_URL || '';
+  if (!targetUrl || !PG_URL) return false;
+  try {
+    const a = new URL(PG_URL);
+    const b = new URL(targetUrl);
+    return a.hostname !== b.hostname || a.pathname !== b.pathname;
+  } catch {
+    return targetUrl !== PG_URL;
+  }
+}
 
 export const isPostgres = Boolean(PG_URL);
 export const hasBlobStorage = !isPostgres && Boolean(process.env.BLOB_READ_WRITE_TOKEN);
@@ -1852,6 +1869,7 @@ export async function getStorageStats() {
       bidsCount: Number(bidsRow?.c || 0),
       auditLogsCount: Number(auditRow?.c || 0),
       computeLimitCuHours: 100,
+      hasNewTargetDb: hasSeparateNewTargetDb(),
       checkedAt,
     };
   }
@@ -1903,6 +1921,145 @@ export async function getStorageStats() {
     bidsCount: Number(bidsRow?.c || 0),
     auditLogsCount: Number(auditRow?.c || 0),
     computeLimitCuHours: null,
+    hasNewTargetDb: false,
     checkedAt,
   };
+}
+
+const MIGRATION_TABLES = [
+  {
+    table: 'users',
+    batchSize: 200,
+    cols: ['id', 'name', 'phone', 'email', 'password_hash', 'created_at'],
+  },
+  {
+    table: 'auth_otps',
+    batchSize: 200,
+    cols: ['id', 'phone', 'otp_hash', 'expires_at', 'attempts', 'used', 'created_at'],
+  },
+  {
+    table: 'tournaments',
+    batchSize: 20,
+    cols: [
+      'id', 'code', 'name', 'sport', 'status', 'date_time', 'auction_date_time', 'venue', 'currency_symbol',
+      'max_teams', 'max_players', 'budget_per_team', 'base_bid', 'bid_increment',
+      'increment_rules_json', 'auction_sets_json', 'set_base_prices_json', 'min_squad_size', 'max_squad_size',
+      'logo_url', 'banner_url', 'payment_required', 'registration_fee', 'upi_id', 'upi_payee_name', 'upi_phone', 'upi_qr_url',
+      'auctioneer_name', 'auctioneer_image_url', 'sponsors_json', 'sponsor_config_json', 'prize_pool', 'match_format',
+      'helpline', 'organiser_whatsapp', 'avail_mode', 'shot_clock_seconds', 'bid_deadline_at', 'paddle_mode', 'paddle_requests_json',
+      'owner_user_id', 'panel_invite_token', 'visibility', 'share_access_token', 'registration_locked', 'registration_deadline',
+      'registration_lock_on_max', 'registration_cap_basis', 'registration_form_json', 'groups_data_json',
+      'ui_theme', 'card_theme', 'sync_version', 'auction_approved', 'registration_approved', 'crowd_saver_mode',
+      'active_player_id', 'current_bid', 'leading_team_id', 'last_event_json', 'created_at',
+    ],
+  },
+  {
+    table: 'tournament_organizers',
+    batchSize: 200,
+    cols: ['id', 'tournament_id', 'user_id', 'name', 'phone', 'email', 'role', 'created_at'],
+  },
+  {
+    table: 'teams',
+    batchSize: 50,
+    cols: [
+      'id', 'tournament_id', 'name', 'short_name', 'color', 'logo_url', 'owner_name', 'owner_image_url',
+      'co_owner_name', 'co_owner_image_url', 'sponsor_name', 'sponsor_logo_url',
+      'icon_name', 'icon_image_url', 'icon_role', 'paddle_token', 'budget', 'created_at',
+    ],
+  },
+  {
+    table: 'players',
+    batchSize: 12,
+    cols: [
+      'id', 'tournament_id', 'lot_number', 'player_code', 'name', 'phone', 'place', 'category',
+      'jersey_size', 'jersey_name', 'jersey_number', 'photo_url', 'photo_hash',
+      'payment_screenshot_url', 'payment_hash', 'payment_status', 'approval_status', 'auction_status',
+      'auction_set', 'base_price', 'has_custom_base_price', 'sold_price', 'sold_team_id', 'sold_at',
+      'is_retained', 'assigned_role', 'stats_text', 'custom_fields_json', 'created_at',
+    ],
+  },
+  {
+    table: 'bids',
+    batchSize: 200,
+    cols: ['id', 'tournament_id', 'player_id', 'team_id', 'amount', 'created_at'],
+  },
+  {
+    table: 'audit_logs',
+    batchSize: 200,
+    cols: ['id', 'tournament_id', 'actor_user_id', 'actor_name', 'action', 'details', 'created_at'],
+  },
+];
+
+export async function copyPostgresToNewDatabase() {
+  if (!isPostgres) {
+    throw new Error('Source database is not Postgres.');
+  }
+  const targetUrl = process.env.NEW_DATABASE_URL_UNPOOLED || process.env.NEW_DATABASE_URL || process.env.NEW_POSTGRES_URL || '';
+  if (!targetUrl) {
+    throw new Error('NEW_DATABASE_URL is not configured on this deployment.');
+  }
+  if (!hasSeparateNewTargetDb()) {
+    throw new Error('NEW_DATABASE_URL points to the same database that is already active.');
+  }
+
+  await ensureDbReady();
+  const sourcePool = getOrCreatePgPool();
+  const targetPool = new Pool({
+    connectionString: targetUrl,
+    ssl: { rejectUnauthorized: false },
+    max: 2,
+    connectionTimeoutMillis: 20000,
+    statement_timeout: 55000,
+    query_timeout: 55000,
+  });
+
+  try {
+    await targetPool.query(PG_SCHEMA_SQL);
+
+    for (const { table, cols, batchSize } of MIGRATION_TABLES) {
+      let lastId = 0;
+      const colList = cols.join(', ');
+      while (true) {
+        const res = await sourcePool.query(
+          `SELECT ${colList} FROM ${table} WHERE id > $1 ORDER BY id ASC LIMIT $2`,
+          [lastId, batchSize]
+        );
+        if (!res.rows || res.rows.length === 0) break;
+
+        const values = [];
+        const placeholders = res.rows.map((row, rIdx) => {
+          const base = rIdx * cols.length;
+          for (const col of cols) {
+            values.push(row[col]);
+          }
+          return `(${cols.map((_, cIdx) => `$${base + cIdx + 1}`).join(', ')})`;
+        });
+
+        await targetPool.query(
+          `INSERT INTO ${table} (${colList}) VALUES ${placeholders.join(', ')} ON CONFLICT (id) DO NOTHING`,
+          values
+        );
+        lastId = Number(res.rows[res.rows.length - 1].id);
+        if (res.rows.length < batchSize) break;
+      }
+
+      await targetPool.query(
+        `SELECT setval(pg_get_serial_sequence('${table}', 'id'), COALESCE((SELECT MAX(id) FROM ${table}), 1), (SELECT COUNT(*) > 0 FROM ${table}))`
+      );
+    }
+
+    const countQueries = MIGRATION_TABLES.map((t) => `(SELECT COUNT(*)::int FROM ${t.table}) AS ${t.table}`);
+    const [srcRes, dstRes] = await Promise.all([
+      sourcePool.query(`SELECT ${countQueries.join(', ')}`),
+      targetPool.query(`SELECT ${countQueries.join(', ')}`),
+    ]);
+
+    return {
+      ok: true,
+      sourceCounts: srcRes.rows[0] || {},
+      targetCounts: dstRes.rows[0] || {},
+    };
+  } finally {
+    await targetPool.end().catch(() => {});
+  }
 }
