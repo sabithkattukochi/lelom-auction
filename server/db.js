@@ -1083,7 +1083,8 @@ function normalizeSponsorConfig(raw) {
     ? obj.placements.map((p) => String(p).toUpperCase()).filter(Boolean)
     : ['INFO'];
   const showAuctioneerOnHome = obj?.showAuctioneerOnHome === undefined ? true : Boolean(obj.showAuctioneerOnHome);
-  return { mode, placements, showAuctioneerOnHome };
+  const cardLayout = String(obj?.cardLayout || 'VERTICAL').toUpperCase() === 'HORIZONTAL' ? 'HORIZONTAL' : 'VERTICAL';
+  return { mode, placements, showAuctioneerOnHome, cardLayout };
 }
 
 export function normalizeVisibility(raw) {

@@ -939,7 +939,16 @@ export function TournamentViewPage() {
                 ) : (
                   <div className="space-y-4">
                     {visiblePlayers.map((p, idx) => (
-                      <PlayerCard key={p.id} player={p} currencySymbol={tournament.currency_symbol} variant={viewMode} cardThemeKey={tournament.card_theme} eager={idx < 4} onClick={() => setSelectedPlayer(p)} />
+                      <PlayerCard
+                        key={p.id}
+                        player={p}
+                        currencySymbol={tournament.currency_symbol}
+                        variant={viewMode}
+                        cardThemeKey={tournament.card_theme}
+                        cardLayout={tournament.sponsor_config?.cardLayout || 'VERTICAL'}
+                        eager={idx < 4}
+                        onClick={() => setSelectedPlayer(p)}
+                      />
                     ))}
                   </div>
                 )}
@@ -1350,8 +1359,19 @@ export function TournamentViewPage() {
       {/* Player Card Detail & Download Modal */}
       {selectedPlayer && (
         <div onClick={() => setSelectedPlayer(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 py-6 overflow-y-auto cursor-pointer">
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm my-auto space-y-3 cursor-default">
-            <PlayerCard player={selectedPlayer} currencySymbol={tournament.currency_symbol} variant="card" cardThemeKey={tournament.card_theme} />
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full ${
+              tournament.sponsor_config?.cardLayout === 'HORIZONTAL' ? 'max-w-2xl' : 'max-w-sm'
+            } my-auto space-y-3 cursor-default`}
+          >
+            <PlayerCard
+              player={selectedPlayer}
+              currencySymbol={tournament.currency_symbol}
+              variant="card"
+              cardThemeKey={tournament.card_theme}
+              cardLayout={tournament.sponsor_config?.cardLayout || 'VERTICAL'}
+            />
             {selectedPlayer.auction_status !== 'SOLD' && (
               <label className="flex items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#131722] px-4 py-2.5 text-xs font-bold text-slate-200 cursor-pointer">
                 <span>Include Base Price in Card Image</span>

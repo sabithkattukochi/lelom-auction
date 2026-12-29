@@ -798,7 +798,143 @@ export async function downloadFilteredPlayersImage(tournament, players = [], { f
   }, 'image/png');
 }
 
-export async function renderPlayerCardBlob(tournament, player, { showBasePrice = true } = {}) {
+export async function renderPlayerCardBlob(tournament, player, { showBasePrice = true, cardLayout = '' } = {}) {
+  const isHorizontal =
+    String(cardLayout || tournament?.sponsor_config?.cardLayout || 'VERTICAL').toUpperCase() === 'HORIZONTAL';
+
+  if (isHorizontal) {
+    const width = 1120;
+    const height = 620;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#0b0d12';
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.fillStyle = '#131722';
+    ctx.fillRect(24, 24, width - 48, height - 48);
+    ctx.strokeStyle = player.auction_status === 'SOLD' ? '#34d399' : '#f5c443';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(24, 24, width - 48, height - 48);
+
+    const tLogo = await loadImgSafe(tournament?.logo_url);
+    ctx.fillStyle = '#1b2233';
+    ctx.fillRect(26, 26, width - 52, 82);
+    if (tLogo) ctx.drawImage(tLogo, 44, 38, 56, 56);
+    const titleX = tLogo ? 114 : 46;
+    ctx.fillStyle = '#f5c443';
+    ctx.font = 'bold 14px Arial, sans-serif';
+    ctx.fillText(String(tournament?.sport || 'LELOM').toUpperCase(), titleX, 54);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 24px Arial, sans-serif';
+    ctx.fillText(String(tournament?.name || 'LELOM AUCTION').toUpperCase().slice(0, 44), titleX, 84);
+
+    // Large SL# badge in header (never covering portrait)
+    ctx.fillStyle = '#e11d48';
+    ctx.fillRect(width - 196, 39, 150, 54);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 28px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`SL #${player.lot_number || '-'}`, width - 121, 76);
+    ctx.textAlign = 'left';
+
+    // Left Portrait Frame
+    const photo = await loadImgSafe(player.photo_url);
+    ctx.fillStyle = '#07090e';
+    ctx.fillRect(46, 130, 360, 430);
+    if (photo) {
+      const ratio = Math.min(344 / photo.width, 414 / photo.height);
+      const drawW = photo.width * ratio;
+      const drawH = photo.height * ratio;
+      ctx.drawImage(photo, 46 + (360 - drawW) / 2, 130 + (430 - drawH) / 2, drawW, drawH);
+    }
+
+    // Right Panel
+    const rx = 434;
+    const roleBadgeLabel = getAssignedRoleMeta(player.assigned_role, player.is_retained).badge;
+    const statusLabel =
+      player.auction_status === 'SOLD'
+        ? Number(player.sold_price || 0) > 0
+          ? `${roleBadgeLabel}: ${player.sold_team_name || 'TEAM'}`
+          : `${roleBadgeLabel} ASSIGNED: ${player.sold_team_name || 'TEAM'}`
+        : player.auction_status === 'UNSOLD'
+          ? 'UNSOLD'
+          : player.auction_set || 'OFFICIAL AUCTION CARD';
+    ctx.fillStyle = player.auction_status === 'SOLD' ? '#10b981' : '#f5c443';
+    ctx.fillRect(rx, 134, Math.min(width - rx - 46, Math.max(220, statusLabel.length * 13 + 36)), 38);
+    ctx.fillStyle = '#0b0d12';
+    ctx.font = '900 16px Arial, sans-serif';
+    ctx.fillText(statusLabel.toUpperCase(), rx + 16, 159);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 42px Arial, sans-serif';
+    ctx.fillText(String(player.name || 'PLAYER').toUpperCase().slice(0, 24), rx, 228);
+
+    ctx.fillStyle = '#f5c443';
+    ctx.font = '900 22px Arial, sans-serif';
+    ctx.fillText(
+      `${String(player.category || '').toUpperCase()}${player.place ? `  •  ${String(player.place).toUpperCase()}` : ''}`,
+      rx,
+      268
+    );
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 18px Arial, sans-serif';
+    const jerseyLine = [
+      player.jersey_name ? `Jersey: ${player.jersey_name}` : '',
+      player.jersey_size ? `Size: ${player.jersey_size}` : '',
+      player.jersey_number ? `#${player.jersey_number}` : '',
+    ]
+      .filter(Boolean)
+      .join('   •   ');
+    ctx.fillText(jerseyLine || 'Official Registered Player', rx, 308);
+
+    if (player.phone) {
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 18px Arial, sans-serif';
+      ctx.fillText(`Phone: ${player.phone}`, rx, 340);
+    }
+
+    // Price Box
+    ctx.fillStyle = '#0d1018';
+    ctx.fillRect(rx, 376, width - rx - 46, 108);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(rx, 376, width - rx - 46, 108);
+
+    const isSold = player.auction_status === 'SOLD';
+    if (isSold || showBasePrice) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 16px Arial, sans-serif';
+      ctx.fillText(isSold ? 'FINAL AUCTION PRICE' : 'BASE PRICE', rx + 24, 412);
+      ctx.fillStyle = isSold ? '#34d399' : '#f5c443';
+      ctx.font = '900 42px Arial, sans-serif';
+      const amountVal = isSold ? player.sold_price : player.base_price || tournament?.base_bid || 0;
+      ctx.fillText(formatMoney(amountVal, tournament?.currency_symbol), rx + 24, 460);
+    } else {
+      ctx.fillStyle = '#f5c443';
+      ctx.font = '900 28px Arial, sans-serif';
+      ctx.fillText(player.player_code ? `PLAYER ID: ${player.player_code}` : 'OFFICIAL PLAYER CARD', rx + 24, 444);
+    }
+
+    const featuredSponsor = pickFeaturedSponsor(tournament);
+    const [qrImg, sponsorImg] = await Promise.all([
+      loadLelomHomeQrImage(),
+      featuredSponsor?.logo_url ? loadImgSafe(featuredSponsor.logo_url) : Promise.resolve(null),
+    ]);
+    if (featuredSponsor) drawFeaturedSponsorStrip(ctx, featuredSponsor, sponsorImg, rx, 540);
+    ctx.fillStyle = '#64748b';
+    ctx.font = 'bold 14px Arial, sans-serif';
+    ctx.fillText(`LELOM • ${tournament?.code || ''}`, rx, 566);
+    if (qrImg) drawBottomLelomQr(ctx, qrImg, width - 134, 395, 70);
+
+    return new Promise((resolve) => {
+      canvas.toBlob((blob) => resolve(blob), 'image/png');
+    });
+  }
+
   const width = 720;
   const height = 960;
   const canvas = document.createElement('canvas');

@@ -1383,7 +1383,13 @@ export function AuctioneerConsole() {
             <section className="lg:col-span-4 space-y-4">
               {activePlayer ? (
                 <>
-                  <PlayerCard player={activePlayer} currencySymbol={tournament.currency_symbol} variant="card" cardThemeKey={tournament.card_theme} />
+                  <PlayerCard
+                    player={activePlayer}
+                    currencySymbol={tournament.currency_symbol}
+                    variant="card"
+                    cardThemeKey={tournament.card_theme}
+                    cardLayout={tournament.sponsor_config?.cardLayout || 'VERTICAL'}
+                  />
 
                   <div className="rounded-3xl border border-amber-500/30 bg-[#131722] p-4 space-y-4">
                     {tournament.shot_clock_seconds > 0 && (
@@ -2859,6 +2865,44 @@ export function AuctioneerConsole() {
                                 );
                               })}
                             </div>
+                          </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-800/80">
+                          <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+                            Player Card Layout (Stage, Cards Tab &amp; PNG Download)
+                          </label>
+                          <div className="grid grid-cols-2 gap-2">
+                            {[
+                              { key: 'VERTICAL', label: 'Vertical (Portrait)', sub: 'Photo on top, details below' },
+                              { key: 'HORIZONTAL', label: 'Horizontal (Landscape)', sub: 'Photo left, details right' },
+                            ].map((opt) => {
+                              const currentLayout = (infoForm.sponsor_config?.cardLayout || 'VERTICAL').toUpperCase();
+                              const selected = currentLayout === opt.key;
+                              return (
+                                <button
+                                  key={opt.key}
+                                  type="button"
+                                  onClick={() =>
+                                    setInfoForm({
+                                      ...infoForm,
+                                      sponsor_config: {
+                                        ...(infoForm.sponsor_config || {}),
+                                        cardLayout: opt.key,
+                                      },
+                                    })
+                                  }
+                                  className={`rounded-xl border p-2.5 text-left transition cursor-pointer ${
+                                    selected
+                                      ? 'border-amber-400 bg-amber-400/15 text-amber-200'
+                                      : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                                  }`}
+                                >
+                                  <div className="text-xs font-black uppercase">{opt.label}</div>
+                                  <div className="text-[10px] opacity-80 mt-0.5">{opt.sub}</div>
+                                </button>
+                              );
+                            })}
                           </div>
                         </div>
                       </div>
