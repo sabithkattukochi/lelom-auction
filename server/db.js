@@ -217,6 +217,7 @@ const PG_SCHEMA_SQL = `
     sold_price INTEGER NOT NULL DEFAULT 0,
     sold_team_id INTEGER DEFAULT NULL,
     sold_at TEXT DEFAULT NULL,
+    drawn_at TEXT DEFAULT NULL,
     is_retained INTEGER NOT NULL DEFAULT 0,
     assigned_role TEXT DEFAULT '',
     stats_text TEXT DEFAULT '',
@@ -276,6 +277,7 @@ const PG_SCHEMA_SQL = `
   ALTER TABLE players ADD COLUMN IF NOT EXISTS photo_hash TEXT DEFAULT '';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS payment_hash TEXT DEFAULT '';
   ALTER TABLE players ADD COLUMN IF NOT EXISTS has_custom_base_price INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE players ADD COLUMN IF NOT EXISTS drawn_at TEXT DEFAULT NULL;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT DEFAULT '';
   CREATE INDEX IF NOT EXISTS idx_players_tournament_lot ON players(tournament_id, lot_number, id);
   CREATE INDEX IF NOT EXISTS idx_teams_tournament ON teams(tournament_id, id);
@@ -427,6 +429,7 @@ const SQLITE_SCHEMA_SQL = `
     sold_price INTEGER NOT NULL DEFAULT 0,
     sold_team_id INTEGER DEFAULT NULL,
     sold_at TEXT DEFAULT NULL,
+    drawn_at TEXT DEFAULT NULL,
     is_retained INTEGER NOT NULL DEFAULT 0,
     assigned_role TEXT DEFAULT '',
     stats_text TEXT DEFAULT '',
@@ -502,6 +505,7 @@ function openSqliteAt(dbPath) {
   ensureColumn('players', 'photo_hash', "TEXT DEFAULT ''");
   ensureColumn('players', 'payment_hash', "TEXT DEFAULT ''");
   ensureColumn('players', 'has_custom_base_price', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('players', 'drawn_at', 'TEXT DEFAULT NULL');
   ensureColumn('users', 'password_hash', "TEXT DEFAULT ''");
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_players_tournament_lot ON players(tournament_id, lot_number, id);
@@ -1367,7 +1371,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
               CASE WHEN payment_screenshot_url != '' THEN 1 ELSE 0 END AS has_payment_proof,
               CASE WHEN payment_hash IS NOT NULL AND payment_hash != '' THEN payment_hash WHEN payment_screenshot_url LIKE 'data:%' THEN SUBSTR(MD5(payment_screenshot_url), 1, 12) ELSE '' END AS payment_hash,
               payment_status, approval_status, auction_status, auction_set, base_price, has_custom_base_price,
-              sold_price, sold_team_id, sold_at, is_retained, assigned_role, stats_text, custom_fields_json, created_at
+              sold_price, sold_team_id, sold_at, drawn_at, is_retained, assigned_role, stats_text, custom_fields_json, created_at
        FROM players WHERE tournament_id = ? ORDER BY lot_number ASC, id ASC`
     : `SELECT id, tournament_id, lot_number, player_code, name, phone, place, category,
               jersey_size, jersey_name, jersey_number,
@@ -1377,7 +1381,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
               CASE WHEN payment_screenshot_url != '' THEN 1 ELSE 0 END AS has_payment_proof,
               payment_hash,
               payment_status, approval_status, auction_status, auction_set, base_price, has_custom_base_price,
-              sold_price, sold_team_id, sold_at, is_retained, assigned_role, stats_text, custom_fields_json, created_at
+              sold_price, sold_team_id, sold_at, drawn_at, is_retained, assigned_role, stats_text, custom_fields_json, created_at
        FROM players WHERE tournament_id = ? ORDER BY lot_number ASC, id ASC`;
 
   const [teams, allPlayers, creator, organizers, auditLogs, bidWarRow] = await Promise.all([
@@ -1518,6 +1522,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
       sold_price: p.sold_price,
       sold_team_id: p.sold_team_id,
       sold_at: p.sold_at,
+      drawn_at: p.drawn_at || '',
       is_retained: Boolean(p.is_retained),
       assigned_role: p.assigned_role || '',
       stats_text: p.stats_text,

@@ -2501,6 +2501,8 @@ export function createApiRouter({ broadcastTournament }) {
         : null;
 
     const nextDeadline = computeNextDeadline(t);
+    const drawnAtIso = new Date().toISOString();
+    await execute('UPDATE players SET drawn_at = ? WHERE id = ?', [drawnAtIso, chosen.id]);
     await execute(
       `
       UPDATE tournaments
@@ -2732,7 +2734,7 @@ export function createApiRouter({ broadcastTournament }) {
       : null;
 
     await execute(
-      "UPDATE players SET auction_status = 'YET_TO_CALL', is_retained = 0, assigned_role = '', sold_price = 0, sold_team_id = NULL, sold_at = NULL WHERE id = ?",
+      "UPDATE players SET auction_status = 'YET_TO_CALL', is_retained = 0, assigned_role = '', sold_price = 0, sold_team_id = NULL, sold_at = NULL, drawn_at = NULL WHERE id = ?",
       [soldPlayer.id]
     );
     await execute('DELETE FROM bids WHERE tournament_id = ? AND player_id = ?', [t.id, soldPlayer.id]);
@@ -2793,9 +2795,10 @@ export function createApiRouter({ broadcastTournament }) {
          FROM players WHERE id = ? AND tournament_id = ?`;
     const player = await queryOne(playerSelectSql, [t.active_player_id, t.id]);
     if (!player) return res.status(404).json({ error: 'Active player not found.' });
-    await execute("UPDATE players SET auction_status = 'UNSOLD', is_retained = 0, assigned_role = '', sold_price = 0, sold_team_id = NULL, sold_at = NULL WHERE id = ?", [
-      player.id,
-    ]);
+    await execute(
+      "UPDATE players SET auction_status = 'UNSOLD', is_retained = 0, assigned_role = '', sold_price = 0, sold_team_id = NULL, sold_at = NULL, drawn_at = COALESCE(NULLIF(drawn_at, ''), ?) WHERE id = ?",
+      [new Date().toISOString(), player.id]
+    );
     await execute('DELETE FROM bids WHERE tournament_id = ? AND player_id = ?', [t.id, player.id]);
 
     const unsoldPhotoUrl =

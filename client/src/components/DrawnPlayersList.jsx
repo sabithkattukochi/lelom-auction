@@ -4,7 +4,8 @@ import { isPreAssignedSlot } from '../lib/format.js';
 
 /**
  * Returns approved players that have been drawn / brought onto the stage in the auction
- * (currently on stage, sold in auction, or marked unsold — excluding pre-assigned slots and upcoming pool).
+ * (currently on stage, sold in auction, or marked unsold — excluding pre-assigned slots and upcoming pool),
+ * ordered latest / most recently drawn first.
  */
 export function getDrawnPlayers(players = [], activePlayer = null) {
   return (players || [])
@@ -15,7 +16,17 @@ export function getDrawnPlayers(players = [], activePlayer = null) {
       if (p.auction_status === 'SOLD' && !isPreAssignedSlot(p)) return true;
       return false;
     })
-    .sort((a, b) => (a.lot_number || 0) - (b.lot_number || 0) || (a.id || 0) - (b.id || 0));
+    .sort((a, b) => {
+      const aActive = activePlayer && a.id === activePlayer.id ? 1 : 0;
+      const bActive = activePlayer && b.id === activePlayer.id ? 1 : 0;
+      if (aActive !== bActive) return bActive - aActive;
+
+      const aTs = String(a.drawn_at || a.sold_at || '');
+      const bTs = String(b.drawn_at || b.sold_at || '');
+      if (aTs !== bTs) return bTs.localeCompare(aTs);
+
+      return (b.lot_number || 0) - (a.lot_number || 0) || (b.id || 0) - (a.id || 0);
+    });
 }
 
 function StatusTag({ player, isActive }) {
