@@ -87,6 +87,8 @@ import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
 import { ConsoleSkeleton } from '../components/PageSkeletons.jsx';
 import { playBidBeep, playCoinToss, playDrawTick, playPaddlePing, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
 import { PlayerCard } from '../components/PlayerCard.jsx';
+import { DrawnPlayersList, getDrawnPlayers } from '../components/DrawnPlayersList.jsx';
+import { LastSoldCard } from '../components/LastSoldCard.jsx';
 import { SafeImg } from '../components/SafeImg.jsx';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
 import { AuthModal } from '../components/AuthModal.jsx';
@@ -280,6 +282,8 @@ export function AuctioneerConsole() {
       playPaddlePing();
     }
   }, [paddleCount, soundOn]);
+
+  const drawnPlayers = useMemo(() => getDrawnPlayers(players, activePlayer), [players, activePlayer]);
 
   const queuePlayers = useMemo(() => {
     const q = debouncedQueueSearch.trim().toLowerCase();
@@ -1235,9 +1239,10 @@ export function AuctioneerConsole() {
                 </select>
               )}
 
-              <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-900 p-1 mb-2 text-[10px] font-extrabold">
+              <div className="grid grid-cols-4 gap-1 rounded-xl bg-slate-900 p-1 mb-2 text-[10px] font-extrabold">
                 {[
                   { key: 'YET_TO_CALL', label: `Pending (${snapshot.counts.yetToCall})` },
+                  { key: 'DRAWN', label: `Drawn (${drawnPlayers.length})` },
                   { key: 'UNSOLD', label: `Unsold (${snapshot.counts.unsold})` },
                   { key: 'SOLD', label: `Sold (${snapshot.counts.sold})` },
                 ].map((qTab) => (
@@ -1253,12 +1258,14 @@ export function AuctioneerConsole() {
                 ))}
               </div>
 
-              <input
-                value={queueSearch}
-                onChange={(e) => setQueueSearch(e.target.value)}
-                placeholder="Manual pick / filter..."
-                className="mb-2 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-white"
-              />
+              {queueFilter !== 'DRAWN' && (
+                <input
+                  value={queueSearch}
+                  onChange={(e) => setQueueSearch(e.target.value)}
+                  placeholder="Manual pick / filter..."
+                  className="mb-2 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-white"
+                />
+              )}
 
               {queueFilter === 'UNSOLD' && snapshot.counts.unsold > 0 && (
                 <button
@@ -1277,7 +1284,13 @@ export function AuctioneerConsole() {
               )}
 
               <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-                {queuePlayers.length === 0 ? (
+                {queueFilter === 'DRAWN' ? (
+                  <DrawnPlayersList
+                    players={players}
+                    activePlayer={activePlayer}
+                    mode="inline"
+                  />
+                ) : queuePlayers.length === 0 ? (
                   <div className="py-8 text-center text-xs text-slate-500">No players in this list</div>
                 ) : (
                   queuePlayers.map((p) => (
@@ -1454,6 +1467,14 @@ export function AuctioneerConsole() {
                     Spin, Draw, Toss, or select any player from the queue to bring them onto the stage.
                   </p>
                 </div>
+              )}
+
+              {snapshot.highlights?.lastSoldPlayer && (
+                <LastSoldCard
+                  player={snapshot.highlights.lastSoldPlayer}
+                  currencySymbol={tournament.currency_symbol}
+                  variant="compact"
+                />
               )}
             </section>
 

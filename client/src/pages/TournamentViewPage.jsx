@@ -36,6 +36,7 @@ import {
   Volume2,
   VolumeX,
   RotateCcw,
+  ListOrdered,
 } from 'lucide-react';
 import { useTournamentLive, withShareKey } from '../lib/api.js';
 import {
@@ -69,6 +70,8 @@ import {
   sharePlayerCardOnWhatsApp,
 } from '../lib/exportSquad.js';
 import { PlayerCard } from '../components/PlayerCard.jsx';
+import { DrawnPlayersList, getDrawnPlayers } from '../components/DrawnPlayersList.jsx';
+import { LastSoldCard } from '../components/LastSoldCard.jsx';
 import { SafeImg } from '../components/SafeImg.jsx';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
@@ -94,6 +97,7 @@ export function TournamentViewPage() {
   const [selectedPlayer, setSelectedPlayer] = useState(null);
   const [showShare, setShowShare] = useState(false);
   const [showCardsPdfModal, setShowCardsPdfModal] = useState(false);
+  const [showDrawnModal, setShowDrawnModal] = useState(false);
   const [showBasePriceInCard, setShowBasePriceInCard] = useState(true);
   const [showAuth, setShowAuth] = useState(false);
   const [visibleCount, setVisibleCount] = useState(24);
@@ -154,6 +158,8 @@ export function TournamentViewPage() {
   useEffect(() => {
     setVisibleCount(24);
   }, [debouncedSearch, auctionFilter, teamFilter, setFilter, sortBy, tab]);
+
+  const drawnPlayers = useMemo(() => getDrawnPlayers(players, activePlayer), [players, activePlayer]);
 
   const filteredPlayers = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
@@ -253,6 +259,18 @@ export function TournamentViewPage() {
         tournamentLogo={tournament.logo_url}
       />
 
+      <DrawnPlayersList
+        players={players}
+        activePlayer={activePlayer}
+        mode="modal"
+        open={showDrawnModal}
+        onClose={() => setShowDrawnModal(false)}
+        onSelectPlayer={(p) => {
+          setShowDrawnModal(false);
+          setSelectedPlayer(p);
+        }}
+      />
+
       <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#0b0d12]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 sm:py-3">
           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -346,6 +364,26 @@ export function TournamentViewPage() {
         {tab === 'LIVE' && (
           <div className="space-y-4">
             <SponsorDisplay tournament={tournament} placement="LIVE_TOP" variant="strip" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowDrawnModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-[#131722] px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-300 hover:border-amber-400 cursor-pointer"
+              >
+                <ListOrdered className="h-3.5 w-3.5" />
+                Drawn Players List ({drawnPlayers.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuctionFilter('DRAWN');
+                  setTab('PLAYERS');
+                }}
+                className="text-[11px] font-bold text-slate-400 hover:text-amber-300 cursor-pointer"
+              >
+                Open in Players Tab →
+              </button>
+            </div>
             {activePlayer ? (
               <>
                 <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-[#131722] shadow-2xl">
@@ -553,6 +591,18 @@ export function TournamentViewPage() {
                   )}
                 </div>
               </div>
+            )}
+
+            {highlights.lastSoldPlayer && (
+              <LastSoldCard
+                player={highlights.lastSoldPlayer}
+                currencySymbol={tournament.currency_symbol}
+                variant="banner"
+                onClick={() => {
+                  const full = players.find((pl) => pl.id === highlights.lastSoldPlayer.id);
+                  if (full) setSelectedPlayer(full);
+                }}
+              />
             )}
 
             {(highlights.totalSpent > 0 && highlights.mostExpensivePlayer) && (
@@ -791,6 +841,7 @@ export function TournamentViewPage() {
             <div className="flex items-center gap-2 overflow-x-auto pb-1">
               {[
                 { key: 'ALL', label: `Players List (${counts.approved || 0})` },
+                { key: 'DRAWN', label: `Drawn List (${drawnPlayers.length})` },
                 { key: 'SOLD', label: `Sold (${counts.sold || 0})` },
                 ...(counts.assigned > 0 ? [{ key: 'ASSIGNED', label: `Captain/Icon Assigned (${counts.assigned})` }] : []),
                 { key: 'UNSOLD', label: `Unsold (${counts.unsold || 0})` },
@@ -810,7 +861,14 @@ export function TournamentViewPage() {
               ))}
             </div>
 
-            {filteredPlayers.length === 0 ? (
+            {auctionFilter === 'DRAWN' ? (
+              <DrawnPlayersList
+                players={players}
+                activePlayer={activePlayer}
+                mode="inline"
+                onSelectPlayer={(p) => setSelectedPlayer(p)}
+              />
+            ) : filteredPlayers.length === 0 ? (
               <div className="rounded-2xl border border-slate-800 bg-[#131722] p-8 text-center space-y-2">
                 <div className="text-sm font-bold text-slate-300">No players match your current filters.</div>
                 {(searchQuery || auctionFilter !== 'ALL' || teamFilter !== 'ALL' || setFilter !== 'ALL') && (

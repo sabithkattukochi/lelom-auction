@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { MapPin, Zap, Maximize2, Minimize2, ArrowLeft, Volume2, VolumeX, Wifi, Shirt, Trophy, Flame, Hand, Lock, LogIn } from 'lucide-react';
+import { MapPin, Zap, Maximize2, Minimize2, ArrowLeft, Volume2, VolumeX, Wifi, Shirt, Trophy, Flame, Hand, Lock, LogIn, ListOrdered } from 'lucide-react';
 import { useTournamentLive, withShareKey } from '../lib/api.js';
 import { formatCountdownClock, formatMoney, parseScheduleTimestampMs, resolveScheduleAndVenues } from '../lib/format.js';
 import { resetDocumentSeo, updateDocumentSeo } from '../lib/seo.js';
 import { playBidBeep, playCoinToss, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
 import { AuthModal } from '../components/AuthModal.jsx';
+import { DrawnPlayersList, getDrawnPlayers } from '../components/DrawnPlayersList.jsx';
+import { LastSoldCard } from '../components/LastSoldCard.jsx';
 import { ProjectorSkeleton } from '../components/PageSkeletons.jsx';
 import { SafeImg } from '../components/SafeImg.jsx';
 import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
@@ -19,6 +21,7 @@ export function ProjectorView() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [showAuth, setShowAuth] = useState(false);
+  const [showDrawnList, setShowDrawnList] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const prevBidRef = useRef(0);
@@ -32,6 +35,8 @@ export function ProjectorView() {
   const paddleRequests = tournament?.paddle_requests || [];
   const counts = snapshot?.counts || { approved: 0, sold: 0, assigned: 0 };
   const mostExpensive = snapshot?.highlights?.mostExpensivePlayer || null;
+  const lastSold = snapshot?.highlights?.lastSoldPlayer || null;
+  const drawnPlayers = getDrawnPlayers(snapshot?.players || [], activePlayer);
 
   useEffect(() => {
     const startMs = parseScheduleTimestampMs(tournament?.auction_date_time);
@@ -149,6 +154,14 @@ export function ProjectorView() {
         tournamentLogo={tournament.logo_url}
       />
 
+      <DrawnPlayersList
+        players={snapshot?.players || []}
+        activePlayer={activePlayer}
+        mode="modal"
+        open={showDrawnList}
+        onClose={() => setShowDrawnList(false)}
+      />
+
       <header className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-slate-800/80 pb-2.5 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <HomeButton />
@@ -180,6 +193,7 @@ export function ProjectorView() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <LastSoldCard player={lastSold} currencySymbol={tournament.currency_symbol} variant="pill" />
           {mostExpensive && (
             <div className="hidden xl:flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-3 py-1 text-xs">
               <Trophy className="h-3.5 w-3.5 text-amber-400" />
@@ -188,6 +202,15 @@ export function ProjectorView() {
               <span className="font-black text-emerald-400">{formatMoney(mostExpensive.sold_price, tournament.currency_symbol)}</span>
             </div>
           )}
+          <button
+            type="button"
+            onClick={() => setShowDrawnList((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-bold text-amber-300 hover:border-amber-400 cursor-pointer"
+            title="Show Drawn Players (Sl # & Name List)"
+          >
+            <ListOrdered className="h-4 w-4" />
+            <span className="hidden sm:inline">Drawn</span> ({drawnPlayers.length})
+          </button>
           <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/90 px-3 py-1.5 text-xs font-bold text-slate-300">
             <Wifi className={`h-3.5 w-3.5 ${connected ? 'text-emerald-400' : 'text-amber-400'}`} />
             {connected ? 'LIVE SYNC' : 'OFFLINE'}
@@ -388,6 +411,16 @@ export function ProjectorView() {
                   Spin &amp; draw the next player to bring them to the stage...
                 </p>
               </>
+            )}
+
+            {lastSold && (
+              <div className="max-w-xl mx-auto text-left pt-2">
+                <LastSoldCard
+                  player={lastSold}
+                  currencySymbol={tournament.currency_symbol}
+                  variant="banner"
+                />
+              </div>
             )}
           </div>
         )}

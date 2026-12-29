@@ -1575,6 +1575,27 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
   const soldPlayers = enrichedPlayers
     .filter((p) => p.approval_status === 'APPROVED' && p.auction_status === 'SOLD' && (Number(p.sold_price) || 0) > 0)
     .sort((a, b) => (b.sold_price || 0) - (a.sold_price || 0));
+  const latestSoldRaw = [...soldPlayers].sort(
+    (a, b) => String(b.sold_at || '').localeCompare(String(a.sold_at || '')) || (Number(b.id) || 0) - (Number(a.id) || 0)
+  )[0] || null;
+  const lastSoldTeam = latestSoldRaw?.sold_team_id ? teamMap.get(latestSoldRaw.sold_team_id) : null;
+  const lastSoldPlayer = latestSoldRaw
+    ? {
+        id: latestSoldRaw.id,
+        lot_number: latestSoldRaw.lot_number,
+        name: latestSoldRaw.name,
+        category: latestSoldRaw.category,
+        place: latestSoldRaw.place || '',
+        photo_url: latestSoldRaw.photo_url || '',
+        sold_price: latestSoldRaw.sold_price,
+        sold_team_id: latestSoldRaw.sold_team_id,
+        sold_team_name: latestSoldRaw.sold_team_name,
+        sold_team_short: latestSoldRaw.sold_team_short,
+        sold_team_color: latestSoldRaw.sold_team_color,
+        sold_team_logo: lastSoldTeam?.logo_url || '',
+        sold_at: latestSoldRaw.sold_at || '',
+      }
+    : null;
   const totalSpent = soldPlayers.reduce((sum, p) => sum + (Number(p.sold_price) || 0), 0);
 
   const warPlayer = bidWarRow?.player_id
@@ -1603,6 +1624,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
 
   const highlights = {
     mostExpensivePlayer: soldPlayers[0] || null,
+    lastSoldPlayer,
     topBuys: soldPlayers.slice(0, 3),
     totalSpent,
     averageSoldPrice: soldPlayers.length > 0 ? Math.round(totalSpent / soldPlayers.length) : 0,
@@ -1767,7 +1789,7 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     groups: tournament.groups_data_json ? tournament.groups_data_json.length : 0,
     auditLen: auditLogs.length,
     sponsors: tournament.sponsors_json ? tournament.sponsors_json.length : 0,
-    lastSoldAt: soldPlayers[0]?.sold_at || '',
+    lastSoldAt: lastSoldPlayer?.sold_at || '',
   });
   const rosterSig = crypto.createHash('sha1').update(rosterSigRaw).digest('hex').slice(0, 12);
 
