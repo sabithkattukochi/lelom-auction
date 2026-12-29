@@ -17,6 +17,8 @@ export function PlayerCardsPdfModal({
   allPlayers = [],
   filteredPlayers = [],
   isOrganizer = false,
+  defaultToFiltered = false,
+  filterLabel = '',
 }) {
   const [cardsPerPage, setCardsPerPage] = useState(4);
   const [scope, setScope] = useState(isOrganizer ? 'ALL_REGISTERED' : 'ALL_VISIBLE');
@@ -29,7 +31,14 @@ export function PlayerCardsPdfModal({
 
   useEffect(() => {
     setShowPhone(Boolean(isOrganizer));
-  }, [isOrganizer, open]);
+    if (open) {
+      if (defaultToFiltered || (filteredPlayers.length > 0 && filteredPlayers.length < allPlayers.length)) {
+        setScope('CURRENT_VIEW');
+      } else {
+        setScope(isOrganizer ? 'ALL_REGISTERED' : 'ALL_VISIBLE');
+      }
+    }
+  }, [isOrganizer, open, defaultToFiltered, filteredPlayers.length, allPlayers.length]);
 
   const scopes = useMemo(() => {
     if (isOrganizer) {
@@ -41,7 +50,7 @@ export function PlayerCardsPdfModal({
         },
         {
           key: 'CURRENT_VIEW',
-          label: 'Current Filtered Tab',
+          label: filterLabel ? `Current Filtered (${filterLabel})` : 'Current Filtered Tab',
           list: filteredPlayers,
         },
         {
@@ -80,7 +89,7 @@ export function PlayerCardsPdfModal({
       },
       {
         key: 'CURRENT_VIEW',
-        label: 'Current Filtered List',
+        label: filterLabel ? `Current Filtered (${filterLabel})` : 'Current Filtered List',
         list: filteredPlayers,
       },
       {

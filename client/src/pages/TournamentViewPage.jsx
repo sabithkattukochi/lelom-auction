@@ -59,13 +59,13 @@ import { ErrorBoundary } from '../components/ErrorBoundary.jsx';
 import { TournamentViewSkeleton } from '../components/PageSkeletons.jsx';
 import { PlayerCardsPdfModal } from '../components/PlayerCardsPdfModal.jsx';
 import {
-  downloadAllTeamsCsv,
-  downloadAllTeamsExcel,
-  downloadAllTeamsImage,
+  downloadFilteredPlayersImage,
+  downloadFilteredPlayersPdf,
   downloadPlayerCardImage,
   downloadTeamCsv,
   downloadTeamExcel,
   downloadTeamImage,
+  downloadTeamPdf,
   downloadTournamentSummaryPoster,
   sharePlayerCardOnWhatsApp,
 } from '../lib/exportSquad.js';
@@ -81,6 +81,7 @@ import { GroupDrawPanel } from '../components/GroupDrawPanel.jsx';
 import { AppFooter } from '../components/AppFooter.jsx';
 import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
 import { TeamStandingsTable } from '../components/TeamStandingsTable.jsx';
+import { TeamsFilterExportBar, useFilteredTeams } from '../components/TeamsFilterExportBar.jsx';
 
 export function TournamentViewPage() {
   const { code } = useParams();
@@ -160,6 +161,7 @@ export function TournamentViewPage() {
   }, [debouncedSearch, auctionFilter, teamFilter, setFilter, sortBy, tab]);
 
   const drawnPlayers = useMemo(() => getDrawnPlayers(players, activePlayer), [players, activePlayer]);
+  const teamFilterState = useFilteredTeams(teams);
 
   const filteredPlayers = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
@@ -200,6 +202,18 @@ export function TournamentViewPage() {
   }, [players, auctionFilter, teamFilter, setFilter, debouncedSearch, sortBy]);
 
   const visiblePlayers = useMemo(() => filteredPlayers.slice(0, visibleCount), [filteredPlayers, visibleCount]);
+  const activeExportPlayers = auctionFilter === 'DRAWN' ? drawnPlayers : filteredPlayers;
+  const hasPlayerFilters = Boolean(
+    auctionFilter !== 'ALL' || teamFilter !== 'ALL' || setFilter !== 'ALL' || searchQuery.trim()
+  );
+  const playerFilterLabel = [
+    auctionFilter !== 'ALL' ? auctionFilter : '',
+    teamFilter !== 'ALL' ? teams.find((tm) => String(tm.id) === teamFilter)?.name || '' : '',
+    setFilter !== 'ALL' ? `Set: ${setFilter}` : '',
+    searchQuery.trim() ? `Search: ${searchQuery.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join(' • ');
 
   const selectedTeam = teams.find((t) => t.id === selectedTeamId) || null;
 
@@ -710,15 +724,37 @@ export function TournamentViewPage() {
             <SponsorDisplay tournament={tournament} placement="PLAYERS" variant="strip" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-2xl font-black uppercase text-white">Players</h2>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {players.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowCardsPdfModal(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-400/25 cursor-pointer"
-                  >
-                    <FileText className="h-3.5 w-3.5" /> Cards PDF
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={activeExportPlayers.length === 0}
+                      onClick={() =>
+                        downloadFilteredPlayersPdf(tournament, activeExportPlayers, { filterLabel: playerFilterLabel })
+                      }
+                      className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-500/15 px-2.5 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/25 disabled:opacity-40 cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5" /> PDF {hasPlayerFilters ? `(${activeExportPlayers.length})` : ''}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={activeExportPlayers.length === 0}
+                      onClick={() =>
+                        downloadFilteredPlayersImage(tournament, activeExportPlayers, { filterLabel: playerFilterLabel })
+                      }
+                      className="inline-flex items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-2 text-xs font-bold text-sky-300 hover:bg-sky-500/25 disabled:opacity-40 cursor-pointer"
+                    >
+                      <ImageDown className="h-3.5 w-3.5" /> Image {hasPlayerFilters ? `(${activeExportPlayers.length})` : ''}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCardsPdfModal(true)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-amber-400/40 bg-amber-400/15 px-2.5 py-2 text-xs font-bold text-amber-300 hover:bg-amber-400/25 cursor-pointer"
+                    >
+                      <IdCard className="h-3.5 w-3.5" /> Cards PDF
+                    </button>
+                  </>
                 )}
                 {regOpen ? (
                   <Link
@@ -929,48 +965,44 @@ export function TournamentViewPage() {
             <SponsorDisplay tournament={tournament} placement="TEAMS" variant="strip" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-2xl font-black uppercase text-white">Teams ({teams.length})</h2>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {teams.length > 0 && (
-                  <>
-                    <button
-                      onClick={() => downloadAllTeamsExcel(tournament, teams)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#131722] px-2.5 py-1.5 text-[11px] font-bold text-emerald-400 hover:border-emerald-500/50 cursor-pointer"
-                    >
-                      <FileSpreadsheet className="h-3.5 w-3.5" /> Excel
-                    </button>
-                    <button
-                      onClick={() => downloadAllTeamsCsv(tournament, teams)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#131722] px-2.5 py-1.5 text-[11px] font-bold text-amber-400 hover:border-amber-500/50 cursor-pointer"
-                    >
-                      <Download className="h-3.5 w-3.5" /> CSV
-                    </button>
-                    <button
-                      onClick={() => downloadAllTeamsImage(tournament, teams)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-[#131722] px-2.5 py-1.5 text-[11px] font-bold text-sky-400 hover:border-sky-500/50 cursor-pointer"
-                    >
-                      <ImageDown className="h-3.5 w-3.5" /> Image
-                    </button>
-                  </>
-                )}
-                {isOrganizer && (
-                  <Link
-                    to={`/t/${tournament.code}/console`}
-                    className="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-slate-950"
-                  >
-                    Manage Teams
-                  </Link>
-                )}
-              </div>
+              {isOrganizer && (
+                <Link
+                  to={`/t/${tournament.code}/console`}
+                  className="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-slate-950"
+                >
+                  Manage Teams
+                </Link>
+              )}
             </div>
+
+            {teams.length > 0 && (
+              <TeamsFilterExportBar
+                tournament={tournament}
+                filteredTeams={teamFilterState.filteredTeams}
+                totalCount={teams.length}
+                filterState={teamFilterState}
+              />
+            )}
 
             {teams.length === 0 ? (
               <div className="rounded-2xl border border-slate-800 bg-[#131722] p-8 text-center text-sm text-slate-400">
                 No teams added yet.
               </div>
+            ) : teamFilterState.filteredTeams.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#131722] p-8 text-center space-y-2">
+                <div className="text-sm font-bold text-slate-300">No teams match your current filters.</div>
+                <button
+                  type="button"
+                  onClick={teamFilterState.resetFilters}
+                  className="inline-flex items-center gap-1 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-1.5 text-xs font-bold text-amber-300 cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" /> Clear Team Filters
+                </button>
+              </div>
             ) : (
               <TeamStandingsTable
                 tournament={tournament}
-                teams={teams}
+                teams={teamFilterState.filteredTeams}
                 onSelectPlayer={setSelectedPlayer}
                 showExports
                 cardThemeKey={tournament.card_theme}
@@ -1214,8 +1246,20 @@ export function TournamentViewPage() {
               </div>
             )}
 
-            {/* Download Squad Buttons: Excel, CSV, Image */}
-            <div className="grid grid-cols-3 gap-2">
+            {/* Download Squad Buttons: PDF, Image, Excel, CSV */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <button
+                onClick={() => downloadTeamPdf(tournament, selectedTeam)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 py-2 text-xs font-extrabold text-rose-300 hover:bg-rose-500/25 cursor-pointer"
+              >
+                <FileText className="h-3.5 w-3.5" /> PDF
+              </button>
+              <button
+                onClick={() => downloadTeamImage(tournament, selectedTeam)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 py-2 text-xs font-extrabold text-sky-300 hover:bg-sky-500/25 cursor-pointer"
+              >
+                <ImageDown className="h-3.5 w-3.5" /> Image
+              </button>
               <button
                 onClick={() => downloadTeamExcel(tournament, selectedTeam)}
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2 text-xs font-extrabold text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
@@ -1227,12 +1271,6 @@ export function TournamentViewPage() {
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/15 py-2 text-xs font-extrabold text-amber-300 hover:bg-amber-400/25 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" /> CSV
-              </button>
-              <button
-                onClick={() => downloadTeamImage(tournament, selectedTeam)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 py-2 text-xs font-extrabold text-sky-300 hover:bg-sky-500/25 cursor-pointer"
-              >
-                <ImageDown className="h-3.5 w-3.5" /> Image
               </button>
             </div>
 
@@ -1366,8 +1404,10 @@ export function TournamentViewPage() {
         onClose={() => setShowCardsPdfModal(false)}
         tournament={tournament}
         allPlayers={players}
-        filteredPlayers={filteredPlayers}
+        filteredPlayers={activeExportPlayers}
         isOrganizer={isOrganizer}
+        defaultToFiltered={hasPlayerFilters}
+        filterLabel={playerFilterLabel}
       />
     </div>
   );

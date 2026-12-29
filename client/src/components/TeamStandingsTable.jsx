@@ -5,6 +5,7 @@ import {
   Crown,
   Download,
   FileSpreadsheet,
+  FileText,
   ImageDown,
   MapPin,
   Pencil,
@@ -14,7 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { formatMoney, getAssignedRoleMeta } from '../lib/format.js';
-import { downloadTeamCsv, downloadTeamExcel, downloadTeamImage } from '../lib/exportSquad.js';
+import { downloadTeamCsv, downloadTeamExcel, downloadTeamImage, downloadTeamPdf } from '../lib/exportSquad.js';
 import { resolveCardTheme } from '../lib/themes.js';
 
 export function TeamStandingsTable({
@@ -167,6 +168,16 @@ export function TeamStandingsTable({
                               className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-sky-300 cursor-pointer"
                             >
                               <ImageDown className="h-3 w-3" /> Squad PNG
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                downloadTeamPdf(tournament, tm);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-rose-300 cursor-pointer"
+                            >
+                              <FileText className="h-3 w-3" /> Squad PDF
                             </button>
                           </>
                         )}
@@ -403,6 +414,16 @@ export function TeamStandingsTable({
                                       className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-sky-300 hover:border-sky-400 cursor-pointer"
                                     >
                                       <ImageDown className="h-3 w-3" /> Squad PNG
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        downloadTeamPdf(tournament, tm);
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-rose-300 hover:border-rose-400 cursor-pointer"
+                                    >
+                                      <FileText className="h-3 w-3" /> Squad PDF
                                     </button>
                                   </>
                                 )}

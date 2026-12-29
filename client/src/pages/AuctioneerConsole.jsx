@@ -68,9 +68,8 @@ import {
   toDatetimeLocalValue,
 } from '../lib/format.js';
 import {
-  downloadAllTeamsCsv,
-  downloadAllTeamsExcel,
-  downloadAllTeamsImage,
+  downloadFilteredPlayersImage,
+  downloadFilteredPlayersPdf,
   downloadPlayerCardImage,
   downloadPlayersPaymentsCsv,
   downloadPlayersPaymentsExcel,
@@ -105,6 +104,7 @@ import { PlayerCardsPdfModal } from '../components/PlayerCardsPdfModal.jsx';
 import { buildDeveloperWhatsAppUrl } from '../components/AppFooter.jsx';
 import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
 import { TeamStandingsTable } from '../components/TeamStandingsTable.jsx';
+import { TeamsFilterExportBar, useFilteredTeams } from '../components/TeamsFilterExportBar.jsx';
 import { CARD_THEMES, UI_THEMES } from '../lib/themes.js';
 
 const emptyTeamForm = {
@@ -284,6 +284,7 @@ export function AuctioneerConsole() {
   }, [paddleCount, soundOn]);
 
   const drawnPlayers = useMemo(() => getDrawnPlayers(players, activePlayer), [players, activePlayer]);
+  const teamFilterState = useFilteredTeams(teams);
 
   const queuePlayers = useMemo(() => {
     const q = debouncedQueueSearch.trim().toLowerCase();
@@ -331,6 +332,17 @@ export function AuctioneerConsole() {
     () => managedPlayers.slice(0, playerVisibleCount),
     [managedPlayers, playerVisibleCount]
   );
+  const hasManagedFilters = Boolean(
+    playerSetFilter !== 'ALL' || paymentFilter !== 'ALL' || playerSearch.trim() || managedPlayers.length < players.length
+  );
+  const managedFilterLabel = [
+    playerApprovalFilter,
+    playerSetFilter !== 'ALL' ? `Set: ${playerSetFilter}` : '',
+    paymentFilter !== 'ALL' ? `Payment: ${paymentFilter}` : '',
+    playerSearch.trim() ? `Search: ${playerSearch.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join(' • ');
 
   const analyticsData = useMemo(() => {
     const approved = players.filter((p) => p.approval_status === 'APPROVED');
@@ -908,7 +920,7 @@ export function AuctioneerConsole() {
       'JerseySize',
       ...customDefs.map((f) => `"${String(f.label).replace(/"/g, '""')}"`),
     ];
-    const rows = players.map((p) => [
+    const rows = managedPlayers.map((p) => [
       p.lot_number,
       `"${String(p.name || '').replace(/"/g, '""')}"`,
       p.phone || '',
@@ -1963,6 +1975,26 @@ export function AuctioneerConsole() {
                     </label>
                     <button
                       type="button"
+                      disabled={managedPlayers.length === 0}
+                      onClick={() =>
+                        downloadFilteredPlayersPdf(tournament, managedPlayers, { filterLabel: managedFilterLabel })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/25 disabled:opacity-40 cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5" /> Players PDF ({managedPlayers.length})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={managedPlayers.length === 0}
+                      onClick={() =>
+                        downloadFilteredPlayersImage(tournament, managedPlayers, { filterLabel: managedFilterLabel })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-300 hover:bg-sky-500/25 disabled:opacity-40 cursor-pointer"
+                    >
+                      <ImageDown className="h-3.5 w-3.5" /> Players Image ({managedPlayers.length})
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setShowCardsPdfModal(true)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-400/25 cursor-pointer"
                     >
@@ -1970,28 +2002,32 @@ export function AuctioneerConsole() {
                     </button>
                     <button
                       onClick={handleExportCsv}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-amber-400 cursor-pointer"
+                      disabled={managedPlayers.length === 0}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-amber-400 disabled:opacity-40 cursor-pointer"
                     >
-                      <Download className="h-3.5 w-3.5" /> Players CSV
+                      <Download className="h-3.5 w-3.5" /> Players CSV ({managedPlayers.length})
                     </button>
                     <button
                       type="button"
-                      onClick={() => downloadPlayersPaymentsExcel(tournament, players)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-300 cursor-pointer"
+                      disabled={managedPlayers.length === 0}
+                      onClick={() => downloadPlayersPaymentsExcel(tournament, managedPlayers)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-300 disabled:opacity-40 cursor-pointer"
                     >
                       <FileSpreadsheet className="h-3.5 w-3.5" /> Payments Excel
                     </button>
                     <button
                       type="button"
-                      onClick={() => downloadPlayersPaymentsCsv(tournament, players)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-300 cursor-pointer"
+                      disabled={managedPlayers.length === 0}
+                      onClick={() => downloadPlayersPaymentsCsv(tournament, managedPlayers)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-300 disabled:opacity-40 cursor-pointer"
                     >
                       <CreditCard className="h-3.5 w-3.5" /> Payments CSV
                     </button>
                     <button
                       type="button"
-                      onClick={() => downloadPlayersPaymentsPdf(tournament, players)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-300 cursor-pointer"
+                      disabled={managedPlayers.length === 0}
+                      onClick={() => downloadPlayersPaymentsPdf(tournament, managedPlayers)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-300 disabled:opacity-40 cursor-pointer"
                     >
                       <FileText className="h-3.5 w-3.5" /> Payments PDF
                     </button>
@@ -2253,43 +2289,32 @@ export function AuctioneerConsole() {
             </form>
 
             <div className="lg:col-span-7 space-y-3 h-fit">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#131722] px-4 py-3">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
-                  Teams Export ({teams.length})
-                </span>
-                <div className="flex flex-wrap gap-1.5">
+              {teams.length > 0 && (
+                <TeamsFilterExportBar
+                  tournament={tournament}
+                  filteredTeams={teamFilterState.filteredTeams}
+                  totalCount={teams.length}
+                  filterState={teamFilterState}
+                  compact
+                />
+              )}
+
+              {teams.length > 0 && teamFilterState.filteredTeams.length === 0 ? (
+                <div className="rounded-2xl border border-slate-800 bg-[#131722] p-8 text-center space-y-2">
+                  <div className="text-sm font-bold text-slate-300">No teams match your current filters.</div>
                   <button
                     type="button"
-                    disabled={teams.length === 0}
-                    onClick={() => downloadAllTeamsExcel(tournament, teams)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40 cursor-pointer"
+                    onClick={teamFilterState.resetFilters}
+                    className="inline-flex items-center gap-1 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-1.5 text-xs font-bold text-amber-300 cursor-pointer"
                   >
-                    <Download className="h-3 w-3" /> Excel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={teams.length === 0}
-                    onClick={() => downloadAllTeamsCsv(tournament, teams)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-300 hover:bg-sky-500/20 disabled:opacity-40 cursor-pointer"
-                  >
-                    <Download className="h-3 w-3" /> CSV
-                  </button>
-                  <button
-                    type="button"
-                    disabled={teams.length === 0}
-                    onClick={() => downloadAllTeamsImage(tournament, teams)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-300 hover:bg-amber-500/20 disabled:opacity-40 cursor-pointer"
-                  >
-                    <Download className="h-3 w-3" /> Image
+                    <RotateCcw className="h-3 w-3" /> Clear Team Filters
                   </button>
                 </div>
-              </div>
-
-              {teams.length > 0 && (
+              ) : teams.length > 0 && (
                 <TeamStandingsTable
                   tournament={tournament}
-                  teams={teams}
-                  showExports={false}
+                  teams={teamFilterState.filteredTeams}
+                  showExports
                   onEditTeam={openEditTeam}
                   cardThemeKey={tournament.card_theme}
                 />
@@ -4006,6 +4031,8 @@ export function AuctioneerConsole() {
         allPlayers={players}
         filteredPlayers={managedPlayers}
         isOrganizer
+        defaultToFiltered={hasManagedFilters}
+        filterLabel={managedFilterLabel}
       />
       {reopenModal && (
         <div
