@@ -401,21 +401,18 @@ export function TournamentViewPage() {
             {activePlayer ? (
               <>
                 <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-[#131722] shadow-2xl">
-                  <div className="relative h-[46dvh] min-h-[300px] sm:h-[54dvh] max-h-[540px] w-full overflow-hidden bg-slate-950 p-1.5">
-                    <SafeImg src={activePlayer.photo_url} alt={activePlayer.name} name={activePlayer.name} eager className="h-full w-full object-contain" />
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0d12] via-transparent to-black/20 keep-white" />
-
-                    <div
-                      className="keep-white absolute top-0 right-0 flex h-16 w-16 items-start justify-end bg-rose-600 p-2.5 shadow-xl"
-                      style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%)' }}
-                    >
-                      <span className="text-base font-black text-white">#{activePlayer.lot_number}</span>
+                  {/* Large Serial Number + Status strictly ABOVE photo so nothing covers the player image */}
+                  <div className="keep-white flex items-center justify-between gap-2 border-b border-slate-800/90 bg-[#111520] px-4 py-2.5">
+                    <div className="rounded-xl bg-rose-600 px-3.5 py-1 text-2xl sm:text-3xl font-black tracking-tight text-white shadow-lg border border-amber-300/50">
+                      SL #{activePlayer.lot_number}
                     </div>
-
-                    <div className="keep-white absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-rose-600/95 backdrop-blur px-3 py-1 text-[11px] font-black uppercase tracking-wider text-white shadow-lg">
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-rose-600/95 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-white shadow-lg">
                       <span className="h-2 w-2 rounded-full bg-white animate-ping" />
                       ON THE BLOCK
                     </div>
+                  </div>
+                  <div className="relative h-[46dvh] min-h-[300px] sm:h-[54dvh] max-h-[540px] w-full overflow-hidden bg-slate-950 p-1.5">
+                    <SafeImg src={activePlayer.photo_url} alt={activePlayer.name} name={activePlayer.name} eager className="h-full w-full object-contain" />
                   </div>
 
                   <div className="border-t border-slate-800/80 bg-[#131722] p-4 sm:p-5">

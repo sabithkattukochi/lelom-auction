@@ -146,40 +146,39 @@ export const PlayerCard = memo(function PlayerCard({
       onClick={onClick}
       className={`relative overflow-hidden rounded-3xl border p-3.5 shadow-2xl cursor-pointer hover:border-amber-400/50 transition ${theme.surfaceClass}`}
     >
-      <div className="relative aspect-[4/4.2] max-h-72 w-full overflow-hidden rounded-2xl bg-slate-950">
-        <SafeImg src={player.photo_url} alt={player.name} name={player.name} eager={eager} className="h-full w-full object-contain" />
-
-        <div
-          className="absolute top-0 right-0 flex h-14 w-14 items-start justify-end bg-rose-600 p-2 shadow-lg"
-          style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%)' }}
-        >
-          <span className="text-sm font-black text-white">#{player.lot_number}</span>
+      {/* Large Serial Number + Status strictly ABOVE photo so nothing covers the player image */}
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+        <div className="rounded-xl bg-rose-600 px-3 py-0.5 text-xl sm:text-2xl font-black tracking-tight text-white shadow border border-amber-300/40">
+          SL #{player.lot_number}
         </div>
-
         {isSold ? (
-          <div className={`keep-white absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r ${theme.soldBannerClass} border border-amber-300/60 px-3.5 py-1 text-xs font-black uppercase tracking-wide text-white shadow-xl`}>
+          <div className={`keep-white inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r ${theme.soldBannerClass} border border-amber-300/60 px-3 py-1 text-[11px] font-black uppercase tracking-wide text-white shadow`}>
             <Crown className="w-3.5 h-3.5 text-amber-200" />
             {isPreAssigned ? `${preAssignedText}: ${player.sold_team_name}` : `SOLD: ${player.sold_team_name}`}
           </div>
         ) : isUnsold ? (
-          <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-white shadow-lg">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-white shadow">
             <XCircle className="w-3.5 h-3.5" />
             UNSOLD
           </div>
         ) : (
-          <div className="keep-white absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-slate-900/90 border border-amber-400/40 px-3 py-1 text-xs font-bold uppercase tracking-wide text-amber-300 shadow-lg">
+          <div className="keep-white inline-flex items-center gap-1.5 rounded-full bg-slate-900/90 border border-amber-400/40 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-300 shadow">
             <Clock className="w-3.5 h-3.5" />
             {player.auction_set ? player.auction_set : 'YET TO CALL'}
           </div>
         )}
-
-        {player.place && (
-          <div className="keep-white absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-black/75 border border-white/10 backdrop-blur-sm px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
-            <MapPin className="w-3.5 h-3.5 text-amber-400" />
-            {player.place}
-          </div>
-        )}
       </div>
+
+      <div className="relative aspect-[4/4.2] max-h-72 w-full overflow-hidden rounded-2xl bg-slate-950">
+        <SafeImg src={player.photo_url} alt={player.name} name={player.name} eager={eager} className="h-full w-full object-contain" />
+      </div>
+
+      {player.place && (
+        <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-black/40 border border-white/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-slate-200">
+          <MapPin className="w-3 h-3 text-amber-400" />
+          {player.place}
+        </div>
+      )}
 
       <div className="mt-4 dashed-divider pt-3.5 px-1">
         <div className="flex items-start justify-between gap-3">

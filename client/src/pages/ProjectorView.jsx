@@ -236,6 +236,24 @@ export function ProjectorView() {
           <>
             <div className="lg:col-span-6 flex justify-center h-full">
               <div className="w-full h-[46dvh] sm:h-[56dvh] lg:h-[63dvh] flex flex-col overflow-hidden rounded-[2rem] border-2 border-slate-800 bg-[#0d111a] shadow-2xl">
+                {/* Dedicated SL NO header bar strictly above image (never covers photo) */}
+                <div className="shrink-0 flex items-center justify-between gap-3 border-b border-slate-800/90 bg-[#111520] px-4 py-2">
+                  <div className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-3.5 py-1 text-2xl sm:text-3xl font-black tracking-tight text-white shadow-lg border border-amber-300/50">
+                    SL #{activePlayer.lot_number}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {activePlayer.auction_set && (
+                      <span className="rounded-full border border-amber-400/40 bg-amber-400/15 px-2.5 py-0.5 text-[11px] font-black uppercase text-amber-300">
+                        {activePlayer.auction_set}
+                      </span>
+                    )}
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-600/20 border border-rose-500/40 px-2.5 py-0.5 text-[11px] font-black uppercase text-rose-300">
+                      <span className="h-2 w-2 rounded-full bg-rose-400 animate-ping" />
+                      ON STAGE
+                    </span>
+                  </div>
+                </div>
+
                 {/* Pure unobstructed player image frame — full image always visible */}
                 <div className="flex-1 min-h-0 flex items-center justify-center bg-[#07090e] p-1.5 sm:p-2">
                   <SafeImg
@@ -250,13 +268,8 @@ export function ProjectorView() {
                 {/* Dedicated player info bar strictly below the image (never overlapping photo) */}
                 <div className="shrink-0 border-t border-slate-800/90 bg-[#111520] px-4 py-2.5 flex items-center justify-between gap-4">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="shrink-0 rounded-xl bg-rose-600 px-2.5 py-0.5 text-sm sm:text-base font-black text-white shadow">
-                        #{activePlayer.lot_number}
-                      </span>
-                      <div className="font-display text-xl sm:text-2xl lg:text-3xl font-black uppercase tracking-wide text-white leading-tight break-words">
-                        {activePlayer.name}
-                      </div>
+                    <div className="font-display text-xl sm:text-2xl lg:text-3xl font-black uppercase tracking-wide text-white leading-tight break-words">
+                      {activePlayer.name}
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm font-bold">
                       <span className="inline-flex items-center gap-1.5 uppercase tracking-wider text-amber-400">

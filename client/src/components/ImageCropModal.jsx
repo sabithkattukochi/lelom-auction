@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Crop, Move, RotateCw, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
-import { compressImageFile, MAX_DATA_URL_CHARS, validateImageFile } from '../lib/image.js';
+import { compressImageFile, encodeCanvasWithinBudget, loadNormalizedPreviewImage } from '../lib/image.js';
 
 const ASPECT_OPTIONS = [
   { key: '1:1', label: '1:1 Square', ratio: 1 },
@@ -18,6 +18,7 @@ export function ImageCropModal({
   onConfirm,
 }) {
   const [imgObj, setImgObj] = useState(null);
+  const [sourceMeta, setSourceMeta] = useState(null);
   const [aspectKey, setAspectKey] = useState(defaultAspect);
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
@@ -28,29 +29,41 @@ export function ImageCropModal({
   const dragRef = useRef({ active: false, startX: 0, startY: 0, origX: 0, origY: 0 });
 
   useEffect(() => {
-    if (!file) return;
+    if (!file) return undefined;
+    let active = true;
+    let cleanupFn = () => {};
     setAspectKey(defaultAspect);
     setZoom(1);
     setRotation(0);
     setOffset({ x: 0, y: 0 });
     setImgObj(null);
+    setSourceMeta(null);
     setCropError('');
 
-    const check = validateImageFile(file);
-    if (!check.ok) {
-      setCropError(check.error);
-      return undefined;
-    }
+    loadNormalizedPreviewImage(file, 1400)
+      .then((res) => {
+        if (!active) {
+          res.cleanup();
+          return;
+        }
+        cleanupFn = res.cleanup;
+        setImgObj(res.img);
+        setSourceMeta({
+          origWidth: res.origWidth,
+          origHeight: res.origHeight,
+          downscaled: res.downscaled,
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setImgObj(null);
+        setCropError(err?.message || 'Could not open this image.');
+      });
 
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => setImgObj(img);
-    img.onerror = () => {
-      setImgObj(null);
-      setCropError('Could not open this image. Please select a valid JPG, PNG, or WEBP photo.');
+    return () => {
+      active = false;
+      cleanupFn();
     };
-    img.src = url;
-    return () => URL.revokeObjectURL(url);
   }, [file, defaultAspect]);
 
   const frameSize = useMemo(() => {
@@ -167,17 +180,7 @@ export function ImageCropModal({
       ctx.drawImage(imgObj, -imgObj.naturalWidth / 2, -imgObj.naturalHeight / 2);
       ctx.restore();
 
-      const mime = keepAlpha ? 'image/webp' : 'image/jpeg';
-      let q = 0.78;
-      let dataUrl = canvas.toDataURL(mime, q);
-      while (dataUrl.length > MAX_DATA_URL_CHARS && q > 0.44) {
-        q = Number((q - 0.1).toFixed(2));
-        dataUrl = canvas.toDataURL(mime, q);
-      }
-      if (dataUrl.length > MAX_DATA_URL_CHARS * 1.4) {
-        setCropError('Image is still too large after compression. Please use a smaller photo.');
-        return;
-      }
+      const dataUrl = encodeCanvasWithinBudget(canvas, { keepAlpha, initialQuality: 0.78 });
       onConfirm(dataUrl);
     } catch (err) {
       setCropError(err?.message || 'Unable to crop image.');
@@ -210,6 +213,12 @@ export function ImageCropModal({
         {cropError && (
           <div className="rounded-xl border border-rose-500/45 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-300">
             {cropError}
+          </div>
+        )}
+
+        {sourceMeta?.downscaled && !cropError && (
+          <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-semibold text-emerald-300">
+            High-res photo ({sourceMeta.origWidth}×{sourceMeta.origHeight}px) automatically optimized to fit cleanly (≤{maxOutputDim}px).
           </div>
         )}
 
