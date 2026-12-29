@@ -900,7 +900,7 @@ async function ensureDbReady() {
         const pool = getOrCreatePgPool();
         // Lock-free schema check on cold start checks latest added column before running DDL
         const colCheck = await pool.query(
-          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'players' AND column_name = 'assigned_role' LIMIT 1"
+          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'players' AND column_name = 'drawn_at' LIMIT 1"
         );
         if (colCheck.rowCount === 0) {
           await pool.query(PG_SCHEMA_SQL);
