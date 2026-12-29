@@ -2484,21 +2484,18 @@ export function createApiRouter({ broadcastTournament }) {
         digest: chosen.photo_hash,
       });
 
-    const revealEvent =
-      upperMode === 'DRAW' || upperMode === 'CONFETTI' || upperMode === 'TOSS'
-        ? JSON.stringify({
-            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            type: 'REVEAL',
-            revealMode: upperMode,
-            tournamentName: t.name,
-            playerId: chosen.id,
-            playerName: chosen.name,
-            playerCategory: chosen.category,
-            lotNumber: chosen.lot_number,
-            photoUrl: revealPhotoUrl,
-            timestamp: new Date().toISOString(),
-          })
-        : null;
+    const revealEvent = JSON.stringify({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      type: 'REVEAL',
+      revealMode: upperMode,
+      tournamentName: t.name,
+      playerId: chosen.id,
+      playerName: chosen.name,
+      playerCategory: chosen.category,
+      lotNumber: chosen.lot_number,
+      photoUrl: revealPhotoUrl,
+      timestamp: new Date().toISOString(),
+    });
 
     const nextDeadline = computeNextDeadline(t);
     const drawnAtIso = new Date().toISOString();

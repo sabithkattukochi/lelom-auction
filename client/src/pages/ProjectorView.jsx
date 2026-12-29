@@ -10,18 +10,25 @@ import { DrawnPlayersList, getDrawnPlayers } from '../components/DrawnPlayersLis
 import { LastSoldCard } from '../components/LastSoldCard.jsx';
 import { ProjectorSkeleton } from '../components/PageSkeletons.jsx';
 import { SafeImg } from '../components/SafeImg.jsx';
-import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
+import { StageEffectsOverlay, REVEAL_OVERRIDE_OPTIONS, resolveEffectiveRevealMode } from '../components/StageEffectsOverlay.jsx';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
 import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
 
 export function ProjectorView() {
   const { code } = useParams();
-  const { snapshot, loading, error, connected, refresh } = useTournamentLive(code);
+  const { snapshot, loading, error, connected, refresh } = useTournamentLive(code, { fastSync: true });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [showAuth, setShowAuth] = useState(false);
   const [showDrawnList, setShowDrawnList] = useState(false);
+  const [projectorRevealMode, setProjectorRevealMode] = useState(() => {
+    try {
+      return localStorage.getItem(`lelom_proj_reveal_${code}`) || 'AUTO';
+    } catch {
+      return 'AUTO';
+    }
+  });
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const prevBidRef = useRef(0);
@@ -57,14 +64,26 @@ export function ProjectorView() {
     const ev = snapshot?.lastEvent;
     if (!soundOn || !ev?.id || ev.id === prevEventIdRef.current) return;
     const ageMs = Date.now() - new Date(ev.timestamp).getTime();
-    if (ageMs < 8000) {
+    if (ageMs < 15000) {
       if (ev.type === 'SOLD') playSoldGavel();
       else if (ev.type === 'UNSOLD') playUnsoldTone();
-      else if (ev.type === 'REVEAL' && ev.revealMode === 'TOSS') playCoinToss();
-      else if (ev.type === 'REVEAL') playDrawTick();
+      else if (ev.type === 'REVEAL') {
+        const eff = resolveEffectiveRevealMode(ev.revealMode, projectorRevealMode);
+        if (eff === 'TOSS') playCoinToss();
+        else if (eff === 'DRAW' || eff === 'CONFETTI') playDrawTick();
+      }
     }
     prevEventIdRef.current = ev.id;
-  }, [snapshot?.lastEvent, soundOn]);
+  }, [snapshot?.lastEvent, soundOn, projectorRevealMode]);
+
+  function updateProjectorRevealMode(nextMode) {
+    setProjectorRevealMode(nextMode);
+    try {
+      localStorage.setItem(`lelom_proj_reveal_${code}`, nextMode);
+    } catch {
+      // ignore
+    }
+  }
 
   function toggleFullscreen() {
     const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
@@ -152,6 +171,7 @@ export function ProjectorView() {
         currencySymbol={tournament.currency_symbol}
         tournamentName={tournament.name}
         tournamentLogo={tournament.logo_url}
+        revealOverride={projectorRevealMode}
       />
 
       <DrawnPlayersList
@@ -211,6 +231,18 @@ export function ProjectorView() {
             <ListOrdered className="h-4 w-4" />
             <span className="hidden sm:inline">Drawn</span> ({drawnPlayers.length})
           </button>
+          <select
+            value={projectorRevealMode}
+            onChange={(e) => updateProjectorRevealMode(e.target.value)}
+            className="rounded-xl border border-amber-400/35 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-amber-300 hover:border-amber-400 focus:outline-none cursor-pointer"
+            title="Projector Spin / Reveal Style (independent from Organiser Console)"
+          >
+            {REVEAL_OVERRIDE_OPTIONS.map((opt) => (
+              <option key={opt.key} value={opt.key} className="bg-[#0b0d12]">
+                Projector: {opt.label}
+              </option>
+            ))}
+          </select>
           <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/90 px-3 py-1.5 text-xs font-bold text-slate-300">
             <Wifi className={`h-3.5 w-3.5 ${connected ? 'text-emerald-400' : 'text-amber-400'}`} />
             {connected ? 'LIVE SYNC' : 'OFFLINE'}

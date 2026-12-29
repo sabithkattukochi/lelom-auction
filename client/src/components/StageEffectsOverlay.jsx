@@ -3,17 +3,37 @@ import confetti from 'canvas-confetti';
 import { Gavel, Sparkles, Dices, XCircle, Coins, Zap, Trophy, CheckCircle2, Crown } from 'lucide-react';
 import { formatMoney, getAssignedRoleMeta } from '../lib/format.js';
 
+export const REVEAL_OVERRIDE_OPTIONS = [
+  { key: 'AUTO', label: 'Follow Organiser' },
+  { key: 'TOSS', label: 'Coin Toss' },
+  { key: 'DRAW', label: 'Lucky Draw' },
+  { key: 'CONFETTI', label: 'Confetti' },
+  { key: 'NONE', label: 'Instant (No Spin)' },
+];
+
+export function resolveEffectiveRevealMode(eventRevealMode, revealOverride = 'AUTO') {
+  const ov = String(revealOverride || 'AUTO').toUpperCase();
+  if (ov === 'NONE') return 'NONE';
+  if (ov === 'TOSS' || ov === 'DRAW' || ov === 'CONFETTI') return ov;
+  const raw = String(eventRevealMode || '').toUpperCase();
+  if (raw === 'TOSS' || raw === 'DRAW' || raw === 'CONFETTI') return raw;
+  return 'NONE';
+}
+
 export function StageEffectsOverlay({
   event,
   currencySymbol = '₹',
   tournamentName = '',
   tournamentLogo = '',
+  revealOverride = 'AUTO',
 }) {
   const [visibleEventId, setVisibleEventId] = useState(null);
   const [tossPhase, setTossPhase] = useState('TOSSING'); // 'TOSSING' | 'REVEALED'
   const handledEventIdRef = useRef(null);
   const timerRef = useRef(null);
   const tossTimerRef = useRef(null);
+
+  const effectiveRevealMode = resolveEffectiveRevealMode(event?.revealMode, revealOverride);
 
   function clearTimers() {
     if (timerRef.current) {
@@ -41,56 +61,69 @@ export function StageEffectsOverlay({
 
     const ageMs = Date.now() - new Date(event.timestamp).getTime();
     handledEventIdRef.current = event.id;
-    if (ageMs > 10000) return;
+    if (ageMs > 15000) return;
+
+    const chosenRevealMode = resolveEffectiveRevealMode(event.revealMode, revealOverride);
+    if (event.type === 'REVEAL' && chosenRevealMode === 'NONE') {
+      clearTimers();
+      setVisibleEventId(null);
+      return;
+    }
+
+    // Preload player portrait immediately so image appears instantaneously when spin finishes
+    if (event.photoUrl && typeof Image !== 'undefined') {
+      const preload = new Image();
+      preload.src = event.photoUrl;
+    }
 
     clearTimers();
     setVisibleEventId(event.id);
 
-    if (event.type === 'REVEAL' && event.revealMode === 'TOSS') {
+    if (event.type === 'REVEAL' && chosenRevealMode === 'TOSS') {
       setTossPhase('TOSSING');
       tossTimerRef.current = setTimeout(() => {
         tossTimerRef.current = null;
         setTossPhase('REVEALED');
         confetti({
-          particleCount: 85,
+          particleCount: 75,
           spread: 70,
           origin: { y: 0.6 },
         });
-      }, 2350);
+      }, 2200);
 
       timerRef.current = setTimeout(() => {
         timerRef.current = null;
         setVisibleEventId(null);
-      }, 5750);
+      }, 5400);
       return;
     }
 
-    if (event.type === 'SOLD' || (event.type === 'REVEAL' && event.revealMode === 'CONFETTI')) {
+    if (event.type === 'SOLD' || (event.type === 'REVEAL' && chosenRevealMode === 'CONFETTI')) {
       confetti({
-        particleCount: 95,
+        particleCount: 80,
         spread: 75,
         origin: { y: 0.6 },
       });
     }
 
-    const duration = event.type === 'REVEAL' ? 2200 : 3600;
+    const duration = event.type === 'REVEAL' ? 2100 : 3400;
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
       setVisibleEventId(null);
     }, duration);
-  }, [event]);
+  }, [event, revealOverride]);
 
   if (!event || visibleEventId !== event.id) return null;
   if (!['REVEAL', 'SOLD', 'UNSOLD'].includes(event.type)) return null;
 
-  if (event.type === 'REVEAL' && event.revealMode === 'TOSS') {
+  if (event.type === 'REVEAL' && effectiveRevealMode === 'TOSS') {
     const labelName = String(tournamentName || event.tournamentName || 'LELOM AUCTION').toUpperCase();
 
     if (tossPhase === 'TOSSING') {
       return (
         <div
           onClick={dismissOverlay}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 cursor-pointer keep-white"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/88 p-4 cursor-pointer keep-white"
         >
           <div className="max-w-md w-full rounded-3xl border border-amber-400/40 bg-gradient-to-b from-[#171d2f] via-[#101522] to-[#080a10] p-8 text-center shadow-2xl relative overflow-hidden">
             <div className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 h-56 w-56 rounded-full bg-amber-400/20 blur-3xl" />
@@ -190,7 +223,8 @@ export function StageEffectsOverlay({
   }
 
   if (event.type === 'REVEAL') {
-    const isConfetti = event.revealMode === 'CONFETTI';
+    if (effectiveRevealMode === 'NONE') return null;
+    const isConfetti = effectiveRevealMode === 'CONFETTI';
     return (
       <div
         onClick={dismissOverlay}

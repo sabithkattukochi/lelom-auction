@@ -41,12 +41,13 @@ export async function apiRequest(path, options = {}) {
   return data;
 }
 
-export function useTournamentLive(code) {
+export function useTournamentLive(code, { fastSync = false } = {}) {
   const [snapshot, setSnapshot] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);
   const wsRef = useRef(null);
+  const bcRef = useRef(null);
   const versionRef = useRef(0);
   const rosterSigRef = useRef('');
   const statusRef = useRef('UPCOMING');
@@ -101,7 +102,7 @@ export function useTournamentLive(code) {
           qs.set('rv', rosterSigRef.current);
         }
       }
-      if (!getAuthToken() && !getShareKeyFromUrl()) {
+      if (!fastSync && !getAuthToken() && !getShareKeyFromUrl()) {
         qs.set('pub', '1');
       }
       const queryStr = qs.toString();
@@ -113,9 +114,10 @@ export function useTournamentLive(code) {
         } catch (firstErr) {
           const isAuthOrNotFound = firstErr?.status === 401 || firstErr?.status === 403 || firstErr?.status === 404;
           if (isAuthOrNotFound) throw firstErr;
-          await new Promise((r) => setTimeout(r, 600));
+          await new Promise((r) => setTimeout(r, 450));
           data = await apiRequest(url);
         }
+        setConnected(true);
         if (data?.unchanged) {
           setError('');
           return;
@@ -132,7 +134,7 @@ export function useTournamentLive(code) {
         setLoading(false);
       }
     },
-    [code, applySnapshotState]
+    [code, fastSync, applySnapshotState]
   );
 
   useEffect(() => {
@@ -189,8 +191,13 @@ export function useTournamentLive(code) {
       if (closed) return;
       if (pollTimer) clearTimeout(pollTimer);
       const isLive = statusRef.current === 'LIVE' || hasActivePlayerRef.current;
-      const liveInterval = !isOrganizerRef.current && crowdSaverRef.current ? 10000 : 5000;
-      const delayMs = isLive ? liveInterval : statusRef.current === 'COMPLETED' ? 60000 : 25000;
+      let delayMs;
+      if (fastSync) {
+        delayMs = isLive ? 1200 : statusRef.current === 'COMPLETED' ? 12000 : 2200;
+      } else {
+        const liveInterval = !isOrganizerRef.current && crowdSaverRef.current ? 10000 : 5000;
+        delayMs = isLive ? liveInterval : statusRef.current === 'COMPLETED' ? 60000 : 25000;
+      }
       pollTimer = setTimeout(async () => {
         if (closed) return;
         if (document.visibilityState !== 'hidden') {
@@ -306,11 +313,43 @@ export function useTournamentLive(code) {
     };
     document.addEventListener('visibilitychange', onVisibility);
 
+    let channel = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        channel = new BroadcastChannel(`lelom_live_${String(code).toUpperCase()}`);
+        bcRef.current = channel;
+        channel.onmessage = (ev) => {
+          const msg = ev?.data;
+          if (!msg || msg.type !== 'SNAPSHOT' || !msg.snapshot) return;
+          const incomingVer = Number(msg.snapshot?.tournament?.sync_version || 0);
+          if (incomingVer && incomingVer <= versionRef.current) return;
+          setConnected(true);
+          if (isOrganizerRef.current) {
+            fetchSnapshot({ lightCheck: false });
+          } else {
+            applySnapshotState({ ...msg.snapshot, isOrganizer: false, isCreator: false });
+            setError('');
+            setLoading(false);
+          }
+        };
+      } catch {
+        channel = null;
+      }
+    }
+
     connectWs();
     return () => {
       closed = true;
       document.removeEventListener('visibilitychange', onVisibility);
       stopFallbacks();
+      if (channel) {
+        try {
+          channel.close();
+        } catch {
+          // ignore
+        }
+        bcRef.current = null;
+      }
       if (pingTimer) clearInterval(pingTimer);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (wsRef.current) {
@@ -321,7 +360,7 @@ export function useTournamentLive(code) {
         }
       }
     };
-  }, [code, fetchSnapshot]);
+  }, [code, fetchSnapshot, applySnapshotState]);
 
   const setSnapshotSynced = useCallback(
     (updater) => {
@@ -331,6 +370,14 @@ export function useTournamentLive(code) {
         if (next?.roster_sig) rosterSigRef.current = String(next.roster_sig);
         if (next?.tournament?.status) statusRef.current = next.tournament.status;
         hasActivePlayerRef.current = Boolean(next?.activePlayer);
+        if (next && bcRef.current) {
+          try {
+            const { isOrganizer: _org, isCreator: _crt, ...safeSnap } = next;
+            bcRef.current.postMessage({ type: 'SNAPSHOT', snapshot: safeSnap });
+          } catch {
+            // ignore
+          }
+        }
         return next;
       });
     },

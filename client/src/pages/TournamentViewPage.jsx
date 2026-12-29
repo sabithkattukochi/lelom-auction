@@ -73,7 +73,7 @@ import { PlayerCard } from '../components/PlayerCard.jsx';
 import { DrawnPlayersList, getDrawnPlayers } from '../components/DrawnPlayersList.jsx';
 import { LastSoldCard } from '../components/LastSoldCard.jsx';
 import { SafeImg } from '../components/SafeImg.jsx';
-import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
+import { StageEffectsOverlay, resolveEffectiveRevealMode } from '../components/StageEffectsOverlay.jsx';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
 import { ShareTournamentModal } from '../components/ShareTournamentModal.jsx';
 import { SponsorDisplay } from '../components/SponsorDisplay.jsx';
@@ -147,11 +147,14 @@ export function TournamentViewPage() {
     const ev = snapshot?.lastEvent;
     if (!soundOn || !ev?.id || ev.id === prevEventIdRef.current) return;
     const ageMs = Date.now() - new Date(ev.timestamp).getTime();
-    if (ageMs < 8000) {
+    if (ageMs < 15000) {
       if (ev.type === 'SOLD') playSoldGavel();
       else if (ev.type === 'UNSOLD') playUnsoldTone();
-      else if (ev.type === 'REVEAL' && ev.revealMode === 'TOSS') playCoinToss();
-      else if (ev.type === 'REVEAL') playDrawTick();
+      else if (ev.type === 'REVEAL') {
+        const eff = resolveEffectiveRevealMode(ev.revealMode, 'AUTO');
+        if (eff === 'TOSS') playCoinToss();
+        else if (eff === 'DRAW' || eff === 'CONFETTI') playDrawTick();
+      }
     }
     prevEventIdRef.current = ev.id;
   }, [snapshot?.lastEvent, soundOn]);

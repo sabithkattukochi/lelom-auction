@@ -89,7 +89,7 @@ import { PlayerCard } from '../components/PlayerCard.jsx';
 import { DrawnPlayersList, getDrawnPlayers } from '../components/DrawnPlayersList.jsx';
 import { LastSoldCard } from '../components/LastSoldCard.jsx';
 import { SafeImg } from '../components/SafeImg.jsx';
-import { StageEffectsOverlay } from '../components/StageEffectsOverlay.jsx';
+import { StageEffectsOverlay, REVEAL_OVERRIDE_OPTIONS } from '../components/StageEffectsOverlay.jsx';
 import { AuthModal } from '../components/AuthModal.jsx';
 import { ImageCropModal } from '../components/ImageCropModal.jsx';
 import { ShotClockBadge } from '../components/ShotClockBadge.jsx';
@@ -161,6 +161,13 @@ export function AuctioneerConsole() {
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
+  const [consoleRevealMode, setConsoleRevealMode] = useState(() => {
+    try {
+      return localStorage.getItem(`lelom_console_reveal_${code}`) || 'AUTO';
+    } catch {
+      return 'AUTO';
+    }
+  });
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [cropJob, setCropJob] = useState(null);
   const [infoSaved, setInfoSaved] = useState(false);
@@ -1012,6 +1019,7 @@ export function AuctioneerConsole() {
         currencySymbol={tournament.currency_symbol}
         tournamentName={tournament.name}
         tournamentLogo={tournament.logo_url}
+        revealOverride={consoleRevealMode}
       />
 
       {/* Top Header */}
@@ -1207,13 +1215,35 @@ export function AuctioneerConsole() {
               <div className="mb-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-xs font-extrabold uppercase tracking-wider text-white">Next Player</h2>
-                  <button
-                    type="button"
-                    onClick={() => setTab('INFO')}
-                    className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300 hover:bg-amber-400/20 cursor-pointer"
-                  >
-                    Mode
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <select
+                      value={consoleRevealMode}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setConsoleRevealMode(val);
+                        try {
+                          localStorage.setItem(`lelom_console_reveal_${code}`, val);
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className="rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-200 focus:outline-none cursor-pointer"
+                      title="Console Spin Popup (does not affect Projector spin override)"
+                    >
+                      {REVEAL_OVERRIDE_OPTIONS.map((opt) => (
+                        <option key={opt.key} value={opt.key} className="bg-[#0b0d12]">
+                          Console: {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setTab('INFO')}
+                      className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300 hover:bg-amber-400/20 cursor-pointer"
+                    >
+                      Mode
+                    </button>
+                  </div>
                 </div>
                 <button
                   disabled={busy}
