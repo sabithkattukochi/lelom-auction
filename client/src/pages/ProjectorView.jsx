@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { MapPin, Zap, Maximize2, Minimize2, ArrowLeft, Volume2, VolumeX, Wifi, Shirt, Trophy, Flame, Hand, Lock, LogIn, ListOrdered } from 'lucide-react';
-import { useTournamentLive, withShareKey } from '../lib/api.js';
+import { MapPin, Zap, Maximize2, Minimize2, ArrowLeft, Volume2, VolumeX, Wifi, Shirt, Trophy, Flame, Hand, Lock, LogIn, ListOrdered, Dices, Sparkles, Coins, Shuffle, SkipForward } from 'lucide-react';
+import { apiRequest, useTournamentLive, withShareKey } from '../lib/api.js';
 import { formatCountdownClock, formatMoney, parseScheduleTimestampMs, resolveScheduleAndVenues } from '../lib/format.js';
 import { resetDocumentSeo, updateDocumentSeo } from '../lib/seo.js';
 import { playBidBeep, playCoinToss, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
@@ -17,11 +17,14 @@ import { HomeButton, ThemeControls } from '../components/ThemeControls.jsx';
 
 export function ProjectorView() {
   const { code } = useParams();
-  const { snapshot, loading, error, connected, refresh } = useTournamentLive(code, { fastSync: true });
+  const { snapshot, setSnapshot, loading, error, connected, refresh } = useTournamentLive(code, { fastSync: true });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [showAuth, setShowAuth] = useState(false);
   const [showDrawnList, setShowDrawnList] = useState(false);
+  const [spinBusy, setSpinBusy] = useState(false);
+  const [spinError, setSpinError] = useState('');
+  const [selectedSet, setSelectedSet] = useState('');
   const [projectorRevealMode, setProjectorRevealMode] = useState(() => {
     try {
       return localStorage.getItem(`lelom_proj_reveal_${code}`) || 'AUTO';
@@ -43,6 +46,55 @@ export function ProjectorView() {
   const counts = snapshot?.counts || { approved: 0, sold: 0, assigned: 0 };
   const mostExpensive = snapshot?.highlights?.mostExpensivePlayer || null;
   const lastSold = snapshot?.highlights?.lastSoldPlayer || null;
+  const isOrganizer = Boolean(snapshot?.isOrganizer);
+  const auctionSets = Array.isArray(tournament?.auction_sets) ? tournament.auction_sets : [];
+
+  const handleProjectorSpin = useCallback(
+    async (explicitMode = null) => {
+      if (!isOrganizer || spinBusy || !tournament) return;
+      setSpinBusy(true);
+      setSpinError('');
+      try {
+        const effectiveMode =
+          explicitMode ||
+          (projectorRevealMode !== 'AUTO' && projectorRevealMode !== 'NONE'
+            ? projectorRevealMode
+            : tournament.avail_mode || 'DRAW');
+        const nextSnap = await apiRequest(`/tournaments/${encodeURIComponent(code)}/auction/select-player`, {
+          method: 'POST',
+          body: JSON.stringify({
+            mode: effectiveMode,
+            auctionSet: selectedSet || '',
+          }),
+        });
+        setSnapshot(nextSnap);
+        if (soundOn) {
+          const eff = resolveEffectiveRevealMode(effectiveMode, projectorRevealMode);
+          if (eff === 'TOSS') playCoinToss();
+          else if (eff === 'DRAW' || eff === 'CONFETTI') playDrawTick();
+        }
+      } catch (err) {
+        setSpinError(err.message || 'Could not draw next player.');
+      } finally {
+        setSpinBusy(false);
+      }
+    },
+    [isOrganizer, spinBusy, tournament, projectorRevealMode, code, selectedSet, setSnapshot, soundOn]
+  );
+
+  useEffect(() => {
+    if (!isOrganizer) return undefined;
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+      if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        handleProjectorSpin();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOrganizer, handleProjectorSpin]);
   const drawnPlayers = getDrawnPlayers(snapshot?.players || [], activePlayer);
 
   useEffect(() => {
@@ -243,6 +295,43 @@ export function ProjectorView() {
               </option>
             ))}
           </select>
+          {isOrganizer && (
+            <div className="flex items-center gap-1.5">
+              {auctionSets.length > 0 && (
+                <select
+                  value={selectedSet}
+                  onChange={(e) => setSelectedSet(e.target.value)}
+                  className="hidden md:block rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] font-bold text-slate-200 focus:outline-none cursor-pointer"
+                  title="Filter Spin Set"
+                >
+                  <option value="">All Sets</option>
+                  {auctionSets.map((s) => (
+                    <option key={s} value={s} className="bg-[#0b0d12]">
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                disabled={spinBusy}
+                onClick={() => handleProjectorSpin()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 px-3 py-2 text-xs font-black uppercase text-slate-950 hover:opacity-95 disabled:opacity-50 cursor-pointer shadow-lg"
+                title="Spin & Draw Next Player [Shortcut: N]"
+              >
+                {projectorRevealMode === 'TOSS' || (projectorRevealMode === 'AUTO' && tournament.avail_mode === 'TOSS') ? (
+                  <Coins className="h-4 w-4" />
+                ) : projectorRevealMode === 'CONFETTI' || (projectorRevealMode === 'AUTO' && tournament.avail_mode === 'CONFETTI') ? (
+                  <Sparkles className="h-4 w-4" />
+                ) : projectorRevealMode === 'NONE' ? (
+                  <SkipForward className="h-4 w-4" />
+                ) : (
+                  <Dices className="h-4 w-4" />
+                )}
+                <span>{spinBusy ? 'Spinning...' : 'Spin Next'}</span>
+              </button>
+            </div>
+          )}
           <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/90 px-3 py-1.5 text-xs font-bold text-slate-300">
             <Wifi className={`h-3.5 w-3.5 ${connected ? 'text-emerald-400' : 'text-amber-400'}`} />
             {connected ? 'LIVE SYNC' : 'OFFLINE'}
@@ -260,6 +349,14 @@ export function ProjectorView() {
       {error && (
         <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-3.5 py-2 text-xs font-semibold text-amber-200">
           <span>Temporary sync delay ({error}) — displaying last synced stage, auto-reconnecting...</span>
+        </div>
+      )}
+      {spinError && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200">
+          <span>{spinError}</span>
+          <button type="button" onClick={() => setSpinError('')} className="underline text-[11px] cursor-pointer">
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -455,6 +552,43 @@ export function ProjectorView() {
                 <p className="mt-2 text-lg text-slate-400">
                   Spin &amp; draw the next player to bring them to the stage...
                 </p>
+                {isOrganizer && (
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                    <button
+                      type="button"
+                      disabled={spinBusy}
+                      onClick={() => handleProjectorSpin()}
+                      className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 px-6 py-3 text-sm font-black uppercase text-slate-950 hover:opacity-95 disabled:opacity-50 cursor-pointer shadow-xl"
+                    >
+                      <Dices className="h-5 w-5" />
+                      {spinBusy ? 'Spinning...' : 'Spin & Draw Next Player'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={spinBusy}
+                      onClick={() => handleProjectorSpin('TOSS')}
+                      className="inline-flex items-center gap-1.5 rounded-2xl border border-amber-400/40 bg-amber-400/15 px-4 py-3 text-xs font-black uppercase text-amber-300 hover:bg-amber-400/25 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Coins className="h-4 w-4" /> Coin Toss
+                    </button>
+                    <button
+                      type="button"
+                      disabled={spinBusy}
+                      onClick={() => handleProjectorSpin('CONFETTI')}
+                      className="inline-flex items-center gap-1.5 rounded-2xl border border-emerald-400/40 bg-emerald-500/15 px-4 py-3 text-xs font-black uppercase text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Sparkles className="h-4 w-4" /> Confetti
+                    </button>
+                    <button
+                      type="button"
+                      disabled={spinBusy}
+                      onClick={() => handleProjectorSpin('RANDOM')}
+                      className="inline-flex items-center gap-1.5 rounded-2xl border border-sky-400/40 bg-sky-500/15 px-4 py-3 text-xs font-black uppercase text-sky-300 hover:bg-sky-500/25 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Shuffle className="h-4 w-4" /> Random
+                    </button>
+                  </div>
+                )}
               </>
             )}
 
