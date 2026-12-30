@@ -257,7 +257,7 @@ export function HomePortal() {
   const showDevLanBox = Boolean(import.meta.env.DEV && lanInfo?.isDev && lanInfo.lanUrls?.length > 0);
 
   return (
-    <div className="min-h-screen bg-[#0b0d12] text-slate-100 pb-12">
+    <div className="min-h-screen bg-[#0b0d12] text-slate-100 pb-24 md:pb-12">
       <AuthModal
         open={showAuth}
         onClose={() => {
@@ -294,6 +294,14 @@ export function HomePortal() {
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <ThemeControls showPalette />
+            <button
+              onClick={handleCreateClick}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 sm:px-4 py-2 text-xs sm:text-sm font-extrabold text-slate-950 hover:bg-amber-300 transition shadow-lg cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span className="sm:hidden">Create</span>
+              <span className="hidden sm:inline">Create Tournament</span>
+            </button>
             {user ? (
               <div className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-[#131722] px-2 sm:px-3 py-1.5 text-xs">
                 <div className="hidden sm:block text-right">
@@ -325,15 +333,6 @@ export function HomePortal() {
                 <span className="hidden sm:inline">Login / Sign Up</span>
               </button>
             )}
-
-            <button
-              onClick={handleCreateClick}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 sm:px-4 py-2 text-xs sm:text-sm font-extrabold text-slate-950 hover:bg-amber-300 transition shadow-lg cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              <span className="sm:hidden">Create</span>
-              <span className="hidden sm:inline">Create Tournament</span>
-            </button>
           </div>
         </div>
       </header>
@@ -1017,6 +1016,45 @@ export function HomePortal() {
             })}
           </div>
         </section>
+        {/* Bottom Quick Action Tabs (Desktop & Mobile) */}
+        <section className="rounded-3xl border border-amber-400/35 bg-gradient-to-r from-[#161b28] via-[#131722] to-[#161b28] p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="text-center sm:text-left">
+            <div className="text-xs font-black uppercase tracking-widest text-amber-400">
+              Ready to Host Your Auction?
+            </div>
+            <div className="text-sm font-bold text-white mt-0.5">
+              {user
+                ? `Signed in as ${user.name} (${user.phone})`
+                : 'Create a tournament or log in / sign up to manage your auction.'}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 sm:flex items-center gap-2.5 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={handleCreateClick}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2.5 text-xs sm:text-sm font-black text-slate-950 hover:bg-amber-300 cursor-pointer shadow-lg"
+            >
+              <Plus className="h-4 w-4" /> Create Tournament
+            </button>
+            {user ? (
+              <button
+                type="button"
+                onClick={() => clearAuthSession()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs sm:text-sm font-bold text-rose-300 hover:border-rose-400 cursor-pointer"
+              >
+                <LogOut className="h-4 w-4" /> Logout
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowAuth(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs sm:text-sm font-bold text-white hover:border-amber-400 cursor-pointer"
+              >
+                <LogIn className="h-4 w-4 text-amber-400" /> Login / Sign Up
+              </button>
+            )}
+          </div>
+        </section>
       </main>
 
       {/* Create / Register Tournament Modal */}
@@ -1223,6 +1261,36 @@ export function HomePortal() {
         onClose={() => setShareTournament(null)}
       />
       <AppFooter className="max-w-6xl" />
+
+      {/* Sticky Mobile Bottom Bar: Create Tournament + Login / Sign Up */}
+      <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-slate-800 bg-[#0b0d12]/95 backdrop-blur-md md:hidden pb-[env(safe-area-inset-bottom)]">
+        <div className="mx-auto grid grid-cols-2 gap-2 px-3 py-2">
+          <button
+            type="button"
+            onClick={handleCreateClick}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2.5 text-xs font-black uppercase text-slate-950 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" /> Create Tournament
+          </button>
+          {user ? (
+            <button
+              type="button"
+              onClick={() => clearAuthSession()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#131722] py-2.5 text-xs font-bold uppercase text-rose-300 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" /> Logout ({user.name?.split(' ')[0]})
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowAuth(true)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#131722] py-2.5 text-xs font-bold uppercase text-white cursor-pointer"
+            >
+              <LogIn className="h-4 w-4 text-amber-400" /> Login / Sign Up
+            </button>
+          )}
+        </div>
+      </nav>
     </div>
   );
 }

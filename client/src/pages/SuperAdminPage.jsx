@@ -504,7 +504,7 @@ export function SuperAdminPage() {
                       type="tel"
                       value={phoneInput}
                       onChange={(e) => setPhoneInput(e.target.value)}
-                      placeholder="7907740075"
+                      placeholder="+919876543210"
                       className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-white focus:border-amber-400 focus:outline-none"
                     />
                   </div>
@@ -571,7 +571,7 @@ export function SuperAdminPage() {
                       type="tel"
                       value={phoneInput}
                       onChange={(e) => setPhoneInput(e.target.value)}
-                      placeholder="7907740075"
+                      placeholder="+919876543210"
                       className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-white focus:border-amber-400 focus:outline-none"
                     />
                   </div>

@@ -315,7 +315,7 @@ export function AuthModal({ open, onClose, onSuccess, initialMode = 'login' }) {
                     required
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="7907740075 or email"
+                    placeholder="+919876543210 or email"
                     className="w-full rounded-xl border border-slate-700 bg-slate-900 pl-9 pr-3 py-2.5 text-white focus:border-amber-400 focus:outline-none"
                   />
                 </div>
