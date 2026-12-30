@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { MapPin, Zap, Maximize2, Minimize2, ArrowLeft, Volume2, VolumeX, Wifi, Shirt, Trophy, Flame, Hand, Lock, LogIn, ListOrdered, Dices, Sparkles, Coins, Shuffle, SkipForward } from 'lucide-react';
-import { apiRequest, useTournamentLive, withShareKey } from '../lib/api.js';
+import { apiRequest, useTournamentLive, useTournamentVisitorPing, withShareKey } from '../lib/api.js';
 import { formatCountdownClock, formatMoney, parseScheduleTimestampMs, resolveScheduleAndVenues } from '../lib/format.js';
 import { resetDocumentSeo, updateDocumentSeo } from '../lib/seo.js';
 import { playBidBeep, playCoinToss, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
@@ -38,6 +38,7 @@ export function ProjectorView() {
   const prevEventIdRef = useRef(null);
 
   const tournament = snapshot?.tournament;
+  useTournamentVisitorPing(code, Boolean(tournament));
   const activePlayer = snapshot?.activePlayer;
   const leadingTeam = snapshot?.leadingTeam;
   const teams = snapshot?.teams || [];

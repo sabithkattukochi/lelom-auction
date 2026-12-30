@@ -386,3 +386,45 @@ export function useTournamentLive(code, { fastSync = false } = {}) {
 
   return { snapshot, setSnapshot: setSnapshotSynced, loading, error, connected, refresh: fetchSnapshot };
 }
+
+export function getOrCreateViewerId() {
+  if (typeof window === 'undefined') return '';
+  try {
+    let vid = localStorage.getItem('lelom_viewer_id');
+    if (!vid || vid.length < 6) {
+      vid = `v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem('lelom_viewer_id', vid);
+    }
+    return vid;
+  } catch {
+    return `v_${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+/**
+ * Registers an active tournament viewer heartbeat (live viewers + unique visitors count)
+ * visible exclusively in the Organiser Console.
+ */
+export function useTournamentVisitorPing(code, enabled = true) {
+  useEffect(() => {
+    if (!code || !enabled) return undefined;
+    const viewerId = getOrCreateViewerId();
+    if (!viewerId) return undefined;
+
+    let cancelled = false;
+    const sendPing = (sessionNew = false) => {
+      if (cancelled || document.visibilityState === 'hidden') return;
+      apiRequest(`/tournaments/${encodeURIComponent(code)}/ping-view`, {
+        method: 'POST',
+        body: JSON.stringify({ viewerId, sessionNew }),
+      }).catch(() => {});
+    };
+
+    sendPing(true);
+    const id = setInterval(() => sendPing(false), 30000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [code, enabled]);
+}

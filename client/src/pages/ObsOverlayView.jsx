@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { Crown, Flame, Hand, MapPin, Shirt, Trophy, Zap } from 'lucide-react';
-import { useTournamentLive } from '../lib/api.js';
+import { useTournamentLive, useTournamentVisitorPing } from '../lib/api.js';
 import { formatCountdownClock, formatMoney, parseScheduleTimestampMs, resolveScheduleAndVenues } from '../lib/format.js';
 import { playBidBeep, playCoinToss, playDrawTick, playSoldGavel, playUnsoldTone } from '../lib/sound.js';
 import { SafeImg } from '../components/SafeImg.jsx';
@@ -40,6 +40,7 @@ export function ObsOverlayView() {
   const prevEventIdRef = useRef(null);
 
   const tournament = snapshot?.tournament;
+  useTournamentVisitorPing(code, Boolean(tournament));
   const activePlayer = snapshot?.activePlayer;
   const leadingTeam = snapshot?.leadingTeam;
   const teams = snapshot?.teams || [];

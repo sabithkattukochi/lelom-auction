@@ -11,6 +11,7 @@ import {
   getTournamentMediaSafeByCode,
   getTournamentMetaByCode,
   getTournamentSnapshot,
+  getTournamentViewerStats,
   getTournamentsMediaSafeRows,
   hasBlobStorage,
   insertRow,
@@ -24,6 +25,7 @@ import {
   queryMediaOne,
   queryOne,
   recordAuditLog,
+  recordTournamentVisitorPing,
   recoverDeletedTeamFromBackupAndLogs,
 } from './db.js';
 import { hasRealtimeSubscribers, registerSseClient } from './wsHub.js';
@@ -1199,6 +1201,28 @@ export function createApiRouter({ broadcastTournament }) {
       isOrganizer: access.isOrganizer,
       isCreator,
     });
+  });
+
+  // Lightweight viewer presence heartbeat (does not expose stats publicly)
+  router.post('/tournaments/:code/ping-view', async (req, res) => {
+    const t = await getTournamentLightByCode(req.params.code);
+    if (!t) return res.status(404).json({ error: 'Tournament not found.' });
+    const access = await requireViewerAccess(t, req, res);
+    if (!access) return;
+
+    const viewerId = req.body?.viewerId || req.headers['x-viewer-id'] || '';
+    const countVisit = Boolean(req.body?.sessionNew);
+    await recordTournamentVisitorPing(t.id, viewerId, { countVisit });
+    res.json({ ok: true });
+  });
+
+  // Organiser-only live viewers & total visitors endpoint
+  router.get('/tournaments/:code/viewer-stats', async (req, res) => {
+    const t = await requireTournament(req, res);
+    if (!t) return;
+    if (!(await requireOrganizer(t, req, res))) return;
+    const stats = await getTournamentViewerStats(t.id);
+    res.json({ ok: true, ...stats });
   });
 
   router.patch('/tournaments/:code', async (req, res) => {

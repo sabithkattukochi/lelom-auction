@@ -244,6 +244,15 @@ const PG_SCHEMA_SQL = `
     created_at TEXT NOT NULL DEFAULT (NOW()::text)
   );
 
+  CREATE TABLE IF NOT EXISTS tournament_visitors (
+    tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+    viewer_id TEXT NOT NULL,
+    first_seen_at BIGINT NOT NULL,
+    last_seen_at BIGINT NOT NULL,
+    views_count INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (tournament_id, viewer_id)
+  );
+
   ALTER TABLE teams ADD COLUMN IF NOT EXISTS icon_name TEXT DEFAULT '';
   ALTER TABLE teams ADD COLUMN IF NOT EXISTS icon_image_url TEXT DEFAULT '';
   ALTER TABLE teams ADD COLUMN IF NOT EXISTS icon_role TEXT DEFAULT '';
@@ -284,6 +293,7 @@ const PG_SCHEMA_SQL = `
   CREATE INDEX IF NOT EXISTS idx_bids_tournament_player ON bids(tournament_id, player_id, id);
   CREATE INDEX IF NOT EXISTS idx_audit_tournament ON audit_logs(tournament_id, id);
   CREATE INDEX IF NOT EXISTS idx_organizers_tournament ON tournament_organizers(tournament_id);
+  CREATE INDEX IF NOT EXISTS idx_visitors_tournament_last ON tournament_visitors(tournament_id, last_seen_at);
 `;
 
 const SQLITE_SCHEMA_SQL = `
@@ -458,6 +468,16 @@ const SQLITE_SCHEMA_SQL = `
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE
   );
+
+  CREATE TABLE IF NOT EXISTS tournament_visitors (
+    tournament_id INTEGER NOT NULL,
+    viewer_id TEXT NOT NULL,
+    first_seen_at INTEGER NOT NULL,
+    last_seen_at INTEGER NOT NULL,
+    views_count INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (tournament_id, viewer_id),
+    FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE
+  );
 `;
 
 function openSqliteAt(dbPath) {
@@ -513,6 +533,7 @@ function openSqliteAt(dbPath) {
     CREATE INDEX IF NOT EXISTS idx_bids_tournament_player ON bids(tournament_id, player_id, id);
     CREATE INDEX IF NOT EXISTS idx_audit_tournament ON audit_logs(tournament_id, id);
     CREATE INDEX IF NOT EXISTS idx_organizers_tournament ON tournament_organizers(tournament_id);
+    CREATE INDEX IF NOT EXISTS idx_visitors_tournament_last ON tournament_visitors(tournament_id, last_seen_at);
   `);
   sqliteDb = db;
   return db;
@@ -898,9 +919,9 @@ async function ensureDbReady() {
     initPromise = (async () => {
       if (isPostgres) {
         const pool = getOrCreatePgPool();
-        // Lock-free schema check on cold start checks latest added column before running DDL
+        // Lock-free schema check on cold start checks latest added table/column before running DDL
         const colCheck = await pool.query(
-          "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'players' AND column_name = 'drawn_at' LIMIT 1"
+          "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'tournament_visitors' LIMIT 1"
         );
         if (colCheck.rowCount === 0) {
           await pool.query(PG_SCHEMA_SQL);
@@ -1349,7 +1370,8 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
   const cacheKey = `${tournament.id}:${syncVer}:${includeOrganizerPrivate ? 'org' : 'pub'}`;
   const cached = snapshotMemoryCache.get(cacheKey);
   if (cached) {
-    return cached;
+    if (!includeOrganizerPrivate) return cached;
+    return { ...cached, viewerStats: await getTournamentViewerStats(tournament.id) };
   }
 
   const teamSelectSql = isPostgres
@@ -1848,7 +1870,49 @@ export async function getTournamentSnapshot(code, { includeOrganizerPrivate = fa
     snapshotMemoryCache.clear();
   }
   snapshotMemoryCache.set(cacheKey, finalSnap);
-  return finalSnap;
+  if (!includeOrganizerPrivate) return finalSnap;
+  return {
+    ...finalSnap,
+    viewerStats: await getTournamentViewerStats(tournament.id),
+  };
+}
+
+export async function recordTournamentVisitorPing(tournamentId, viewerId, { countVisit = false } = {}) {
+  const tid = Number(tournamentId);
+  const vid = String(viewerId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  if (!tid || vid.length < 4) return;
+  await ensureDbReady();
+  const now = Date.now();
+  const inc = countVisit ? 1 : 0;
+  await execute(
+    `INSERT INTO tournament_visitors (tournament_id, viewer_id, first_seen_at, last_seen_at, views_count)
+     VALUES (?, ?, ?, ?, 1)
+     ON CONFLICT (tournament_id, viewer_id)
+     DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at,
+                   views_count = tournament_visitors.views_count + ?`,
+    [tid, vid, now, now, inc]
+  );
+}
+
+export async function getTournamentViewerStats(tournamentId, { liveWindowMs = 60_000 } = {}) {
+  const tid = Number(tournamentId);
+  if (!tid) return { liveViewers: 0, totalVisitors: 0, totalViews: 0, checkedAt: new Date().toISOString() };
+  await ensureDbReady();
+  const since = Date.now() - liveWindowMs;
+  const row = await queryOne(
+    `SELECT COUNT(*) AS total_visitors,
+            COALESCE(SUM(views_count), 0) AS total_views,
+            COALESCE(SUM(CASE WHEN last_seen_at >= ? THEN 1 ELSE 0 END), 0) AS live_viewers
+     FROM tournament_visitors
+     WHERE tournament_id = ?`,
+    [since, tid]
+  );
+  return {
+    liveViewers: Number(row?.live_viewers || 0),
+    totalVisitors: Number(row?.total_visitors || 0),
+    totalViews: Number(row?.total_views || 0),
+    checkedAt: new Date().toISOString(),
+  };
 }
 
 export async function getStorageStats() {

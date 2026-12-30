@@ -17,7 +17,7 @@ import {
   Lock,
   Search,
 } from 'lucide-react';
-import { apiRequest, useTournamentLive, withShareKey } from '../lib/api.js';
+import { apiRequest, useTournamentLive, useTournamentVisitorPing, withShareKey } from '../lib/api.js';
 import {
   copyToClipboard,
   formatMoney,
@@ -53,6 +53,7 @@ export function PlayerRegistrationPage() {
   const { snapshot, loading, error } = useTournamentLive(code);
 
   const tournament = snapshot?.tournament;
+  useTournamentVisitorPing(code, Boolean(tournament));
   const [step, setStep] = useState(1); // 1 = Player Details, 2 = Payment (QR + Screenshot)
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Home, Moon, Palette, Sun, Check } from 'lucide-react';
+import { Home, Moon, Palette, Sun, Check, X } from 'lucide-react';
 import {
   CARD_THEMES,
   UI_THEMES,
@@ -80,22 +80,33 @@ export function ThemeControls({ tournamentUiTheme = 'MIDNIGHT_GOLD', showPalette
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpenPalette(false)} />
           <div className="fixed left-3 right-3 top-14 sm:left-auto sm:absolute sm:right-0 sm:top-11 z-50 sm:w-72 max-h-[80dvh] overflow-y-auto rounded-2xl border border-slate-700 bg-[#131722] p-3.5 shadow-2xl space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2 gap-2">
               <span className="text-[11px] font-black uppercase tracking-wider text-amber-400">
                 Interface &amp; Card Theme
               </span>
-              {(uiOverride || cardOverride) && (
+              <div className="flex items-center gap-2">
+                {(uiOverride || cardOverride) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStoredUiThemeOverride('');
+                      setStoredCardThemeOverride('');
+                    }}
+                    className="text-[10px] font-bold text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => {
-                    setStoredUiThemeOverride('');
-                    setStoredCardThemeOverride('');
-                  }}
-                  className="text-[10px] font-bold text-slate-400 hover:text-white cursor-pointer"
+                  onClick={() => setOpenPalette(false)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                  title="Close Theme Picker"
+                  aria-label="Close Theme Picker"
                 >
-                  Reset Default
+                  <X className="h-3.5 w-3.5" />
                 </button>
-              )}
+              </div>
             </div>
 
             <div>
@@ -151,6 +162,14 @@ export function ThemeControls({ tournamentUiTheme = 'MIDNIGHT_GOLD', showPalette
                 })}
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setOpenPalette(false)}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2 text-xs font-black uppercase text-slate-950 hover:bg-amber-300 cursor-pointer"
+            >
+              <Check className="h-3.5 w-3.5" /> Done &amp; Close
+            </button>
           </div>
         </>
       )}

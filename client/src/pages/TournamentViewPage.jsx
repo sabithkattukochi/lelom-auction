@@ -38,7 +38,7 @@ import {
   RotateCcw,
   ListOrdered,
 } from 'lucide-react';
-import { useTournamentLive, withShareKey } from '../lib/api.js';
+import { useTournamentLive, useTournamentVisitorPing, withShareKey } from '../lib/api.js';
 import {
   buildTournamentPath,
   formatCountdownClock,
@@ -109,6 +109,7 @@ export function TournamentViewPage() {
   const debouncedSearch = useDebouncedValue(searchQuery, 220);
 
   const tournament = snapshot?.tournament;
+  useTournamentVisitorPing(code, Boolean(tournament && !snapshot?.isOrganizer));
   const teams = snapshot?.teams || [];
   const players = snapshot?.players || [];
   const counts = snapshot?.counts || {};

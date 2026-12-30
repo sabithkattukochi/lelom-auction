@@ -181,6 +181,7 @@ export function AuctioneerConsole() {
   const [showBasePriceInCard, setShowBasePriceInCard] = useState(true);
   const [approvalLockModal, setApprovalLockModal] = useState(null);
   const [reopenModal, setReopenModal] = useState(null);
+  const [viewerStats, setViewerStats] = useState(null);
 
   // Players tab state
   const [playerApprovalFilter, setPlayerApprovalFilter] = useState('APPROVED'); // APPROVED | PENDING | REJECTED | ALL
@@ -282,6 +283,30 @@ export function AuctioneerConsole() {
       });
     }
   }, [tournament, infoForm]);
+
+  useEffect(() => {
+    if (snapshot?.viewerStats) {
+      setViewerStats(snapshot.viewerStats);
+    }
+  }, [snapshot?.viewerStats]);
+
+  useEffect(() => {
+    if (!code || !snapshot?.isOrganizer) return undefined;
+    let cancelled = false;
+    const pullStats = async () => {
+      try {
+        const res = await apiRequest(`/tournaments/${encodeURIComponent(code)}/viewer-stats`);
+        if (!cancelled && res?.ok) setViewerStats(res);
+      } catch {
+        // ignore transient errors
+      }
+    };
+    const id = setInterval(pullStats, 20000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [code, snapshot?.isOrganizer]);
 
   // Sound ping when a team raises digital paddle
   const paddleCount = paddleRequests.length;
@@ -1038,12 +1063,25 @@ export function AuctioneerConsole() {
                   {tournament.sport}
                 </span>
               </div>
-              <div className="flex items-center gap-3 text-[11px] text-slate-400">
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
                 <span className="inline-flex items-center gap-1">
                   <Wifi className={`h-3 w-3 ${connected ? 'text-emerald-400' : 'text-amber-400'}`} />
                   {connected ? 'Live Sync' : 'Reconnecting'}
                 </span>
                 <span>Code: <strong className="text-slate-200 font-mono">{tournament.code}</strong></span>
+                {viewerStats && (
+                  <button
+                    type="button"
+                    onClick={() => setTab('ANALYTICS')}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-black text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+                    title="Organiser-only live audience & visitor counts (click for Analytics)"
+                  >
+                    <Eye className="h-3 w-3" />
+                    <span>{viewerStats.liveViewers ?? 0} Live</span>
+                    <span className="text-slate-400">•</span>
+                    <span className="text-amber-300">{viewerStats.totalVisitors ?? 0} Visitors</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -2534,6 +2572,54 @@ export function AuctioneerConsole() {
         {/* TAB 4: ORGANISER ANALYTICS DASHBOARD */}
         {tab === 'ANALYTICS' && (
           <div className="space-y-6">
+            {/* Organiser-Only Audience & Live Viewers Card */}
+            <div className="rounded-3xl border border-emerald-500/35 bg-gradient-to-r from-emerald-500/10 via-[#131722] to-[#131722] p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-black uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                    <Eye className="h-4 w-4" /> Audience &amp; Live Visitors (Organiser Only)
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Hidden from public viewers • Tracks active viewers (last 60s), unique visitors, and total views
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const res = await apiRequest(`/tournaments/${encodeURIComponent(code)}/viewer-stats`);
+                      if (res?.ok) setViewerStats(res);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-slate-200 hover:border-amber-400 cursor-pointer"
+                >
+                  <RefreshCw className="h-3 w-3" /> Refresh
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="rounded-2xl border border-slate-800 bg-[#0d1018] p-3">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Live Viewers Now</div>
+                  <div className="font-display text-2xl sm:text-3xl font-black text-emerald-400">
+                    {viewerStats?.liveViewers ?? snapshot.viewerStats?.liveViewers ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-800 bg-[#0d1018] p-3">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Unique Visitors</div>
+                  <div className="font-display text-2xl sm:text-3xl font-black text-amber-400">
+                    {viewerStats?.totalVisitors ?? snapshot.viewerStats?.totalVisitors ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-800 bg-[#0d1018] p-3">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Total Page Views</div>
+                  <div className="font-display text-2xl sm:text-3xl font-black text-sky-400">
+                    {viewerStats?.totalViews ?? snapshot.viewerStats?.totalViews ?? 0}
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[
                 { label: 'Approved Players', val: analyticsData.approvedCount, sub: `${analyticsData.remainingCount} in pool`, color: 'text-white' },
