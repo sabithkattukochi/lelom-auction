@@ -50,6 +50,7 @@ import {
   BarChart3,
   CreditCard,
   Search,
+  Radio,
 } from 'lucide-react';
 import { apiRequest, useTournamentLive } from '../lib/api.js';
 import { getStoredUser } from '../lib/auth.js';
@@ -1076,6 +1077,14 @@ export function AuctioneerConsole() {
               title="Projector"
             >
               <Monitor className="h-3.5 w-3.5 text-amber-400" /> <span className="hidden sm:inline">Projector</span>
+            </Link>
+            <Link
+              to={`/t/${tournament.code}/overlay?bg=transparent&layout=lower`}
+              target="_blank"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 p-2 sm:px-3 sm:py-1.5 text-xs font-bold text-rose-200 hover:bg-rose-500/25"
+              title="Open OBS / YouTube Broadcast Overlay"
+            >
+              <Radio className="h-3.5 w-3.5 text-rose-400" /> <span className="hidden sm:inline">OBS Overlay</span>
             </Link>
             <Link
               to={`/t/${tournament.code}`}

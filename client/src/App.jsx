@@ -18,6 +18,9 @@ const AuctioneerConsole = lazy(() =>
 const ProjectorView = lazy(() =>
   import('./pages/ProjectorView.jsx').then((m) => ({ default: m.ProjectorView }))
 );
+const ObsOverlayView = lazy(() =>
+  import('./pages/ObsOverlayView.jsx').then((m) => ({ default: m.ObsOverlayView }))
+);
 const PlayerRegistrationPage = lazy(() =>
   import('./pages/PlayerRegistrationPage.jsx').then((m) => ({ default: m.PlayerRegistrationPage }))
 );
@@ -57,10 +60,12 @@ export default function App() {
           <Route path="/t/:code/join-panel" element={withRouteBoundary(<JoinPanelPage />, <CardFormSkeleton />)} />
           <Route path="/t/:code/console" element={withRouteBoundary(<AuctioneerConsole />, <ConsoleSkeleton />)} />
           <Route path="/t/:code/projector" element={withRouteBoundary(<ProjectorView />, <ProjectorSkeleton />)} />
+          <Route path="/t/:code/overlay" element={withRouteBoundary(<ObsOverlayView />, <div className="min-h-screen bg-transparent" />)} />
           <Route path="/t/:code/paddle/:teamId" element={withRouteBoundary(<TeamPaddlePage />, <CardFormSkeleton />)} />
           <Route path="/t/:code/:slug" element={withRouteBoundary(<TournamentViewPage />, <TournamentViewSkeleton />)} />
           <Route path="/t/:code/:slug/register" element={withRouteBoundary(<PlayerRegistrationPage />, <CardFormSkeleton />)} />
           <Route path="/t/:code/:slug/projector" element={withRouteBoundary(<ProjectorView />, <ProjectorSkeleton />)} />
+          <Route path="/t/:code/:slug/overlay" element={withRouteBoundary(<ObsOverlayView />, <div className="min-h-screen bg-transparent" />)} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

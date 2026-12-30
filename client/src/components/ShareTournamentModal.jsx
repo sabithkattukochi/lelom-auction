@@ -14,6 +14,7 @@ import {
   Globe,
   Link2,
   Lock,
+  Radio,
 } from 'lucide-react';
 import { getShareKeyFromUrl } from '../lib/api.js';
 import { buildTournamentPath, copyToClipboard } from '../lib/format.js';
@@ -21,6 +22,11 @@ import { buildTournamentPath, copyToClipboard } from '../lib/format.js';
 export function ShareTournamentModal({ tournament, onClose }) {
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
+  const [obsBg, setObsBg] = useState('transparent');
+  const [obsLayout, setObsLayout] = useState('lower');
+  const [obsTicker, setObsTicker] = useState(true);
+  const [obsReveal, setObsReveal] = useState('AUTO');
+  const [obsSound, setObsSound] = useState(false);
 
   const code = tournament?.code || '';
   const visibility = String(tournament?.visibility || 'PUBLIC').toUpperCase();
@@ -29,6 +35,10 @@ export function ShareTournamentModal({ tournament, onClose }) {
   const viewerUrl = code ? `${origin}${buildTournamentPath(tournament, '', shareKey)}` : '';
   const registerUrl = code ? `${origin}${buildTournamentPath(tournament, 'register', shareKey)}` : '';
   const projectorUrl = code ? `${origin}${buildTournamentPath(tournament, 'projector', shareKey)}` : '';
+  const obsBaseUrl = code ? `${origin}${buildTournamentPath(tournament, 'overlay', shareKey)}` : '';
+  const obsUrl = obsBaseUrl
+    ? `${obsBaseUrl}${obsBaseUrl.includes('?') ? '&' : '?'}bg=${obsBg}&layout=${obsLayout}&ticker=${obsTicker ? '1' : '0'}&sound=${obsSound ? '1' : '0'}&reveal=${obsReveal}`
+    : '';
 
   useEffect(() => {
     let cancelled = false;
@@ -244,6 +254,85 @@ export function ShareTournamentModal({ tournament, onClose }) {
               >
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
+            </div>
+          </div>
+
+          {/* YouTube Live / OBS Studio Overlay Builder */}
+          <div className="rounded-2xl border border-rose-500/40 bg-rose-500/5 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between text-[11px] font-extrabold uppercase text-rose-300">
+              <span className="inline-flex items-center gap-1.5">
+                <Radio className="h-3.5 w-3.5 text-rose-400" /> YouTube Live / OBS Studio Overlay
+              </span>
+              <span className="text-[10px] font-mono text-slate-400">1920×1080</span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+              <select
+                value={obsLayout}
+                onChange={(e) => setObsLayout(e.target.value)}
+                className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-bold text-slate-200 focus:outline-none"
+              >
+                <option value="lower">Lower-Third (Camera Overlay)</option>
+                <option value="corner">Side Corner Card</option>
+              </select>
+              <select
+                value={obsBg}
+                onChange={(e) => setObsBg(e.target.value)}
+                className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-bold text-slate-200 focus:outline-none"
+              >
+                <option value="transparent">Transparent (OBS Browser)</option>
+                <option value="green">Chroma Key Green</option>
+                <option value="blue">Chroma Key Blue</option>
+                <option value="dark">Solid Broadcast Dark</option>
+              </select>
+              <select
+                value={obsReveal}
+                onChange={(e) => setObsReveal(e.target.value)}
+                className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-bold text-slate-200 focus:outline-none"
+              >
+                <option value="AUTO">Spin: Follow Organiser</option>
+                <option value="TOSS">Spin: Coin Toss</option>
+                <option value="DRAW">Spin: Lucky Draw</option>
+                <option value="CONFETTI">Spin: Confetti</option>
+                <option value="NONE">Spin: Instant (No Spin)</option>
+              </select>
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[10px] font-bold text-slate-200">
+                <label className="inline-flex items-center gap-1 cursor-pointer">
+                  <input type="checkbox" checked={obsTicker} onChange={(e) => setObsTicker(e.target.checked)} className="accent-amber-400" />
+                  Purse Strip
+                </label>
+                <label className="inline-flex items-center gap-1 cursor-pointer">
+                  <input type="checkbox" checked={obsSound} onChange={(e) => setObsSound(e.target.checked)} className="accent-amber-400" />
+                  Audio
+                </label>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                readOnly
+                value={obsUrl}
+                onClick={(e) => e.target.select()}
+                className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-mono text-white focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => copyLink('obs', obsUrl)}
+                className="inline-flex items-center gap-1 rounded-xl bg-rose-500 px-3 py-1.5 text-[11px] font-black text-white hover:bg-rose-400 cursor-pointer shrink-0"
+              >
+                {copiedKey === 'obs' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                {copiedKey === 'obs' ? 'Copied' : 'Copy OBS'}
+              </button>
+              <a
+                href={obsUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-xl border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:text-white shrink-0"
+                title="Preview OBS Overlay"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </div>
+            <div className="text-[10px] text-slate-400 leading-relaxed">
+              In <strong>OBS Studio</strong>: Sources → <strong>+ Browser</strong> → paste URL above → Width <code className="text-slate-200">1920</code>, Height <code className="text-slate-200">1080</code> → place above your Webcam / Stage Camera source.
             </div>
           </div>
         </div>

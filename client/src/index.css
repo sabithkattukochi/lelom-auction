@@ -72,9 +72,17 @@
   }
 }
 
-.min-h-screen {
+  .min-h-screen {
   min-height: 100vh;
   min-height: 100dvh;
+}
+
+html.obs-transparent,
+html.obs-transparent body {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  padding-bottom: 0 !important;
 }
 
 .font-display {
